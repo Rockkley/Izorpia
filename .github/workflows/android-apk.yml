@@ -52,6 +52,7 @@ jobs:
           git rm -f project-source.zip
           if ! git diff --cached --quiet; then
             git commit -m "Add complete Android game source tree"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
 

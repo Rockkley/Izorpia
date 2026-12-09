@@ -452,31 +452,47 @@ public class MainActivity extends Activity {
         private void updateCameraFollow(float dt, boolean moving, boolean running) {
             if (moving) {
                 cameraIdleTime = 0f;
-                float facingStep = headingStep + (facingBackward ? 4f : 0f);
-                float angle = (facingStep - 1f) * ((float) Math.PI / 4f);
-                float lookAhead = Math.max(2.5f, Math.min(5.5f,
-                        h / Math.max(1f, tileH) * 0.19f));
-                float targetX = px + (float) Math.sin(angle) * lookAhead;
-                float targetZ = pz - (float) Math.cos(angle) * lookAhead;
-                float dx = targetX - cameraWorldX, dz = targetZ - cameraWorldZ;
-                float distance = (float) Math.hypot(dx, dz);
-                float cameraSpeed = (running ? 4.25f : 2.05f) * 2.2f;
-                float step = cameraSpeed * dt;
-                if (distance > 0.0001f) {
-                    float amount = Math.min(1f, step / distance);
-                    cameraWorldX += dx * amount;
-                    cameraWorldZ += dz * amount;
-                }
 
-                // In normal forward mode, anchor the player's ground point in the
-                // lower screen area. Solve in projected screen space so the offset
-                // remains consistent for every camera heading.
                 if (!facingBackward && h > 0f) {
+                    // The forward camera eases toward a world-space target that places
+                    // the player's ground point at the controls row. Never assign the
+                    // camera position directly: doing so causes a visible one-frame snap.
                     float verticalNorm = projYX * projYX + projYZ * projYZ;
                     if (verticalNorm > 0.0001f) {
-                        float screenOffset = h * 0.16f;
-                        cameraWorldX = px - screenOffset * projYX / verticalNorm;
-                        cameraWorldZ = pz - screenOffset * projYZ / verticalNorm;
+                        float screenOffset = Math.max(0f, controlsRowY() - centerY);
+                        float targetX = px - screenOffset * projYX / verticalNorm;
+                        float targetZ = pz - screenOffset * projYZ / verticalNorm;
+                        float dx = targetX - cameraWorldX;
+                        float dz = targetZ - cameraWorldZ;
+                        float distance = (float) Math.hypot(dx, dz);
+
+                        // Move faster than the hero while closing the initial gap.
+                        // Once the target is reached, camera and hero naturally travel
+                        // at the same speed, keeping the hero over the lower control area.
+                        float cameraSpeed = (running ? 4.25f : 2.05f) * 2.2f;
+                        float maxStep = cameraSpeed * dt;
+                        if (distance > 0.0001f) {
+                            float amount = Math.min(1f, maxStep / distance);
+                            cameraWorldX += dx * amount;
+                            cameraWorldZ += dz * amount;
+                        }
+                    }
+                } else {
+                    // Preserve the established follow behavior while moving backward.
+                    float facingStep = headingStep + (facingBackward ? 4f : 0f);
+                    float angle = (facingStep - 1f) * ((float) Math.PI / 4f);
+                    float lookAhead = Math.max(2.5f, Math.min(5.5f,
+                            h / Math.max(1f, tileH) * 0.19f));
+                    float targetX = px + (float) Math.sin(angle) * lookAhead;
+                    float targetZ = pz - (float) Math.cos(angle) * lookAhead;
+                    float dx = targetX - cameraWorldX, dz = targetZ - cameraWorldZ;
+                    float distance = (float) Math.hypot(dx, dz);
+                    float cameraSpeed = (running ? 4.25f : 2.05f) * 2.2f;
+                    float step = cameraSpeed * dt;
+                    if (distance > 0.0001f) {
+                        float amount = Math.min(1f, step / distance);
+                        cameraWorldX += dx * amount;
+                        cameraWorldZ += dz * amount;
                     }
                 }
             } else {

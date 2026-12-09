@@ -240,7 +240,7 @@ public class Iso3DActivity extends Activity {
             // Back and side walls. The front wall is cut away while inside.
             if(!inside || !(camera>=3&&camera<=5))
                 drawBox(3.5f,0.12f,3.5f,3f,2.25f,0.16f,0.68f,0.48f,0.32f,1);
-            if(!inside || !(camera>=5||camera==0))
+            if(!inside || !(camera>=5&&camera<=7))
                 drawBox(3.5f,0.12f,3.5f,0.16f,2.25f,3f,0.61f,0.42f,0.29f,1);
             if(!inside || !(camera>=1&&camera<=3))
                 drawBox(6.34f,0.12f,3.5f,0.16f,2.25f,3f,0.61f,0.42f,0.29f,1);

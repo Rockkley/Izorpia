@@ -36,3 +36,8 @@
 - The camera now moves toward a world-space target that places the player's ground point at the center of the lower controls area.
 - The camera closes the initial gap smoothly, then naturally matches the player's movement speed.
 - Kept the existing backward-movement follow and idle recenter behavior unchanged.
+
+## 2026-12-09 — Camera turn nudge
+- Added a subtle horizontal camera pan in the direction of each 45-degree turn, lasting 0.5 seconds.
+- The view eases back to horizontal center on the player after the turn; the 180-degree turn uses a consistent clockwise camera nudge.
+- Kept movement, camera follow, and turn animation behavior unchanged.

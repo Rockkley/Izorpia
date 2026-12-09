@@ -1,3 +1,7 @@
+## 2026-12-09 — Solid building bases and directional cast shadows
+- Added a filled, outlined foundation polygon beneath each building so the ground footprint is fully closed rather than showing gaps between separately drawn wall faces.
+- Replaced the soft oval building shadow with a projected footprint shadow polygon extruded away from the current sun direction; its length follows building height and sun elevation, with a subtle softened edge.
+
 ## 2026-12-09 — Reverse turn and day/night cycle
 - Corrected the 180-degree turn animation direction in backward movement so the sprite turn direction matches the heading rotation.
 - Removed the post-lighting player redraw: the player now remains under the same global darkness mask as the world and is revealed only where the flashlight cone cuts through the night mask.

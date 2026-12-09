@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
         private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
         private float w, h, tileW, tileH, centerX, centerY, playerScreenX, playerScreenY;
         private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
+        private float turnCameraOffsetX, turnCameraNudgeStartX, turnCameraNudgeElapsed;
         private boolean cameraWorldInitialized;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
         private float headingStep, headingFromStep, headingTargetStep, headingAnim = 1f, headingAnimDuration = 0.30f;
@@ -372,6 +373,14 @@ public class MainActivity extends Activity {
                 if (headingAnim >= 1f) headingStep = headingTargetStep;
             }
 
+            if (turnCameraNudgeElapsed < 0.5f) {
+                turnCameraNudgeElapsed = Math.min(0.5f, turnCameraNudgeElapsed + dt);
+                float progress = turnCameraNudgeElapsed / 0.5f;
+                float eased = progress * progress * (3f - 2f * progress);
+                turnCameraOffsetX = turnCameraNudgeStartX * (1f - eased);
+                if (turnCameraNudgeElapsed >= 0.5f) turnCameraOffsetX = 0f;
+            }
+
             if (faceTurnActive) {
                 faceTurnElapsed = Math.min(faceTurnDuration, faceTurnElapsed + dt);
                 if (faceTurnElapsed >= faceTurnDuration) {
@@ -542,6 +551,7 @@ public class MainActivity extends Activity {
 
         private void turn(int direction) {
             if (faceTurnActive && faceTurnChangesDirection) return;
+            startTurnCameraNudge(direction);
             int headingDirection = facingBackward ? -direction : direction;
             heading = Math.floorMod(heading + headingDirection, 8);
             cameraFrom = cameraStep;
@@ -571,6 +581,13 @@ public class MainActivity extends Activity {
             int facingHeading = Math.floorMod(heading + (facingBackward ? 4 : 0), 8);
             message = "ПОВОРОТ 45°  •  " + SHORT_DIRECTIONS[facingHeading];
             messageTime = 0.95f;
+        }
+
+        private void startTurnCameraNudge(int direction) {
+            // Briefly pan the view toward the turn, then ease back to the player's X center.
+            turnCameraNudgeStartX = (direction < 0 ? -1f : 1f) * 24f * density;
+            turnCameraNudgeElapsed = 0f;
+            turnCameraOffsetX = turnCameraNudgeStartX;
         }
 
         private float rotationDuration(float steps) {
@@ -605,6 +622,7 @@ public class MainActivity extends Activity {
                 turnAroundFrame = 0f;
             }
 
+            startTurnCameraNudge(1);
             heading = Math.floorMod(heading + 4, 8);
             cameraFrom = cameraStep;
             cameraTarget += 4f;
@@ -1377,7 +1395,7 @@ public class MainActivity extends Activity {
         }
 
         private float projectX(float x, float z) {
-            return centerX + (x - cameraWorldX) * projXX + (z - cameraWorldZ) * projXZ;
+            return centerX + turnCameraOffsetX + (x - cameraWorldX) * projXX + (z - cameraWorldZ) * projXZ;
         }
 
         private float projectY(float x, float z) {

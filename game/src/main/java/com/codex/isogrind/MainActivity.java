@@ -458,32 +458,34 @@ public class MainActivity extends Activity {
                                           float movementVelocityX, float movementVelocityZ) {
             if (!cameraWorldInitialized || dt <= 0f || tileW <= 0f || tileH <= 0f || h <= 0f) return;
 
-            // The foot point is held at 78% of the viewport while moving.
-            // The damped anchor makes the camera accelerate ahead, then settle into 1:1 tracking.
+            // Separate screen-space composition targets for forward and backward movement.
+            // Ground anchor: 85% from top while moving normally, 10% while reversing.
             if (moving) {
                 cameraIdleTime = 0f;
-                float targetY = h * 0.28f;
-                float smoothTime = targetY > cameraAnchorOffsetY ? 0.32f : 0.38f;
+                float targetY = facingBackward ? -h * 0.40f : h * 0.35f;
                 cameraAnchorOffsetY = smoothDamp(cameraAnchorOffsetY, targetY,
-                        dt, smoothTime, true);
+                        dt, 0.18f, true);
+                cameraAnchorOffsetX = 0f;
+                cameraAnchorVelocityX = 0f;
             } else {
                 if (cameraWasMoving) {
-                    // Freeze the camera's translational follow immediately on release.
+                    // Do not let residual spring velocity move the view during the 3-second hold.
                     cameraAnchorVelocity = 0f;
                     cameraAnchorVelocityX = 0f;
                 }
                 cameraIdleTime += dt;
                 if (cameraIdleTime >= 3f) {
+                    // Return to center briskly (roughly half a second), not with a long soft tail.
                     cameraAnchorOffsetY = smoothDamp(cameraAnchorOffsetY, 0f,
-                            dt, 0.42f, false);
+                            dt, 0.16f, true);
                     cameraAnchorOffsetX = smoothDamp(cameraAnchorOffsetX, 0f,
-                            dt, 0.42f, false);
+                            dt, 0.16f, false);
                 }
             }
             cameraWasMoving = moving;
 
-            // Solve the complete inverse isometric projection for the desired screen anchor.
-            // Keeping X at zero prevents lateral screen drift during diagonal movement and turns.
+            // Invert the current isometric projection to map the desired screen anchor to world space.
+            // Keep the player centered on X during both forward and reverse movement.
             float angle = -cameraStep * ((float) Math.PI / 4f);
             float cos = (float) Math.cos(angle);
             float sin = (float) Math.sin(angle);

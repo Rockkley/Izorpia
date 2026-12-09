@@ -1,3 +1,9 @@
+## 2026-12-09 — Directional 180° turn animation and compass HUD
+- Replaced the dedicated 180° turn-around sprite sequence with four consecutive 45° side-turn animation cycles in the selected direction; the last left/right turn direction is reused, with clockwise as the initial default.
+- Removed transient direction-change and turn notifications; rotation controls no longer trigger the top-center message banner.
+- Added a compact compass at the left side of the playfield. Its pointer follows the character's world-facing heading and updates continuously during rotation.
+- Preserved flashlight notifications, movement, camera behavior, collision and existing walk/run turn animations.
+
 ## 2026-12-09 — Edge-safe directional framing and 180° turn animation
 - Shifted normal forward movement framing farther down (target 90% viewport height) and backward-mode framing less far up (target 20%).
 - Added a viewport safety clamp based on the rendered character height and screen margins so the full player sprite remains visible at either edge.

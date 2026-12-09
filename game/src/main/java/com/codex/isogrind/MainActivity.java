@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -66,18 +67,18 @@ public class MainActivity extends Activity {
         private static final int FLASHLIGHT = 7;
         // A compact village arranged around a broad north-south lane and a central east-west street.
         private static final Building[] BUILDINGS = {
-                new Building(-10.0f, -8.0f, 4.4f, 4.8f, 0.08f, 1.50f),
-                new Building(-4.2f, -8.0f, 4.2f, 4.6f, -0.10f, 1.42f),
-                new Building(4.2f, -8.0f, 4.2f, 4.6f, 0.12f, 1.48f),
-                new Building(10.0f, -8.0f, 4.4f, 4.8f, -0.08f, 1.58f),
-                new Building(-10.0f, 8.0f, 4.4f, 4.8f, -0.10f, 1.54f),
-                new Building(-4.2f, 8.0f, 4.2f, 4.6f, 0.08f, 1.44f),
-                new Building(4.2f, 8.0f, 4.2f, 4.6f, -0.12f, 1.50f),
-                new Building(10.0f, 8.0f, 4.4f, 4.8f, 0.10f, 1.62f),
-                new Building(-15.0f, 0.0f, 4.6f, 4.8f, 0.12f, 1.52f),
-                new Building(15.0f, 0.0f, 4.6f, 4.8f, -0.12f, 1.56f),
-                new Building(-10.0f, -16.0f, 4.2f, 4.6f, 0.06f, 1.42f),
-                new Building(10.0f, 16.0f, 4.2f, 4.6f, -0.06f, 1.48f)
+                new Building(-10.0f, -8.0f, 4.4f, 4.8f, 0.08f, 1.50f, 0),
+                new Building(-4.2f, -8.0f, 4.2f, 4.6f, -0.10f, 1.42f, 1),
+                new Building(4.2f, -8.0f, 4.2f, 4.6f, 0.12f, 1.48f, 2),
+                new Building(10.0f, -8.0f, 4.4f, 4.8f, -0.08f, 1.58f, 3),
+                new Building(-10.0f, 8.0f, 4.4f, 4.8f, -0.10f, 1.54f, 2),
+                new Building(-4.2f, 8.0f, 4.2f, 4.6f, 0.08f, 1.44f, 3),
+                new Building(4.2f, 8.0f, 4.2f, 4.6f, -0.12f, 1.50f, 0),
+                new Building(10.0f, 8.0f, 4.4f, 4.8f, 0.10f, 1.62f, 1),
+                new Building(-15.0f, 0.0f, 4.6f, 4.8f, 0.12f, 1.52f, 3),
+                new Building(15.0f, 0.0f, 4.6f, 4.8f, -0.12f, 1.56f, 2),
+                new Building(-10.0f, -16.0f, 4.2f, 4.6f, 0.06f, 1.42f, 1),
+                new Building(10.0f, 16.0f, 4.2f, 4.6f, -0.06f, 1.48f, 0)
         };
         private static final int SIDE_TURN_LAST_FRAME = 2;
         private static final int DARK = Color.rgb(24, 40, 34);
@@ -148,6 +149,12 @@ public class MainActivity extends Activity {
         private final float[] shadowPointY = new float[8];
         private final float[] shadowHullX = new float[16];
         private final float[] shadowHullY = new float[16];
+        private final float[] shadowGradientValues = new float[9];
+        private final Matrix shadowGradientMatrix = new Matrix();
+        private final Shader shadowGradientShader = new LinearGradient(0f, 0f, 0f, 1f,
+                new int[] { Color.argb(62, 12, 17, 12), Color.argb(46, 12, 17, 12),
+                        Color.argb(22, 12, 17, 12), Color.TRANSPARENT },
+                new float[] { 0f, 0.28f, 0.68f, 1f }, Shader.TileMode.CLAMP);
         private final float[] roofPointX = new float[4];
         private final float[] roofPointY = new float[4];
         private int entityPoolCursor;
@@ -1283,8 +1290,6 @@ public class MainActivity extends Activity {
             float rbx = projectX(ridgeBx, ridgeBz), rby = projectY(ridgeBx, ridgeBz) - ridgeHeight;
             // Close both gable ends first; roof slopes are then drawn over their
             // seams so the wall fill cannot cover any visible part of the roof.
-            float ridgeMidX = (rax + rbx) * 0.5f;
-            float ridgeMidY = (ray + rby) * 0.5f;
             drawRoofGable(c, roofPointX[0], roofPointY[0], roofPointX[3], roofPointY[3],
                     rax, ray, ROOF_GABLE_COLORS[b.style]);
             drawRoofGable(c, roofPointX[1], roofPointY[1], roofPointX[2], roofPointY[2],
@@ -1298,6 +1303,22 @@ public class MainActivity extends Activity {
             paint.setColor(Color.rgb(68, 43, 34));
             c.drawLine(rax, ray, rbx, rby, paint);
             paint.setStyle(Paint.Style.FILL);
+
+            // A small chimney gives one of the house variants a different silhouette.
+            if (b.style == 1) {
+                float chimneyWorldX = b.x - (float) Math.cos(b.rotation) * b.width * 0.22f;
+                float chimneyWorldZ = b.z - (float) Math.sin(b.rotation) * b.width * 0.22f;
+                float chimneyX = projectX(chimneyWorldX, chimneyWorldZ);
+                float chimneyY = projectY(chimneyWorldX, chimneyWorldZ) -
+                        wallHeight - tileW * ridgeRise * 0.58f;
+                rounded.set(chimneyX - tileW * 0.09f, chimneyY - tileW * 0.48f,
+                        chimneyX + tileW * 0.09f, chimneyY + tileW * 0.05f);
+                paint.setColor(Color.rgb(105, 63, 49));
+                c.drawRect(rounded, paint);
+                paint.setColor(Color.rgb(65, 47, 40));
+                c.drawRect(chimneyX - tileW * 0.12f, chimneyY - tileW * 0.50f,
+                        chimneyX + tileW * 0.12f, chimneyY - tileW * 0.41f, paint);
+            }
         }
 
         private void drawRoofGable(Canvas c, float x1, float y1, float x2, float y2,
@@ -1402,19 +1423,39 @@ public class MainActivity extends Activity {
                     for (int i = 1; i < count; i++) shape.lineTo(shadowHullX[i], shadowHullY[i]);
                     shape.close();
 
+                    float centerScreenX = projectX(b.x, b.z);
+                    float centerScreenY = projectY(b.x, b.z);
+                    float endScreenX = projectX(b.x + shiftX, b.z + shiftZ);
+                    float endScreenY = projectY(b.x + shiftX, b.z + shiftZ);
+                    float gradientDx = endScreenX - centerScreenX;
+                    float gradientDy = endScreenY - centerScreenY;
+                    float gradientLength = Math.max(0.001f, (float) Math.hypot(gradientDx, gradientDy));
+                    float perpendicularX = -gradientDy / gradientLength;
+                    float perpendicularY = gradientDx / gradientLength;
+                    shadowGradientValues[0] = perpendicularX;
+                    shadowGradientValues[1] = gradientDx;
+                    shadowGradientValues[2] = centerScreenX;
+                    shadowGradientValues[3] = perpendicularY;
+                    shadowGradientValues[4] = gradientDy;
+                    shadowGradientValues[5] = centerScreenY;
+                    shadowGradientValues[6] = 0f;
+                    shadowGradientValues[7] = 0f;
+                    shadowGradientValues[8] = 1f;
+                    shadowGradientMatrix.setValues(shadowGradientValues);
+                    shadowGradientShader.setLocalMatrix(shadowGradientMatrix);
+
                     shadowPaint.setShader(null);
                     shadowPaint.setStyle(Paint.Style.STROKE);
                     shadowPaint.setStrokeJoin(Paint.Join.ROUND);
                     shadowPaint.setStrokeCap(Paint.Cap.ROUND);
-                    shadowPaint.setStrokeWidth(tileW * 0.17f);
-                    shadowPaint.setColor(Color.argb(Math.max(2, fillAlpha / 7), 16, 21, 17));
+                    shadowPaint.setStrokeWidth(tileW * 0.15f);
+                    shadowPaint.setColor(Color.argb(Math.max(2, fillAlpha / 5), 12, 17, 12));
                     c.drawPath(shape, shadowPaint);
-                    shadowPaint.setStrokeWidth(tileW * 0.075f);
-                    shadowPaint.setColor(Color.argb(Math.max(3, fillAlpha / 3), 16, 21, 17));
-                    c.drawPath(shape, shadowPaint);
+                    shadowPaint.setShader(shadowGradientShader);
                     shadowPaint.setStyle(Paint.Style.FILL);
-                    shadowPaint.setColor(Color.argb(fillAlpha, 19, 25, 19));
+                    shadowPaint.setColor(Color.WHITE);
                     c.drawPath(shape, shadowPaint);
+                    shadowPaint.setShader(null);
                 }
 
                 // Keep a compact, soft contact component directly under the walls.
@@ -1441,7 +1482,14 @@ public class MainActivity extends Activity {
 
         private void drawTree(Canvas c, float x, float base, int seed) {
             float d = density, unit = tileW;
-            drawSoftShadow(c, x, base + unit * 0.02f, unit * 0.38f, unit * 0.16f, 210);
+            float sunAngle = (gameTimeHours - 6f) * ((float) Math.PI / 12f);
+            float elevation = Math.max(0.14f, (float) Math.sin(sunAngle));
+            float horizontal = (float) Math.sqrt(Math.max(0f, 1f - elevation * elevation));
+            float shadowLength = Math.min(2.8f, 1.35f * horizontal / elevation);
+            float shadowX = -(sunScreenDx * projXX + sunScreenDy * projXZ) * shadowLength;
+            float shadowY = -(sunScreenDx * projYX + sunScreenDy * projYZ) * shadowLength;
+            drawSoftShadow(c, x + shadowX, base + shadowY + unit * 0.02f,
+                    unit * (0.42f + shadowLength * 0.08f), unit * 0.17f, 210);
 
             paint.setColor((seed & 1) == 0 ? Color.rgb(102, 75, 47) : Color.rgb(115, 81, 48));
             rounded.set(x - unit * 0.075f, base - unit * 0.56f, x + unit * 0.075f, base);
@@ -1476,7 +1524,10 @@ public class MainActivity extends Activity {
 
         private void drawRock(Canvas c, float x, float base, int seed) {
             float r = tileW * (0.16f + Math.floorMod(seed, 6) * 0.012f);
-            drawSoftShadow(c, x, base + r * 0.08f, r * 1.25f, r * 0.45f, 205);
+            float shadowX = -(sunScreenDx * projXX + sunScreenDy * projXZ) * 0.32f;
+            float shadowY = -(sunScreenDx * projYX + sunScreenDy * projYZ) * 0.32f;
+            drawSoftShadow(c, x + shadowX, base + shadowY + r * 0.08f,
+                    r * 1.30f, r * 0.46f, 205);
             shape.reset();
             shape.moveTo(x - r, base);
             shape.lineTo(x - r * 0.62f, base - r * 0.68f);
@@ -1667,17 +1718,6 @@ public class MainActivity extends Activity {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(CREAM);
             c.drawCircle(cx, cy, 2.2f * d, paint);
-        }
-
-        private void drawFlashlightPlayerGlow(Canvas c) {
-            if (!flashlightOn) return;
-            float radius = tileW * 0.42f;
-            lightPaint.setShader(new RadialGradient(playerScreenX, playerScreenY - tileW * 0.28f,
-                    radius, new int[] { Color.argb(76, 255, 225, 164), Color.argb(24, 255, 220, 150),
-                    Color.TRANSPARENT }, new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
-            lightPaint.setXfermode(null);
-            c.drawCircle(playerScreenX, playerScreenY - tileW * 0.28f, radius, lightPaint);
-            lightPaint.setShader(null);
         }
 
         private void drawHud(Canvas c) {
@@ -2020,10 +2060,10 @@ public class MainActivity extends Activity {
     private static final class Building {
         final float x, z, width, depth, rotation, height;
         final int style;
-        Building(float x, float z, float width, float depth, float rotation, float height) {
+        Building(float x, float z, float width, float depth, float rotation, float height, int style) {
             this.x = x; this.z = z; this.width = width; this.depth = depth;
             this.rotation = rotation; this.height = height;
-            this.style = Math.floorMod(Math.round(x * 7f + z * 11f), 4);
+            this.style = Math.floorMod(style, 4);
         }
     }
 

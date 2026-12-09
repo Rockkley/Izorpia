@@ -1,3 +1,11 @@
+## 2026-12-09 — Lighting model aligned with isoworld
+- Reworked building cast shadows to extrude the rotated building footprint along the world-space vector opposite the moving sun, then project the resulting world geometry into the current camera. Camera rotation no longer changes the physical shadow direction or reach.
+- Replaced the previous arbitrary screen-space shadow length with a solar-elevation model: shadows lengthen toward sunrise/sunset, shorten toward noon, and are clamped to a safe maximum near the horizon.
+- Matched the isoworld solar phase convention: 06:00 sunrise, 12:00 highest sun, 18:00 sunset; the existing three-minute full day remains unchanged.
+- Added a restrained daylight/twilight color and intensity pass. The existing night overlay and local flashlight remain separate, so the flashlight still reveals only its beam at night.
+- Preserved contact shadows beneath trees, rocks and the player; no camera-relative directional offset was added to them.
+- Note: Izorpia remains a Canvas renderer, so this ports the world-space sun/shadow model and lighting behavior rather than copying isoworld's OpenGL per-fragment normal shader.
+
 ## 2026-12-09 — Flashlight, grounded shadows, three-minute day and performance pass
 - Replaced the flashlight's shader-based DST_OUT mask with a direct hardware-Canvas cutout pass. The beam is now cut from the night overlay using a solid paint, avoiding the fragile composed mask path; retained the hand glow.
 - Reworked building cast-shadow length to use world-space building height and sun elevation, projecting only the direction through the active camera basis.

@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
         private float faceTurnElapsed, faceTurnDuration = 0.48f, faceTurnFromFrame, faceTurnToFrame;
         private float faceTurnFromAimOffset, faceTurnToAimOffset, sideTurnElapsed, sideTurnDuration;
         private float turnAroundElapsed, turnAroundDuration, turnAroundFrame, turnAroundRefHeight;
-        private int sideTurnDirection, sideTurnStartFrame, sideTurnMiddleFrame, sideTurnFrame;
+        private int sideTurnDirection, sideTurnStartFrame, sideTurnMiddleFrame, sideTurnFrame, sideTurnCycles = 1, lastTurnDirection = 1;
         private boolean sideTurnUsesMovementSheet, sideTurnUsesRunSheet;
         private Bitmap turnAroundSheet;
         private SpriteFrame[] turnAroundFrames;
@@ -546,8 +546,7 @@ public class MainActivity extends Activity {
             faceTurnToAimOffset = toBackward ? 4f : 0f;
             sideTurnActive = false;
             sideTurnUsesMovementSheet = false;
-            message = toBackward ? "НАПРАВЛЕНИЕ ИЗМЕНЕНО" : "НАПРАВЛЕНИЕ ВОССТАНОВЛЕНО";
-            messageTime = 0.95f;
+            messageTime = 0f;
         }
 
         private void turn(int direction) {
@@ -566,8 +565,10 @@ public class MainActivity extends Activity {
             headingAnim = 0f;
             headingAnimDuration = turnDuration;
             sideTurnDirection = direction;
+            lastTurnDirection = direction;
             sideTurnElapsed = 0f;
             sideTurnFrame = 0;
+            sideTurnCycles = 1;
             sideTurnUsesRunSheet = runHeld;
             boolean movingTurn = walkHeld || runHeld;
             sideTurnUsesFrontSheet = cameraFront;
@@ -582,8 +583,7 @@ public class MainActivity extends Activity {
             sideTurnStartFrame = faceTowardCamera ? 11 : 0;
             sideTurnMiddleFrame = faceTowardCamera ? 9 : 2;
             int facingHeading = Math.floorMod(heading + (facingBackward ? 4 : 0), 8);
-            message = "ПОВОРОТ 45°  •  " + SHORT_DIRECTIONS[facingHeading];
-            messageTime = 0.95f;
+            messageTime = 0f;
         }
 
         private float rotationDuration(float steps) {
@@ -599,51 +599,41 @@ public class MainActivity extends Activity {
         private void turnAround() {
             if (faceTurnActive && faceTurnChangesDirection) return;
 
+            // Reuse the directional side-turn animation in four consecutive 45-degree cycles.
+            // The last selected turn direction is retained; clockwise is the initial default.
+            int direction = lastTurnDirection;
             boolean movingTurn = walkHeld || runHeld;
-            turnAroundActive = false;
-            turnAroundUsesRunSheet = movingTurn && runHeld;
-            turnAroundFrontView = cameraFront;
-            if (movingTurn) {
-                if (cameraFront) {
-                    turnAroundSheet = turnAroundUsesRunSheet ? turnToFrontRunSheet : turnToFrontWalkSheet;
-                    turnAroundFrames = turnAroundUsesRunSheet ? turnToFrontRunFrames : turnToFrontWalkFrames;
-                    turnAroundRefHeight = turnAroundUsesRunSheet ? turnToFrontRunRefHeight : turnToFrontWalkRefHeight;
-                } else {
-                    turnAroundSheet = turnAroundUsesRunSheet ? turnToBackRunSheet : turnToBackWalkSheet;
-                    turnAroundFrames = turnAroundUsesRunSheet ? turnToBackRunFrames : turnToBackWalkFrames;
-                    turnAroundRefHeight = turnAroundUsesRunSheet ? turnToBackRunRefHeight : turnToBackWalkRefHeight;
-                }
-            } else {
-                // A stationary 180-degree turn must also animate; use the dedicated 12-frame turn sheet.
-                turnAroundSheet = turnSheet;
-                turnAroundFrames = turnFrames;
-                turnAroundRefHeight = turnRefHeight;
-            }
-            turnAroundActive = turnAroundSheet != null && turnAroundFrames != null &&
-                    turnAroundFrames.length > 0;
-            turnAroundElapsed = 0f;
-            turnAroundFrame = 0f;
-
-            heading = Math.floorMod(heading + 4, 8);
+            heading = Math.floorMod(heading + direction * 4, 8);
             cameraFrom = cameraStep;
-            cameraTarget += 4f;
+            cameraTarget += direction * 4f;
             cameraAnim = 0f;
             float turnDuration = rotationDuration(4f);
-            boolean turningWhileMoving = walkHeld || runHeld;
             cameraAnimDuration = turnDuration;
-            cameraAnimDelayRemaining = turningWhileMoving ? 0f : 0.10f;
+            cameraAnimDelayRemaining = movingTurn ? 0f : 0.10f;
             headingFromStep = headingStep;
-            headingTargetStep += 4f;
+            headingTargetStep += direction * 4f;
             headingAnim = 0f;
             headingAnimDuration = turnDuration;
-            if (turnAroundActive) turnAroundDuration = cameraAnimDuration;
+
+            turnAroundActive = false;
+            sideTurnDirection = direction;
+            sideTurnElapsed = 0f;
+            sideTurnFrame = 0;
+            sideTurnCycles = 4;
+            sideTurnUsesRunSheet = runHeld;
+            sideTurnUsesFrontSheet = cameraFront;
+            boolean hasMovementTurnSheet = sideTurnUsesFrontSheet ?
+                    (sideTurnUsesRunSheet ? runTurnFrontFrames != null : walkTurnFrontFrames != null) :
+                    (sideTurnUsesRunSheet ? runTurnFrames != null : walkTurnFrames != null);
+            sideTurnUsesMovementSheet = movingTurn && hasMovementTurnSheet;
+            sideTurnDuration = turnDuration;
+            sideTurnActive = turnSheet != null && turnFrames != null || sideTurnUsesMovementSheet;
+            sideTurnStartFrame = cameraFront ? 11 : 0;
+            sideTurnMiddleFrame = cameraFront ? 9 : 2;
+
             faceTurnActive = false;
             faceTurnChangesDirection = false;
-            sideTurnActive = false;
-            sideTurnUsesMovementSheet = false;
-            int facingHeading = Math.floorMod(heading + (facingBackward ? 4 : 0), 8);
-            message = "РАЗВОРОТ 180°  •  " + SHORT_DIRECTIONS[facingHeading];
-            messageTime = 0.95f;
+            messageTime = 0f;
         }
         private void drawWorld(Canvas c) {
             paint.setStyle(Paint.Style.FILL);
@@ -1141,7 +1131,9 @@ public class MainActivity extends Activity {
                 }
                 if (turnSheet != null && turnFrames != null) {
                     float t = Math.min(1f, sideTurnElapsed / sideTurnDuration);
-                    float phase = t < 0.5f ? t * 2f : (1f - t) * 2f;
+                    float cyclePosition = Math.min(sideTurnCycles - 0.0001f, t * sideTurnCycles);
+                    float cycleProgress = cyclePosition - (float) Math.floor(cyclePosition);
+                    float phase = cycleProgress < 0.5f ? cycleProgress * 2f : (1f - cycleProgress) * 2f;
                     float framePosition = sideTurnStartFrame +
                             (sideTurnMiddleFrame - sideTurnStartFrame) * phase;
                     int frame = Math.max(0, Math.min(11, Math.round(framePosition)));
@@ -1228,6 +1220,41 @@ public class MainActivity extends Activity {
             hasFlashlightHandPoint = true;
         }
 
+        private void drawCompass(Canvas c, float cx, float cy, float radius, int facingHeading) {
+            float d = density;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(175, 18, 35, 29));
+            c.drawCircle(cx, cy, radius, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.5f * d);
+            paint.setColor(Color.argb(210, 210, 224, 196));
+            c.drawCircle(cx, cy, radius, paint);
+
+            c.save();
+            c.rotate((facingHeading - 1) * 45f, cx, cy);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(MINT);
+            shape.reset();
+            shape.moveTo(cx, cy - radius * 0.68f);
+            shape.lineTo(cx - radius * 0.20f, cy + radius * 0.18f);
+            shape.lineTo(cx, cy + radius * 0.04f);
+            shape.lineTo(cx + radius * 0.20f, cy + radius * 0.18f);
+            shape.close();
+            c.drawPath(shape, paint);
+            paint.setColor(Color.argb(190, 243, 237, 213));
+            shape.reset();
+            shape.moveTo(cx, cy + radius * 0.68f);
+            shape.lineTo(cx - radius * 0.16f, cy - radius * 0.08f);
+            shape.lineTo(cx + radius * 0.16f, cy - radius * 0.08f);
+            shape.close();
+            c.drawPath(shape, paint);
+            c.restore();
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(CREAM);
+            c.drawCircle(cx, cy, 2.2f * d, paint);
+        }
+
         private void drawHud(Canvas c) {
             float d = density;
             panel(c, 18 * d, 16 * d, 221 * d, 75 * d, Color.argb(214, 23, 43, 34), 14 * d);
@@ -1244,6 +1271,7 @@ public class MainActivity extends Activity {
                             (Math.floorMod(facingHeading - 1, 8) * 45) + "°",
                     w - panelW + 2 * d, 62 * d, 13 * d, CREAM, true, Paint.Align.LEFT);
             drawFlashlightButton(c, w - 50 * d, 105 * d, 20 * d);
+            drawCompass(c, 34f * d, h * 0.48f, 23f * d, facingHeading);
 
             if (messageTime > 0f) {
                 float alpha = Math.min(1f, messageTime * 2.5f);

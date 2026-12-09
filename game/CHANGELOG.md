@@ -1,3 +1,9 @@
+## 0.8.3 — Camera follow and rendering performance
+- Reduced the per-frame ground-tile traversal to a viewport-scaled radius to avoid drawing a large off-screen grid.
+- Added a world-space follow camera: it accelerates ahead of the player while moving, then tracks at the player's pace with the character held in the lower screen area.
+- Applied the same follow direction when moving backward; camera recentering begins after five seconds without movement.
+- Kept player movement speed, collision, controls, animation timing and world rendering engine unchanged.
+
 # Changelog
 
 ## 0.8.2 — Expanded original isometric world

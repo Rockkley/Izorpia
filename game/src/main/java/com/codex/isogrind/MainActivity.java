@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
         private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
         private float w, h, tileW, tileH, centerX, centerY, playerScreenX, playerScreenY;
         private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
+        private float cameraVelocityX, cameraVelocityZ;
         private float turnCameraOffsetX, turnCameraNudgeStartX, turnCameraNudgeElapsed;
         private boolean cameraWorldInitialized;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
@@ -440,7 +441,9 @@ public class MainActivity extends Activity {
                 animationFrameAccumulator = 0f;
             }
             boolean actuallyMoved = Math.abs(px - previousX) + Math.abs(pz - previousZ) > 0.00001f;
-            updateCameraFollow(dt, actuallyMoved, runHeld);
+            float movementVelocityX = dt > 0f ? (px - previousX) / dt : 0f;
+            float movementVelocityZ = dt > 0f ? (pz - previousZ) / dt : 0f;
+            updateCameraFollow(dt, actuallyMoved, runHeld, movementVelocityX, movementVelocityZ);
             wasMoving = moving;
             if (moving) {
                 lastAnimationRun = runHeld;
@@ -458,65 +461,74 @@ public class MainActivity extends Activity {
             if (messageTime > 0f) messageTime = Math.max(0f, messageTime - dt);
         }
 
-        private void updateCameraFollow(float dt, boolean moving, boolean running) {
+        private void updateCameraFollow(float dt, boolean moving, boolean running,
+                                         float movementVelocityX, float movementVelocityZ) {
+            if (!cameraWorldInitialized || dt <= 0f) return;
+
+            float targetX = cameraWorldX;
+            float targetZ = cameraWorldZ;
+            float smoothTime;
+            float maxCameraSpeed;
+
             if (moving) {
                 cameraIdleTime = 0f;
 
-                if (!facingBackward && h > 0f) {
-                    // The forward camera eases toward a world-space target that places
-                    // the player's ground point at the controls row. Never assign the
-                    // camera position directly: doing so causes a visible one-frame snap.
-                    float verticalNorm = projYX * projYX + projYZ * projYZ;
-                    if (verticalNorm > 0.0001f) {
-                        float screenOffset = Math.max(0f, controlsRowY() - centerY);
-                        float targetX = px - screenOffset * projYX / verticalNorm;
-                        float targetZ = pz - screenOffset * projYZ / verticalNorm;
-                        float dx = targetX - cameraWorldX;
-                        float dz = targetZ - cameraWorldZ;
-                        float distance = (float) Math.hypot(dx, dz);
-
-                        // Move faster than the hero while closing the initial gap.
-                        // Once the target is reached, camera and hero naturally travel
-                        // at the same speed, keeping the hero over the lower control area.
-                        float cameraSpeed = (running ? 4.25f : 2.05f) * 2.2f;
-                        float maxStep = cameraSpeed * dt;
-                        if (distance > 0.0001f) {
-                            float amount = Math.min(1f, maxStep / distance);
-                            cameraWorldX += dx * amount;
-                            cameraWorldZ += dz * amount;
-                        }
-                    }
+                // One camera model for both travel modes: lead in the actual world-space
+                // movement direction. Backward travel naturally reverses the velocity;
+                // no separate forward/backward camera behavior is needed.
+                float velocityLength = (float) Math.hypot(movementVelocityX, movementVelocityZ);
+                if (velocityLength > 0.001f) {
+                    float lookAhead = running ? 3.4f : 2.6f;
+                    targetX = px + movementVelocityX / velocityLength * lookAhead;
+                    targetZ = pz + movementVelocityZ / velocityLength * lookAhead;
                 } else {
-                    // Preserve the established follow behavior while moving backward.
-                    float facingStep = headingStep + (facingBackward ? 4f : 0f);
-                    float angle = (facingStep - 1f) * ((float) Math.PI / 4f);
-                    float lookAhead = Math.max(2.5f, Math.min(5.5f,
-                            h / Math.max(1f, tileH) * 0.19f));
-                    float targetX = px + (float) Math.sin(angle) * lookAhead;
-                    float targetZ = pz - (float) Math.cos(angle) * lookAhead;
-                    float dx = targetX - cameraWorldX, dz = targetZ - cameraWorldZ;
-                    float distance = (float) Math.hypot(dx, dz);
-                    float cameraSpeed = (running ? 4.25f : 2.05f) * 2.2f;
-                    float step = cameraSpeed * dt;
-                    if (distance > 0.0001f) {
-                        float amount = Math.min(1f, step / distance);
-                        cameraWorldX += dx * amount;
-                        cameraWorldZ += dz * amount;
-                    }
+                    targetX = px;
+                    targetZ = pz;
                 }
+
+                // A responsive damped spring closes the initial lead smoothly and
+                // follows changes of direction without snapping or overshooting.
+                smoothTime = running ? 0.30f : 0.36f;
+                maxCameraSpeed = Math.max(8f, (running ? 4.25f : 2.05f) * 4.0f);
             } else {
                 cameraIdleTime += dt;
-                if (cameraIdleTime >= 5f) {
-                    float dx = px - cameraWorldX, dz = pz - cameraWorldZ;
-                    float distance = (float) Math.hypot(dx, dz);
-                    float step = 3.2f * dt;
-                    if (distance > 0.0001f) {
-                        float amount = Math.min(1f, step / distance);
-                        cameraWorldX += dx * amount;
-                        cameraWorldZ += dz * amount;
-                    }
-                }
+                if (cameraIdleTime < 5f) return;
+
+                // After the idle delay, ease back to a neutral view centered on the hero.
+                targetX = px;
+                targetZ = pz;
+                smoothTime = 0.55f;
+                maxCameraSpeed = 8f;
             }
+
+            cameraWorldX = smoothDamp(cameraWorldX, targetX, true, dt, smoothTime, maxCameraSpeed);
+            cameraWorldZ = smoothDamp(cameraWorldZ, targetZ, false, dt, smoothTime, maxCameraSpeed);
+        }
+
+        private float smoothDamp(float current, float target, boolean xAxis,
+                                 float dt, float smoothTime, float maxSpeed) {
+            smoothTime = Math.max(0.0001f, smoothTime);
+            float omega = 2f / smoothTime;
+            float x = omega * dt;
+            float exp = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x);
+            float velocity = xAxis ? cameraVelocityX : cameraVelocityZ;
+            float change = current - target;
+            float originalTarget = target;
+            float maxChange = maxSpeed * smoothTime;
+            change = Math.max(-maxChange, Math.min(maxChange, change));
+            target = current - change;
+            float temp = (velocity + omega * change) * dt;
+            velocity = (velocity - omega * temp) * exp;
+            float output = target + (change + temp) * exp;
+
+            // Prevent numerical overshoot when the target is reached in one update.
+            if ((originalTarget - current > 0f) == (output > originalTarget)) {
+                output = originalTarget;
+                velocity = dt > 0f ? (output - originalTarget) / dt : 0f;
+            }
+            if (xAxis) cameraVelocityX = velocity;
+            else cameraVelocityZ = velocity;
+            return output;
         }
 
         private void toggleFacingDirection() {

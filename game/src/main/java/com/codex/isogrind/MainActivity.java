@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
+import android.graphics.LightingColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -108,12 +109,6 @@ public class MainActivity extends Activity {
                 new Lamp(-6.1f, -13.0f, 2.45f), new Lamp(6.1f, -13.0f, 2.45f),
                 new Lamp(-6.1f, 13.0f, 2.45f), new Lamp(6.1f, 13.0f, 2.45f)
         };
-        private static final int[] BACK_VIEW_CYCLE = {
-                0, 1, 2, 3, 4, 5,
-                11, 10, 9, 8, 7, 6,
-                12, 13, 14, 15, 16, 17,
-                23, 22, 21, 20, 19, 18
-        };
         private static final String[] SHORT_DIRECTIONS = {"СЗ", "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З"};
         private static final Comparator<Entity> DEPTH_ORDER = new Comparator<Entity>() {
             @Override public int compare(Entity a, Entity b) {
@@ -151,6 +146,14 @@ public class MainActivity extends Activity {
         private final float[] shadowHullY = new float[16];
         private final float[] shadowGradientValues = new float[9];
         private final Matrix shadowGradientMatrix = new Matrix();
+        private final Matrix wallTextureMatrix = new Matrix();
+        private final float[] wallTextureMatrixValues = new float[9];
+        private final Matrix groundLightMatrix = new Matrix();
+        private final float[] groundLightMatrixValues = new float[9];
+        private final Bitmap[][] wallTextureCache = new Bitmap[4][4];
+        private final Bitmap[] treeSpriteCache = new Bitmap[8];
+        private final Paint[] wallShadePaints = new Paint[7];
+        private final Paint treeBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         private final Shader shadowGradientShader = new LinearGradient(0f, 0f, 0f, 1f,
                 new int[] { Color.argb(62, 12, 17, 12), Color.argb(46, 12, 17, 12),
                         Color.argb(22, 12, 17, 12), Color.TRANSPARENT },
@@ -215,6 +218,20 @@ public class MainActivity extends Activity {
             super(context);
             density = getResources().getDisplayMetrics().density;
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            for (int i = 0; i < wallShadePaints.length; i++) {
+                int multiplier = Math.min(255, Math.round((0.72f + i * 0.09f) * 255f));
+                Paint shadePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                shadePaint.setColorFilter(new LightingColorFilter(Color.rgb(multiplier, multiplier, multiplier), 0));
+                wallShadePaints[i] = shadePaint;
+            }
+            for (int style = 0; style < wallTextureCache.length; style++) {
+                for (int side = 0; side < wallTextureCache[style].length; side++) {
+                    wallTextureCache[style][side] = createWallTexture(style, side);
+                }
+            }
+            for (int i = 0; i < treeSpriteCache.length; i++) {
+                treeSpriteCache[i] = createTreeSprite(i);
+            }
             paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setStrokeCap(Paint.Cap.ROUND);
             spritePaint.setFilterBitmap(false);
@@ -561,8 +578,11 @@ public class MainActivity extends Activity {
             gameTimeHours = (gameTimeHours + dt / 7.5f) % 24f;
             float sunAngle = (gameTimeHours - 6f) * ((float)Math.PI / 12f);
             float sunElevation = (float) Math.sin(sunAngle);
-            sunScreenDx = (float) Math.cos(sunAngle);
-            sunScreenDy = (float) Math.sin(sunAngle);
+            // Solar elevation follows the day arc; these values track the horizontal
+            // east-to-west direction in world space for coherent ground shadows.
+            float sunAzimuth = (gameTimeHours - 12f) * ((float) Math.PI / 12f);
+            sunScreenDx = (float) Math.cos(sunAzimuth);
+            sunScreenDy = (float) Math.sin(sunAzimuth);
             // Spread sunrise and sunset over roughly two in-game hours instead
             // of switching the entire scene at one exact clock tick.
             daylightFactor = smoothStep(-0.22f, 0.22f, sunElevation);
@@ -853,6 +873,7 @@ public class MainActivity extends Activity {
             c.drawRect(0f, 0f, w, h, lightPaint);
 
             drawStreetLampIllumination(c);
+            drawBuildingLocalLightOverlay(c);
             if (!flashlightOn) return;
 
             float length = Math.min(h * 0.70f, tileW * 8.0f);
@@ -896,10 +917,11 @@ public class MainActivity extends Activity {
             c.drawPath(lightCone, lightPaint);
             c.restore();
 
-            float poolX = originX + screenDx * length * 0.68f;
-            float poolY = originY + screenDy * length * 0.68f;
-            drawLightPool(c, poolX, poolY, width * 1.25f, length * 0.16f,
-                    rotation, Math.round(150f * nightFactor));
+            // The soft hotspot is attached to the world floor, not the screen plane.
+            float poolWorldDistance = 5.4f;
+            drawProjectedGroundLight(c, px + worldDx * poolWorldDistance,
+                    pz + worldDz * poolWorldDistance, 1.9f,
+                    Math.round(150f * nightFactor));
 
             lightPaint.setXfermode(screenBlend);
             lightPaint.setShader(handGlowShader);
@@ -917,7 +939,7 @@ public class MainActivity extends Activity {
                 float rx = tileW * 2.05f;
                 float ry = tileH * 3.0f;
                 if (x + rx < 0f || x - rx > w || y + ry < 0f || y - ry > h) continue;
-                drawLightPool(c, x, y + tileH * 0.08f, rx, ry, 0f,
+                drawProjectedGroundLight(c, lamp.x, lamp.z, 3.0f,
                         Math.round(190f * nightFactor));
                 float headX = x + tileW * 0.22f;
                 float headY = y - tileW * lamp.height;
@@ -1001,6 +1023,116 @@ public class MainActivity extends Activity {
                     new float[] { 0f, 0.32f, 1f }, Shader.TileMode.CLAMP);
             lightShaderWidth = width;
             lightShaderLength = length;
+        }
+
+        private void drawProjectedGroundLight(Canvas c, float worldX, float worldZ,
+                                               float worldRadius, int alpha) {
+            if (alpha <= 0 || worldRadius <= 0f) return;
+            float screenX = projectX(worldX, worldZ);
+            float screenY = projectY(worldX, worldZ);
+            // Project a world-space circle through the active isometric camera basis.
+            groundLightMatrixValues[0] = projXX * worldRadius;
+            groundLightMatrixValues[1] = projXZ * worldRadius;
+            groundLightMatrixValues[2] = screenX;
+            groundLightMatrixValues[3] = projYX * worldRadius;
+            groundLightMatrixValues[4] = projYZ * worldRadius;
+            groundLightMatrixValues[5] = screenY;
+            groundLightMatrixValues[6] = 0f;
+            groundLightMatrixValues[7] = 0f;
+            groundLightMatrixValues[8] = 1f;
+            groundLightMatrix.setValues(groundLightMatrixValues);
+            c.save();
+            c.concat(groundLightMatrix);
+            lightPoolPaint.setShader(lightPoolShader);
+            lightPoolPaint.setXfermode(screenBlend);
+            lightPoolPaint.setAlpha(Math.min(255, alpha));
+            lightPoolPaint.setStyle(Paint.Style.FILL);
+            c.drawCircle(0f, 0f, 1f, lightPoolPaint);
+            c.restore();
+            lightPoolPaint.setShader(null);
+            lightPoolPaint.setXfermode(null);
+        }
+
+        private float localWallLight(float x, float z, float nx, float nz) {
+            float intensity = 0f;
+            for (Lamp lamp : STREET_LAMPS) {
+                float dx = lamp.x - x, dz = lamp.z - z;
+                float distance = (float) Math.sqrt(dx * dx + dz * dz + 0.35f * 0.35f);
+                if (distance >= 4.6f) continue;
+                float facing = Math.max(0f, (nx * dx + nz * dz) / Math.max(0.001f, distance));
+                float falloff = 1f - distance / 4.6f;
+                intensity += 0.62f * falloff * falloff * facing;
+            }
+
+            if (flashlightOn && nightFactor > 0.01f) {
+                float dx = x - px, dz = z - pz;
+                float distance = (float) Math.hypot(dx, dz);
+                if (distance > 0.05f && distance < 8.5f) {
+                    float angle = (flashlightAimStep - 1f) * ((float) Math.PI / 4f);
+                    float forwardX = (float) Math.sin(angle);
+                    float forwardZ = -(float) Math.cos(angle);
+                    float beamDot = (dx * forwardX + dz * forwardZ) / distance;
+                    float cone = smoothStep(0.78f, 0.94f, beamDot);
+                    float facing = Math.max(0f, (nx * -dx + nz * -dz) / distance);
+                    float falloff = 1f - distance / 8.5f;
+                    intensity += 1.20f * cone * facing * falloff * falloff;
+                }
+            }
+            return Math.min(1.0f, intensity) * nightFactor;
+        }
+
+        private void drawBuildingLocalLightOverlay(Canvas c) {
+            lightPaint.setShader(null);
+            lightPaint.setXfermode(screenBlend);
+            lightPaint.setStyle(Paint.Style.FILL);
+            for (Building b : BUILDINGS) {
+                if (!buildingVisible(b)) continue;
+                float wallHeight = tileW * 1.55f * b.height;
+                for (int side = 0; side < 4; side++) {
+                    int next = (side + 1) & 3;
+                    float ax = buildingCornerX(b, side), az = buildingCornerZ(b, side);
+                    float bx = buildingCornerX(b, next), bz = buildingCornerZ(b, next);
+                    float nx, nz;
+                    switch (side) {
+                        case 0: nx = b.sinRotation; nz = -b.cosRotation; break;
+                        case 1: nx = b.cosRotation; nz = b.sinRotation; break;
+                        case 2: nx = -b.sinRotation; nz = b.cosRotation; break;
+                        default: nx = -b.cosRotation; nz = -b.sinRotation; break;
+                    }
+                    float light = localWallLight((ax + bx) * 0.5f, (az + bz) * 0.5f, nx, nz);
+                    if (light < 0.025f) continue;
+                    float axp = projectX(ax, az), ayp = projectY(ax, az);
+                    float bxp = projectX(bx, bz), byp = projectY(bx, bz);
+                    shape.reset();
+                    shape.moveTo(axp, ayp);
+                    shape.lineTo(bxp, byp);
+                    shape.lineTo(bxp, byp - wallHeight);
+                    shape.lineTo(axp, ayp - wallHeight);
+                    shape.close();
+                    lightPaint.setColor(Color.argb(Math.min(142, Math.round(142f * light)),
+                            255, 199, 137));
+                    c.drawPath(shape, lightPaint);
+                }
+            }
+            lightPaint.setXfermode(null);
+        }
+
+        private float sunSurfaceBrightness(float nx, float nz, float normalUp) {
+            float solarPhase = (gameTimeHours - 6f) * ((float) Math.PI / 12f);
+            float elevation = Math.max(0f, (float) Math.sin(solarPhase));
+            float horizontal = (float) Math.sqrt(Math.max(0f, 1f - elevation * elevation));
+            float diffuse = Math.max(0f,
+                    (nx * sunScreenDx + nz * sunScreenDy) * horizontal + normalUp * elevation);
+            return 0.72f + 0.09f * daylightFactor + 0.42f * daylightFactor * diffuse;
+        }
+
+        private int sunLitColor(int color, float nx, float nz, float normalUp) {
+            float brightness = sunSurfaceBrightness(nx, nz, normalUp);
+            int a = Color.alpha(color);
+            int r = Math.min(255, Math.round(Color.red(color) * brightness));
+            int g = Math.min(255, Math.round(Color.green(color) * brightness));
+            int b = Math.min(255, Math.round(Color.blue(color) * brightness));
+            return Color.argb(a, r, g, b);
         }
 
         private void addEntity(float x, float z, float depth, int kind, int seed) {
@@ -1127,24 +1259,17 @@ public class MainActivity extends Activity {
             paint.setStyle(Paint.Style.FILL);
         }
 
-        private float buildingCornerX(Building b, int corner) {
-            float lx = (corner == 1 || corner == 2) ? b.width * 0.5f : -b.width * 0.5f;
-            float lz = corner >= 2 ? b.depth * 0.5f : -b.depth * 0.5f;
-            return b.x + lx * (float)Math.cos(b.rotation) - lz * (float)Math.sin(b.rotation);
-        }
+        private float buildingCornerX(Building b, int corner) { return b.cornerX[corner]; }
 
-        private float buildingCornerZ(Building b, int corner) {
-            float lx = (corner == 1 || corner == 2) ? b.width * 0.5f : -b.width * 0.5f;
-            float lz = corner >= 2 ? b.depth * 0.5f : -b.depth * 0.5f;
-            return b.z + lx * (float)Math.sin(b.rotation) + lz * (float)Math.cos(b.rotation);
-        }
+        private float buildingCornerZ(Building b, int corner) { return b.cornerZ[corner]; }
 
         private void drawBuildingFoundation(Canvas c, int index) {
             Building b = BUILDINGS[index];
             shape.reset();
             for (int i = 0; i < 4; i++) {
-                float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
-                float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i));
+                float worldX = buildingCornerX(b, i), worldZ = buildingCornerZ(b, i);
+                float x = projectX(worldX, worldZ);
+                float y = projectY(worldX, worldZ);
                 if (i == 0) shape.moveTo(x, y); else shape.lineTo(x, y);
             }
             shape.close();
@@ -1169,30 +1294,107 @@ public class MainActivity extends Activity {
             float axp = projectX(ax, az), ayp = projectY(ax, az);
             float bxp = projectX(bx, bz), byp = projectY(bx, bz);
 
-            shape.reset();
-            shape.moveTo(axp, ayp);
-            shape.lineTo(bxp, byp);
-            shape.lineTo(bxp, byp - wallHeight);
-            shape.lineTo(axp, ayp - wallHeight);
-            shape.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(STYLE_WALL_COLORS[b.style][side]);
-            c.drawPath(shape, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, density * 1.25f));
-            paint.setColor(Color.rgb(75, 61, 48));
-            c.drawPath(shape, paint);
-            paint.setStyle(Paint.Style.FILL);
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(0.6f, density * 0.55f));
-            paint.setColor(Color.argb(72, 55, 43, 34));
-            for (int row = 1; row <= 3; row++) {
-                c.drawLine(axp, ayp - wallHeight * row / 4f,
-                        bxp, byp - wallHeight * row / 4f, paint);
+            // A wall is an affine parallelogram in isometric projection. Its
+            // doors, windows and trim are rasterized once into a reusable texture.
+            float nx, nz;
+            switch (side) {
+                case 0: nx = b.sinRotation; nz = -b.cosRotation; break;
+                case 1: nx = b.cosRotation; nz = b.sinRotation; break;
+                case 2: nx = -b.sinRotation; nz = b.cosRotation; break;
+                default: nx = -b.cosRotation; nz = -b.sinRotation; break;
             }
-            paint.setStyle(Paint.Style.FILL);
-            drawWallDetails(c, axp, ayp, bxp, byp, wallHeight, side, b.style);
+            float brightness = sunSurfaceBrightness(nx, nz, 0f);
+            int shade = Math.max(0, Math.min(6, Math.round((brightness - 0.72f) / 0.09f)));
+            Bitmap texture = wallTextureCache[b.style][side];
+            float texW = texture.getWidth(), texH = texture.getHeight();
+            wallTextureMatrixValues[0] = (bxp - axp) / texW;
+            wallTextureMatrixValues[1] = 0f;
+            wallTextureMatrixValues[2] = axp;
+            wallTextureMatrixValues[3] = (byp - ayp) / texW;
+            wallTextureMatrixValues[4] = -wallHeight / texH;
+            wallTextureMatrixValues[5] = ayp;
+            wallTextureMatrixValues[6] = 0f;
+            wallTextureMatrixValues[7] = 0f;
+            wallTextureMatrixValues[8] = 1f;
+            wallTextureMatrix.setValues(wallTextureMatrixValues);
+            c.save();
+            c.concat(wallTextureMatrix);
+            c.drawBitmap(texture, 0f, 0f, wallShadePaints[shade]);
+            c.restore();
+        }
+
+        private Bitmap createWallTexture(int style, int side) {
+            final int width = 160, height = 224;
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bitmap);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(STYLE_WALL_COLORS[style][side]);
+            c.drawRect(0f, 0f, width, height, p);
+
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(3f);
+            p.setColor(Color.rgb(75, 61, 48));
+            c.drawRect(1.5f, 1.5f, width - 1.5f, height - 1.5f, p);
+            p.setStrokeWidth(1.4f);
+            p.setColor(Color.argb(58, 55, 43, 34));
+            for (int row = 1; row <= 3; row++) {
+                float y = height * row / 4f;
+                c.drawLine(2f, y, width - 2f, y, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+
+            int windowFill = style == 0 ? Color.rgb(91, 111, 105) :
+                    style == 1 ? Color.rgb(102, 118, 111) :
+                    style == 2 ? Color.rgb(94, 124, 132) : Color.rgb(105, 112, 123);
+            int windowBorder = style == 3 ? Color.rgb(71, 65, 55) : Color.rgb(61, 49, 37);
+            if (side == 0) {
+                drawWallTexturePanel(c, p, 0.10f, 0.27f, 0.43f, 0.72f, width, height,
+                        windowFill, windowBorder);
+                drawWallTexturePanel(c, p, 0.73f, 0.27f, 0.90f, 0.72f, width, height,
+                        windowFill, windowBorder);
+                drawWallTexturePanel(c, p, 0.29f, 0.08f, 0.71f, 1.00f, width, height,
+                        Color.rgb(53, 40, 30), Color.rgb(35, 27, 21));
+                int doorColor = style == 0 ? Color.rgb(112, 67, 43) :
+                        style == 1 ? Color.rgb(73, 78, 64) :
+                        style == 2 ? Color.rgb(119, 77, 48) : Color.rgb(86, 64, 54);
+                drawWallTexturePanel(c, p, 0.32f, 0.12f, 0.68f, 0.995f, width, height,
+                        doorColor, Color.rgb(48, 34, 25));
+                p.setColor(Color.rgb(225, 184, 104));
+                c.drawCircle(width * 0.59f, height * 0.57f, 3.2f, p);
+                if (style == 2) {
+                    p.setColor(Color.rgb(115, 76, 48));
+                    c.drawRect(width * 0.16f, height * 0.08f,
+                            width * 0.84f, height * 0.21f, p);
+                    p.setColor(Color.rgb(66, 48, 35));
+                    c.drawLine(width * 0.14f, height * 0.21f,
+                            width * 0.86f, height * 0.21f, p);
+                }
+            } else {
+                float span = style == 1 ? 0.24f : 0.21f;
+                drawWallTexturePanel(c, p, 0.17f, 0.28f, 0.17f + span, 0.54f,
+                        width, height, windowFill, windowBorder);
+                drawWallTexturePanel(c, p, 0.63f, 0.28f, 0.63f + span, 0.54f,
+                        width, height, windowFill, windowBorder);
+            }
+            return bitmap;
+        }
+
+        private void drawWallTexturePanel(Canvas c, Paint p, float left, float top,
+                                          float right, float bottom, int width, int height,
+                                          int fill, int border) {
+            float l = left * width, t = top * height;
+            float r = right * width, b = bottom * height;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(border);
+            c.drawRoundRect(l, t, r, b, 4f, 4f, p);
+            p.setColor(fill);
+            c.drawRoundRect(l + 2.5f, t + 2.5f, r - 2.5f, b - 2.5f, 2.5f, 2.5f, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(Color.argb(100, 224, 218, 190));
+            c.drawLine(l + 4f, t + 4f, r - 4f, t + 4f, p);
+            p.setStyle(Paint.Style.FILL);
         }
 
         private void drawWallDetails(Canvas c, float ax, float ay, float bx, float by,
@@ -1277,27 +1479,35 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 4; i++) {
                 float lx = (i == 1 || i == 2) ? roofWidth : -roofWidth;
                 float lz = i >= 2 ? roofDepth : -roofDepth;
-                float wx = b.x + lx * (float)Math.cos(b.rotation) - lz * (float)Math.sin(b.rotation);
-                float wz = b.z + lx * (float)Math.sin(b.rotation) + lz * (float)Math.cos(b.rotation);
+                float wx = b.x + lx * b.cosRotation - lz * b.sinRotation;
+                float wz = b.z + lx * b.sinRotation + lz * b.cosRotation;
                 roofPointX[i] = projectX(wx, wz);
                 roofPointY[i] = projectY(wx, wz) - wallHeight;
             }
-            float ridgeAx = b.x - (float)Math.cos(b.rotation) * roofWidth;
-            float ridgeAz = b.z - (float)Math.sin(b.rotation) * roofWidth;
-            float ridgeBx = b.x + (float)Math.cos(b.rotation) * roofWidth;
-            float ridgeBz = b.z + (float)Math.sin(b.rotation) * roofWidth;
+            float ridgeAx = b.x - b.cosRotation * roofWidth;
+            float ridgeAz = b.z - b.sinRotation * roofWidth;
+            float ridgeBx = b.x + b.cosRotation * roofWidth;
+            float ridgeBz = b.z + b.sinRotation * roofWidth;
             float rax = projectX(ridgeAx, ridgeAz), ray = projectY(ridgeAx, ridgeAz) - ridgeHeight;
             float rbx = projectX(ridgeBx, ridgeBz), rby = projectY(ridgeBx, ridgeBz) - ridgeHeight;
             // Close both gable ends first; roof slopes are then drawn over their
             // seams so the wall fill cannot cover any visible part of the roof.
+            float roofSlope = ridgeRise / Math.max(0.1f, roofDepth);
+            float roofNormalLength = (float) Math.sqrt(1f + roofSlope * roofSlope);
+            float roofHorizontalNormal = roofSlope / roofNormalLength;
+            float roofUpNormal = 1f / roofNormalLength;
+            float frontNx = b.sinRotation * roofHorizontalNormal;
+            float frontNz = -b.cosRotation * roofHorizontalNormal;
+            int gableLeft = sunLitColor(ROOF_GABLE_COLORS[b.style], -b.cosRotation, -b.sinRotation, 0.20f);
+            int gableRight = sunLitColor(ROOF_GABLE_COLORS[b.style], b.cosRotation, b.sinRotation, 0.20f);
             drawRoofGable(c, roofPointX[0], roofPointY[0], roofPointX[3], roofPointY[3],
-                    rax, ray, ROOF_GABLE_COLORS[b.style]);
+                    rax, ray, gableLeft);
             drawRoofGable(c, roofPointX[1], roofPointY[1], roofPointX[2], roofPointY[2],
-                    rbx, rby, ROOF_GABLE_COLORS[b.style]);
+                    rbx, rby, gableRight);
             drawRoofFace(c, roofPointX[0], roofPointY[0], roofPointX[1], roofPointY[1], rbx, rby, rax, ray,
-                    ROOF_FRONT_COLORS[b.style]);
+                    sunLitColor(ROOF_FRONT_COLORS[b.style], frontNx, frontNz, roofUpNormal));
             drawRoofFace(c, rax, ray, rbx, rby, roofPointX[2], roofPointY[2], roofPointX[3], roofPointY[3],
-                    ROOF_BACK_COLORS[b.style]);
+                    sunLitColor(ROOF_BACK_COLORS[b.style], -frontNx, -frontNz, roofUpNormal));
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1.2f, density * 1.4f));
             paint.setColor(Color.rgb(68, 43, 34));
@@ -1480,8 +1690,18 @@ public class MainActivity extends Activity {
             shadowPaint.setShader(null);
         }
 
+        private Bitmap createTreeSprite(int seed) {
+            float unit = 56f * density;
+            int width = Math.max(8, Math.round(unit * 1.05f));
+            int height = Math.max(8, Math.round(unit * 1.62f));
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bitmap);
+            drawTreeArtwork(c, width * 0.5f, height - unit * 0.02f, seed);
+            return bitmap;
+        }
+
         private void drawTree(Canvas c, float x, float base, int seed) {
-            float d = density, unit = tileW;
+            float unit = tileW;
             float sunAngle = (gameTimeHours - 6f) * ((float) Math.PI / 12f);
             float elevation = Math.max(0.14f, (float) Math.sin(sunAngle));
             float horizontal = (float) Math.sqrt(Math.max(0f, 1f - elevation * elevation));
@@ -1491,8 +1711,19 @@ public class MainActivity extends Activity {
             drawSoftShadow(c, x + shadowX, base + shadowY + unit * 0.02f,
                     unit * (0.42f + shadowLength * 0.08f), unit * 0.17f, 210);
 
+            Bitmap sprite = treeSpriteCache[seed & 7];
+            if (sprite != null) {
+                rounded.set(x - unit * 0.525f, base - unit * 1.62f,
+                        x + unit * 0.525f, base);
+                c.drawBitmap(sprite, null, rounded, treeBitmapPaint);
+            }
+        }
+
+        private void drawTreeArtwork(Canvas c, float x, float base, int seed) {
+            float unit = 56f * density;
             paint.setColor((seed & 1) == 0 ? Color.rgb(102, 75, 47) : Color.rgb(115, 81, 48));
-            rounded.set(x - unit * 0.075f, base - unit * 0.56f, x + unit * 0.075f, base);
+            rounded.set(x - unit * 0.075f, base - unit * 0.56f,
+                    x + unit * 0.075f, base);
             c.drawRoundRect(rounded, unit * 0.035f, unit * 0.035f, paint);
 
             int deep = (seed & 2) == 0 ? Color.rgb(42, 91, 50) : Color.rgb(47, 99, 53);
@@ -1506,7 +1737,7 @@ public class MainActivity extends Activity {
             triangle(c, x, base - crown * 0.46f, x - unit * 0.31f, base + unit * 0.06f,
                     x + unit * 0.32f, base + unit * 0.06f, light);
             paint.setColor(Color.argb(78, 202, 222, 139));
-            paint.setStrokeWidth(Math.max(1f, d * 1.3f));
+            paint.setStrokeWidth(Math.max(1f, density * 1.3f));
             c.drawLine(x - unit * 0.10f, base - crown * 0.88f,
                     x - unit * 0.24f, base - crown * 0.50f, paint);
         }
@@ -1627,7 +1858,9 @@ public class MainActivity extends Activity {
             float walkHeight = running ? (visibleFront ? runTowardRefHeight : runAwayRefHeight) :
                     (visibleFront ? frontWalkRefHeight : backWalkRefHeight);
             if (moving && walkSheet != null && walkFrames != null) {
-                int frame = visibleFront ? animationFrame : BACK_VIEW_CYCLE[animationFrame];
+                // Both sprite sheets are authored in ordinary row-major order. The old
+                // alternating-row remap skipped poses and ended the loop mid-step.
+                int frame = animationFrame;
                 drawNormalizedFrame(c, walkSheet, walkFrames[frame], walkHeight, false, visibleFront);
                 return;
             }
@@ -1922,8 +2155,8 @@ public class MainActivity extends Activity {
         private boolean insideBuilding(float x, float z) {
             for (Building b : BUILDINGS) {
                 float dx = x - b.x, dz = z - b.z;
-                float localX = dx * (float)Math.cos(b.rotation) + dz * (float)Math.sin(b.rotation);
-                float localZ = -dx * (float)Math.sin(b.rotation) + dz * (float)Math.cos(b.rotation);
+                float localX = dx * b.cosRotation + dz * b.sinRotation;
+                float localZ = -dx * b.sinRotation + dz * b.cosRotation;
                 if (Math.abs(localX) < b.width * 0.5f + 0.42f &&
                         Math.abs(localZ) < b.depth * 0.5f + 0.42f) return true;
             }
@@ -1960,8 +2193,8 @@ public class MainActivity extends Activity {
             float wallRadius = 0.24f;
             for (Building b : BUILDINGS) {
                 float dx = x - b.x, dz = z - b.z;
-                float localX = dx * (float)Math.cos(b.rotation) + dz * (float)Math.sin(b.rotation);
-                float localZ = -dx * (float)Math.sin(b.rotation) + dz * (float)Math.cos(b.rotation);
+                float localX = dx * b.cosRotation + dz * b.sinRotation;
+                float localZ = -dx * b.sinRotation + dz * b.cosRotation;
                 // Treat each building as a sealed solid footprint, not four thin walls.
                 // This blocks entry through door artwork, corners and diagonal approaches.
                 boolean insideSolidFootprint = Math.abs(localX) <= b.width * 0.5f + wallRadius &&
@@ -2059,11 +2292,21 @@ public class MainActivity extends Activity {
 
     private static final class Building {
         final float x, z, width, depth, rotation, height;
+        final float sinRotation, cosRotation;
+        final float[] cornerX = new float[4], cornerZ = new float[4];
         final int style;
         Building(float x, float z, float width, float depth, float rotation, float height, int style) {
             this.x = x; this.z = z; this.width = width; this.depth = depth;
             this.rotation = rotation; this.height = height;
+            this.sinRotation = (float) Math.sin(rotation);
+            this.cosRotation = (float) Math.cos(rotation);
             this.style = Math.floorMod(style, 4);
+            for (int i = 0; i < 4; i++) {
+                float lx = (i == 1 || i == 2) ? width * 0.5f : -width * 0.5f;
+                float lz = i >= 2 ? depth * 0.5f : -depth * 0.5f;
+                cornerX[i] = x + lx * cosRotation - lz * sinRotation;
+                cornerZ[i] = z + lx * sinRotation + lz * cosRotation;
+            }
         }
     }
 

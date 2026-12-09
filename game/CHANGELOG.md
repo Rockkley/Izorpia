@@ -1,3 +1,11 @@
+## 2026-12-09 — Flashlight, grounded shadows, three-minute day and performance pass
+- Replaced the flashlight's shader-based DST_OUT mask with a direct hardware-Canvas cutout pass. The beam is now cut from the night overlay using a solid paint, avoiding the fragile composed mask path; retained the hand glow.
+- Reworked building cast-shadow length to use world-space building height and sun elevation, projecting only the direction through the active camera basis.
+- Changed contact shadows to remain flat and centered under the object instead of rotating and offsetting them in screen space with camera changes.
+- Shortened the complete 24-hour day/night cycle from six minutes to exactly three minutes (game clock advances by 8 in-game hours per real minute).
+- Reduced the ground render radius and capped redraw cadence at approximately 40 FPS to lower per-frame tile/entity generation and sorting load.
+- Kept movement, collision, camera controls, village geometry and sprite animation logic unchanged.
+
 ## 2026-12-09 — Ground-stable shadows, working flashlight and village rebuild
 - Corrected directional shadow projection: the sun vector is transformed from world X/Z into the active isometric camera basis before drawing building, tree, rock and player shadows. Shadows therefore stay on the ground plane when the camera rotates.
 - Connected the flashlight toggle to night rendering. When switched off, the night mask remains dark; when switched on, the cone and emitter glow reveal the scene. Day/night timing remains a six-minute full cycle with night from 18:00 to 06:00.

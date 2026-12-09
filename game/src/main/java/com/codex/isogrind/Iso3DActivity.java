@@ -74,10 +74,10 @@ public class Iso3DActivity extends Activity {
             drawButton(c,w-151*d,y,r,"ШАГ");
             drawButton(c,w-58*d,y,r,"БЕГ");
             drawButton(c,w-58*d,h-142*d,27*d,"E");
-            drawButton(c,w-58*d,92*d,24*d,"↻");
+            drawButton(c,w-115*d,92*d,24*d,"↶");\n            drawButton(c,w-58*d,92*d,24*d,"↻");
             p.setTextSize(11*d); p.setColor(0xffe8efdc); p.setTextAlign(android.graphics.Paint.Align.LEFT);
             c.drawText("ИЗОРПИЯ • 3D",18*d,28*d,p);
-            c.drawText("ПОВОРОТ КАМЕРЫ: 45°",18*d,46*d,p);
+            c.drawText("←/→ ПОВОРОТ ПЕРСОНАЖА  •  ↶/↻ КАМЕРА 45°",18*d,46*d,p);
             postInvalidateDelayed(100);
         }
         private void drawButton(android.graphics.Canvas c,float x,float y,float r,String s) {
@@ -89,7 +89,7 @@ public class Iso3DActivity extends Activity {
         private int hit(float x,float y) {
             float w=getWidth(),h=getHeight(),d=density;
             if (Math.hypot(x-(w-58*d),y-(h-142*d))<33*d) return 7;
-            if (Math.hypot(x-(w-58*d),y-92*d)<29*d) return 6;
+            if (Math.hypot(x-(w-58*d),y-92*d)<29*d) return 6;\n            if (Math.hypot(x-(w-115*d),y-92*d)<29*d) return 8;
             float cy=h-54*d;
             if (Math.hypot(x-58*d,y-cy)<42*d) return 1;
             if (Math.hypot(x-142*d,y-cy)<42*d) return 2;
@@ -196,7 +196,7 @@ public class Iso3DActivity extends Activity {
             if(inside)doorOpen=true;
         }
         void setMovement(boolean w,boolean r,boolean b){walk=w;run=r;back=b;}
-        void rotateCamera(int d){camera=Math.floorMod(camera+d,8);}
+        void rotateCamera(int d){camera=Math.floorMod(camera+d,8);}\n        void rotateHeading(int d){heading+=d*(float)(Math.PI/4.0);}
         void interact(){
             float dist=(float)Math.hypot(px-5f,pz-6.5f);
             if(dist<2.1f){doorOpen=!doorOpen;}

@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
         private float turnRefHeight, walkTurnRefHeight, runTurnRefHeight, walkTurnFrontRefHeight, runTurnFrontRefHeight;
         private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
         private float w, h, tileW, tileH, centerX, centerY, playerScreenX, playerScreenY;
-        private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
+        private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime = 5f;
         private float cameraAnchorOffsetY;
         private boolean cameraWorldInitialized;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;

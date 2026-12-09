@@ -1,3 +1,10 @@
+## 2026-12-09 — Ground-stable shadows, working flashlight and village rebuild
+- Corrected directional shadow projection: the sun vector is transformed from world X/Z into the active isometric camera basis before drawing building, tree, rock and player shadows. Shadows therefore stay on the ground plane when the camera rotates.
+- Connected the flashlight toggle to night rendering. When switched off, the night mask remains dark; when switched on, the cone and emitter glow reveal the scene. Day/night timing remains a six-minute full cycle with night from 18:00 to 06:00.
+- Rebuilt the village layout with twelve buildings arranged in residential rows around a central crossroad, a north-south lane and two parallel residential streets. Updated path generation so roads remain clear of house footprints.
+- Added roof overhangs and filled gable-end triangles, aligned to the ridge endpoints, to close rasterization gaps at roof/wall joins and roof ends.
+- Preserved the existing Canvas renderer, controls, character movement and collision model.
+
 ## 2026-12-09 — Six-minute day cycle
 - Increased in-game clock speed to four game hours per real minute, shortening one complete 24-hour day/night cycle from 24 real minutes to 6 real minutes. Daylight remains 06:00–18:00 and night remains 18:00–06:00.
 

@@ -1,3 +1,11 @@
+## 2026-12-09 — Camera follow and rotation correction
+- Reworked follow response so the camera accelerates ahead during movement and settles into exact 1:1 tracking with the player at a screen-space foot anchor of 78% viewport height.
+- On movement release, the translational camera follow now freezes immediately instead of continuing to finish its smoothing motion.
+- The camera holds that framing for exactly three seconds, then smoothly returns the player to the screen center.
+- Solves both screen axes through the inverse isometric projection, keeping the player horizontally centered during movement and camera rotation without sideways drift.
+- Stationary turns now start camera rotation 100 ms after the character and then complete over the same turn duration; turns while walking/running remain synchronized with no added delay.
+- Preserved movement, collision, controls, animation assets, lighting and world rendering.
+
 ## 2026-12-09 — Responsive isometric camera behavior
 - Rebuilt camera follow around a damped screen-space anchor instead of pinning the player to a fixed offset every frame.
 - On movement, the camera accelerates ahead until the player's ground point reaches 75% of screen height; after settling, camera and player move together at the same speed.

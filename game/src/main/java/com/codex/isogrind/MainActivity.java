@@ -861,6 +861,7 @@ public class MainActivity extends Activity {
                 else if (entity.kind == 3) drawBuildingWall(c, entity.seed);
                 else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
                 else if (entity.kind == 5) drawBuildingShadow(c, entity.seed);
+                else if (entity.kind == 6) drawBuildingFoundation(c, entity.seed);
                 else drawPlayer(c);
             }
         }
@@ -875,7 +876,8 @@ public class MainActivity extends Activity {
                     float mx = (ax + bx) * 0.5f, mz = (az + bz) * 0.5f;
                     entities.add(new Entity(mx, mz, projectY(mx, mz), 3, index * 4 + side));
                 }
-                entities.add(new Entity(b.x, b.z, projectY(b.x, b.z) - 0.01f, 5, index));
+                entities.add(new Entity(b.x, b.z, projectY(b.x, b.z) - 0.03f, 5, index));
+                entities.add(new Entity(b.x, b.z, projectY(b.x, b.z) - 0.02f, 6, index));
                 entities.add(new Entity(b.x, b.z, projectY(b.x, b.z), 4, index));
             }
         }
@@ -894,23 +896,55 @@ public class MainActivity extends Activity {
 
         private void drawBuildingShadow(Canvas c, int index) {
             Building b = BUILDINGS[index];
-            float cx = projectX(b.x, b.z);
-            float cy = projectY(b.x, b.z);
-            float halfW = (b.width * Math.abs(projXX) + b.depth * Math.abs(projXZ)) * 0.5f;
-            float halfH = (b.width * Math.abs(projYX) + b.depth * Math.abs(projYZ)) * 0.5f;
+            float height = tileW * 1.55f * b.height;
+            // Cast the complete rotated footprint away from the sun. The polygon is
+            // depth-sorted behind the building and changes direction/length over the day.
             float dx = -sunScreenDx;
             float dy = -sunScreenDy;
-            float offset = tileW * (0.75f + b.height * 0.28f);
-            c.save();
-            c.translate(cx + dx * offset, cy + dy * offset);
-            c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)) + 90f);
-            shadowPaint.setShader(softShadowShader);
-            shadowPaint.setAlpha(isNight ? 90 : 190);
-            shadowPaint.setStyle(Paint.Style.FILL);
-            c.scale(Math.max(1f, halfW * 0.78f), Math.max(1f, halfH * 0.68f));
-            c.drawCircle(0f, 0f, 1f, shadowPaint);
-            c.restore();
+            float norm = Math.max(0.001f, (float)Math.hypot(dx, dy));
+            dx /= norm; dy /= norm;
+            float length = height * (0.30f + 0.90f * Math.max(0f, sunScreenDy + 0.25f));
+            shape.reset();
+            for (int i = 0; i < 4; i++) {
+                float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
+                float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i));
+                if (i == 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+            }
+            for (int i = 3; i >= 0; i--) {
+                float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i)) + dx * length;
+                float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i)) + dy * length;
+                shape.lineTo(x, y);
+            }
+            shape.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(isNight ? Color.argb(22, 8, 12, 18) : Color.argb(82, 20, 27, 18));
+            c.drawPath(shape, paint);
             shadowPaint.setShader(null);
+            shadowPaint.setStyle(Paint.Style.STROKE);
+            shadowPaint.setStrokeJoin(Paint.Join.ROUND);
+            shadowPaint.setStrokeWidth(tileW * 0.16f);
+            shadowPaint.setColor(isNight ? Color.argb(8, 8, 12, 18) : Color.argb(24, 20, 27, 18));
+            c.drawPath(shape, shadowPaint);
+            shadowPaint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawBuildingFoundation(Canvas c, int index) {
+            Building b = BUILDINGS[index];
+            shape.reset();
+            for (int i = 0; i < 4; i++) {
+                float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
+                float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i));
+                if (i == 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+            }
+            shape.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.rgb(105, 91, 68));
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, density));
+            paint.setColor(Color.rgb(65, 54, 42));
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
 
         private void drawBuildingWall(Canvas c, int encodedSide) {

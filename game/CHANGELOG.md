@@ -1,3 +1,12 @@
+## 2026-12-09 — Responsive isometric camera behavior
+- Rebuilt camera follow around a damped screen-space anchor instead of pinning the player to a fixed offset every frame.
+- On movement, the camera accelerates ahead until the player's ground point reaches 75% of screen height; after settling, camera and player move together at the same speed.
+- On stopping, the camera holds its world position for three seconds, then smoothly returns the player to the exact screen center.
+- During stationary turns, the player heading completes slightly before the camera rotation, adding a restrained 0.14-second camera lag.
+- During turns while walking/running, camera rotation remains synchronized with player rotation; inverse isometric projection keeps the player centered on X.
+- Initialize viewport dimensions before updating camera state, avoiding first-frame calculations with stale or zero-sized dimensions.
+- Kept movement speed, collision, controls, sprite animation, lighting and world rendering unchanged.
+
 ## 2026-12-09 — Stable screen-space camera framing
 - Removed the turn-direction camera nudge that pushed the entire scene sideways on every 45/180-degree turn.
 - Replaced world-space look-ahead and spring chasing with an isometric-projection-aware screen-space anchor: the hero stays horizontally centered while the camera follows actual player position.

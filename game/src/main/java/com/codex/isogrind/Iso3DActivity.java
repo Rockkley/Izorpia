@@ -221,6 +221,7 @@ public class Iso3DActivity extends Activity {
                 if(x>5.38f&&x<6.22f&&z>4.78f&&z<5.62f)return true;
                 if(x>4.03f&&x<4.78f&&z>5.48f&&z<6.22f)return true;
             }
+            if(rectWall(x,z,-5f,-2f,2f,5f,r)||rectWall(x,z,8f,11.2f,-5f,-2f,r))return true;
             for(int i=0;i<18;i++){
                 float tx=-7+(i*7%17),tz=-7+(i*11%19);
                 if(tx>2.8f&&tx<7.2f&&tz>2.8f&&tz<7.2f)continue;
@@ -230,6 +231,14 @@ public class Iso3DActivity extends Activity {
                 float rx=-8+(i*13%19),rz=-6+(i*5%17);
                 if(Math.hypot(x-rx,z-rz)<0.38f)return true;
             }
+            return false;
+        }
+        private boolean rectWall(float x,float z,float minX,float maxX,float minZ,float maxZ,float r) {
+            boolean inX=x>=minX-r&&x<=maxX+r, inZ=z>=minZ-r&&z<=maxZ+r;
+            if(inX&&Math.abs(z-minZ)<r)return true;
+            if(inX&&Math.abs(z-maxZ)<r)return true;
+            if(inZ&&Math.abs(x-minX)<r)return true;
+            if(inZ&&Math.abs(x-maxX)<r)return true;
             return false;
         }
         private void drawGroundDetails() {
@@ -270,6 +279,24 @@ public class Iso3DActivity extends Activity {
             drawBox(4.0f,0.20f,4.0f,1.05f,0.52f,0.58f,0.38f,0.22f,0.13f,1);
             drawBox(5.5f,0.20f,4.9f,0.62f,0.72f,0.62f,0.45f,0.29f,0.17f,1);
             drawBox(4.15f,0.20f,5.6f,0.55f,0.75f,0.55f,0.43f,0.27f,0.16f,1);
+        }
+        private void drawSecondaryBuildings() {
+            drawHouseProp(-5.0f,2.0f,3.0f,3.0f);
+            drawHouseProp(8.0f,-5.0f,3.2f,3.0f);
+        }
+        private void drawHouseProp(float x,float z,float w,float d) {
+            drawBox(x,0.03f,z,w,0.12f,d,0.48f,0.39f,0.27f,1);
+            drawBox(x,0.12f,z,w,2.05f,0.14f,0.65f,0.46f,0.31f,1);
+            drawBox(x,0.12f,z,0.14f,2.05f,d,0.60f,0.41f,0.28f,1);
+            drawBox(x+w-0.14f,0.12f,z,0.14f,2.05f,d,0.60f,0.41f,0.28f,1);
+            drawBox(x,0.12f,z+d-0.14f,w*0.32f,2.05f,0.14f,0.66f,0.46f,0.30f,1);
+            drawBox(x+w*0.68f,0.12f,z+d-0.14f,w*0.32f,2.05f,0.14f,0.66f,0.46f,0.30f,1);
+            drawBox(x+w*0.32f,0.15f,z+d-0.22f,w*0.36f,1.9f,0.12f,0.31f,0.18f,0.11f,1);
+            drawBox(x+0.55f,1.0f,z-0.04f,0.65f,0.55f,0.07f,0.22f,0.55f,0.65f,1);
+            drawBox(x+w-1.20f,1.0f,z-0.04f,0.65f,0.55f,0.07f,0.22f,0.55f,0.65f,1);
+            drawRotatedBox(x,2.45f,z+0.72f,w,0.13f,1.55f,-25f,0.34f,0.18f,0.14f,1);
+            drawRotatedBox(x,2.45f,z+d-0.72f,w,0.13f,1.55f,25f,0.34f,0.18f,0.14f,1);
+            drawBox(x,2.72f,z+d*0.48f,w,0.14f,0.14f,0.28f,0.15f,0.12f,1);
         }
         private void drawEnvironment() {
             // Varied low-poly trees, shrubs, stones and street lamps.

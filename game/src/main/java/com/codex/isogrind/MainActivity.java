@@ -842,6 +842,7 @@ public class MainActivity extends Activity {
                 else if (entity.kind == 1) drawRock(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
                 else if (entity.kind == 3) drawBuildingWall(c, entity.seed);
                 else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
+                else if (entity.kind == 5) drawBuildingShadow(c, entity.seed);
                 else drawPlayer(c);
             }
         }
@@ -856,6 +857,7 @@ public class MainActivity extends Activity {
                     float mx = (ax + bx) * 0.5f, mz = (az + bz) * 0.5f;
                     entities.add(new Entity(mx, mz, projectY(mx, mz), 3, index * 4 + side));
                 }
+                entities.add(new Entity(b.x, b.z, projectY(b.x, b.z) - 0.01f, 5, index));
                 entities.add(new Entity(b.x, b.z, projectY(b.x, b.z), 4, index));
             }
         }
@@ -870,6 +872,27 @@ public class MainActivity extends Activity {
             float lx = (corner == 1 || corner == 2) ? b.width * 0.5f : -b.width * 0.5f;
             float lz = corner >= 2 ? b.depth * 0.5f : -b.depth * 0.5f;
             return b.z + lx * (float)Math.sin(b.rotation) + lz * (float)Math.cos(b.rotation);
+        }
+
+        private void drawBuildingShadow(Canvas c, int index) {
+            Building b = BUILDINGS[index];
+            float cx = projectX(b.x, b.z);
+            float cy = projectY(b.x, b.z);
+            float halfW = (b.width * Math.abs(projXX) + b.depth * Math.abs(projXZ)) * 0.5f;
+            float halfH = (b.width * Math.abs(projYX) + b.depth * Math.abs(projYZ)) * 0.5f;
+            float dx = flashlightOn ? -flashlightScreenDx : -0.32f;
+            float dy = flashlightOn ? -flashlightScreenDy : 0.48f;
+            float offset = flashlightOn ? tileW * (0.45f + b.height * 0.10f) : tileW * 0.08f;
+            c.save();
+            c.translate(cx + dx * offset, cy + dy * offset);
+            c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)) + 90f);
+            shadowPaint.setShader(softShadowShader);
+            shadowPaint.setAlpha(flashlightOn ? 220 : 165);
+            shadowPaint.setStyle(Paint.Style.FILL);
+            c.scale(Math.max(1f, halfW * 0.78f), Math.max(1f, halfH * 0.68f));
+            c.drawCircle(0f, 0f, 1f, shadowPaint);
+            c.restore();
+            shadowPaint.setShader(null);
         }
 
         private void drawBuildingWall(Canvas c, int encodedSide) {

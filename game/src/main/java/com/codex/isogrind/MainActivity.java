@@ -19,6 +19,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.SparseIntArray;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -82,6 +83,30 @@ public class MainActivity extends Activity {
         private static final int DARK = Color.rgb(24, 40, 34);
         private static final int CREAM = Color.rgb(244, 238, 215);
         private static final int MINT = Color.rgb(159, 229, 151);
+        private static final int[][] STYLE_WALL_COLORS = {
+                { Color.rgb(181, 155, 118), Color.rgb(148, 120, 91), Color.rgb(112, 91, 72), Color.rgb(158, 135, 105) },
+                { Color.rgb(187, 164, 130), Color.rgb(151, 128, 102), Color.rgb(121, 98, 77), Color.rgb(168, 143, 112) },
+                { Color.rgb(162, 151, 123), Color.rgb(126, 118, 98), Color.rgb(99, 93, 78), Color.rgb(146, 132, 108) },
+                { Color.rgb(193, 177, 151), Color.rgb(159, 142, 118), Color.rgb(122, 111, 93), Color.rgb(173, 155, 129) }
+        };
+        private static final int[] ROOF_FRONT_COLORS = {
+                Color.rgb(104, 55, 42), Color.rgb(76, 88, 91),
+                Color.rgb(126, 67, 44), Color.rgb(79, 76, 67)
+        };
+        private static final int[] ROOF_BACK_COLORS = {
+                Color.rgb(139, 70, 49), Color.rgb(104, 119, 121),
+                Color.rgb(157, 84, 54), Color.rgb(106, 101, 88)
+        };
+        private static final int[] ROOF_GABLE_COLORS = {
+                Color.rgb(119, 77, 54), Color.rgb(105, 112, 105),
+                Color.rgb(137, 84, 57), Color.rgb(109, 105, 91)
+        };
+        private static final Lamp[] STREET_LAMPS = {
+                new Lamp(-2.8f, 0.0f, 2.55f), new Lamp(2.8f, 0.0f, 2.55f),
+                new Lamp(0.0f, -3.0f, 2.55f), new Lamp(0.0f, 3.0f, 2.55f),
+                new Lamp(-6.1f, -13.0f, 2.45f), new Lamp(6.1f, -13.0f, 2.45f),
+                new Lamp(-6.1f, 13.0f, 2.45f), new Lamp(6.1f, 13.0f, 2.45f)
+        };
         private static final int[] BACK_VIEW_CYCLE = {
                 0, 1, 2, 3, 4, 5,
                 11, 10, 9, 8, 7, 6,
@@ -100,10 +125,17 @@ public class MainActivity extends Activity {
         private final Paint spritePaint = new Paint();
         private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lightPoolPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Typeface uiRegular = Typeface.create("sans-serif", Typeface.NORMAL);
+        private final Typeface uiBold = Typeface.create("sans-serif", Typeface.BOLD);
+        private final Shader lightPoolShader = new RadialGradient(0f, 0f, 1f,
+                new int[] { Color.argb(112, 255, 190, 118), Color.argb(66, 255, 173, 102),
+                        Color.argb(20, 255, 160, 92), Color.TRANSPARENT },
+                new float[] { 0f, 0.32f, 0.68f, 1f }, Shader.TileMode.CLAMP);
+        private final PorterDuffXfermode screenBlend = new PorterDuffXfermode(PorterDuff.Mode.SCREEN);
         private final Shader softShadowShader = new RadialGradient(0f, 0f, 1f,
                 new int[] { Color.argb(72, 17, 25, 18), Color.argb(34, 17, 25, 18), Color.TRANSPARENT },
                 new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP);
-        private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
         private final Path shape = new Path();
         private final Path lightCone = new Path();
         private final Rect spriteSource = new Rect();
@@ -116,7 +148,15 @@ public class MainActivity extends Activity {
         private final float[] shadowPointY = new float[8];
         private final float[] shadowHullX = new float[16];
         private final float[] shadowHullY = new float[16];
+        private final float[] roofPointX = new float[4];
+        private final float[] roofPointY = new float[4];
         private int entityPoolCursor;
+        private int visibleTileCount, visibleEntityCount;
+        private long profileWindowStart;
+        private int profileFrames;
+        private long profileUpdateNanos, profileWorldNanos, profileLightingNanos, profileUiNanos;
+        private int cachedClockMinute = -1;
+        private String cachedClockText = "08:00";
         private float daylightFactor = 1f, nightFactor;
         private final float density;
 
@@ -146,7 +186,7 @@ public class MainActivity extends Activity {
         private float flashlightAimStep, flashlightSwayPhase, flashlightScreenDx, flashlightScreenDy;
         private float flashlightHandX, flashlightHandY;
         private float lightShaderWidth = -1f, lightShaderLength = -1f;
-        private Shader lightMaskShader, lightGlowShader, handGlowShader;
+        private Shader lightGlowShader, handGlowShader;
         private int animationFrame;
         private boolean wasMoving, lastAnimationRun, lastAnimationFront, hasFlashlightHandPoint;
         private long lastFrame;
@@ -358,7 +398,9 @@ public class MainActivity extends Activity {
             centerX = w * 0.5f;
             centerY = h * 0.5f;
 
+            long phaseStart = System.nanoTime();
             update(dt);
+            long updateEnd = System.nanoTime();
 
             float angle = -cameraStep * ((float) Math.PI / 4f);
             cameraCos = (float) Math.cos(angle);
@@ -371,15 +413,49 @@ public class MainActivity extends Activity {
             playerScreenX = projectX(px, pz);
             playerScreenY = projectY(px, pz);
             drawWorld(canvas);
+            long worldEnd = System.nanoTime();
             drawDayNightLighting(canvas);
+            long lightingEnd = System.nanoTime();
             drawHud(canvas);
             drawControls(canvas);
-            postInvalidateDelayed(24);
+            long uiEnd = System.nanoTime();
+            recordFrameProfile(now, updateEnd - phaseStart, worldEnd - updateEnd,
+                    lightingEnd - worldEnd, uiEnd - lightingEnd);
+            // Android schedules this on the next display vsync. The old 24 ms
+            // post-draw delay was reducing the frame rate even when rendering was fast.
+            postInvalidateOnAnimation();
         }
 
         private float smoothStep(float edge0, float edge1, float value) {
             float t = Math.max(0f, Math.min(1f, (value - edge0) / (edge1 - edge0)));
             return t * t * (3f - 2f * t);
+        }
+
+        private void recordFrameProfile(long frameTime, long updateNs, long worldNs,
+                                        long lightingNs, long uiNs) {
+            if (profileWindowStart == 0L) profileWindowStart = frameTime;
+            profileFrames++;
+            profileUpdateNanos += updateNs;
+            profileWorldNanos += worldNs;
+            profileLightingNanos += lightingNs;
+            profileUiNanos += uiNs;
+            long elapsed = frameTime - profileWindowStart;
+            if (elapsed >= 2_000_000_000L) {
+                double scale = 1_000_000.0 / Math.max(1, profileFrames);
+                double fps = profileFrames * 1_000_000_000.0 / Math.max(1L, elapsed);
+                double cpuMs = (profileUpdateNanos + profileWorldNanos +
+                        profileLightingNanos + profileUiNanos) * scale;
+                Log.i("IzorpiaPerf", "fps=" + Math.round(fps) +
+                        " cpuMs=" + String.format(java.util.Locale.ROOT, "%.2f", cpuMs) +
+                        " update=" + String.format(java.util.Locale.ROOT, "%.2f", profileUpdateNanos * scale) +
+                        " world=" + String.format(java.util.Locale.ROOT, "%.2f", profileWorldNanos * scale) +
+                        " light=" + String.format(java.util.Locale.ROOT, "%.2f", profileLightingNanos * scale) +
+                        " ui=" + String.format(java.util.Locale.ROOT, "%.2f", profileUiNanos * scale) +
+                        " tiles=" + visibleTileCount + " entities=" + visibleEntityCount);
+                profileWindowStart = frameTime;
+                profileFrames = 0;
+                profileUpdateNanos = profileWorldNanos = profileLightingNanos = profileUiNanos = 0L;
+            }
         }
 
         private void update(float dt) {
@@ -681,6 +757,7 @@ public class MainActivity extends Activity {
             int gx0 = (int) Math.floor(px);
             int gz0 = (int) Math.floor(pz);
 
+            visibleTileCount = 0;
             paint.setStrokeWidth(Math.max(0.65f, density * 0.55f));
             float marginX = tileW * 0.55f;
             float marginY = tileH * 0.60f;
@@ -694,6 +771,7 @@ public class MainActivity extends Activity {
                     if (centerTileX + marginX < 0f || centerTileX - marginX > w ||
                             centerTileY + marginY < 0f || centerTileY - marginY > h) continue;
 
+                    visibleTileCount++;
                     float nx = projectX(x, z - 0.5f), ny = projectY(x, z - 0.5f);
                     float ex = projectX(x + 0.5f, z), ey = projectY(x + 0.5f, z);
                     float sx = projectX(x, z + 0.5f), sy = projectY(x, z + 0.5f);
@@ -722,10 +800,14 @@ public class MainActivity extends Activity {
                     }
                     paint.setStyle(Paint.Style.FILL);
                     c.drawPath(shape, paint);
-                    paint.setColor(Color.argb(pathTile ? 26 : 22, 24, 48, 31));
-                    paint.setStyle(Paint.Style.STROKE);
-                    c.drawPath(shape, paint);
-                    paint.setStyle(Paint.Style.FILL);
+                    // No visible benefit from outlining every grass diamond;
+                    // keep the secondary stroked path only for road tiles.
+                    if (pathTile) {
+                        paint.setColor(Color.argb(22, 24, 48, 31));
+                        paint.setStyle(Paint.Style.STROKE);
+                        c.drawPath(shape, paint);
+                        paint.setStyle(Paint.Style.FILL);
+                    }
 
                     if (!pathTile && Math.floorMod(hash(gx + 103, gz - 71), 57) == 4) {
                         drawFlower(c, centerTileX, centerTileY, seed);
@@ -756,24 +838,22 @@ public class MainActivity extends Activity {
         private void drawNightLighting(Canvas c) {
             if (nightFactor <= 0.005f || w <= 0f || h <= 0f) return;
 
-            int darknessAlpha = Math.max(0, Math.min(232, Math.round(232f * nightFactor)));
+            int darknessAlpha = Math.max(0, Math.min(224, Math.round(224f * nightFactor)));
             lightPaint.setShader(null);
             lightPaint.setXfermode(null);
             lightPaint.setStyle(Paint.Style.FILL);
             lightPaint.setColor(Color.argb(darknessAlpha, 4, 7, 11));
+            c.drawRect(0f, 0f, w, h, lightPaint);
 
-            // No off-screen layer is needed when the flashlight is disabled.
-            if (!flashlightOn) {
-                c.drawRect(0f, 0f, w, h, lightPaint);
-                return;
-            }
+            drawStreetLampIllumination(c);
+            if (!flashlightOn) return;
 
-            float length = Math.min(h * 0.72f, tileW * 8.2f);
-            float width = length * 0.29f;
+            float length = Math.min(h * 0.70f, tileW * 8.0f);
+            float width = length * 0.30f;
             ensureLightShader(width, length);
 
             boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
-            float sway = moving ? (float) Math.sin(flashlightSwayPhase) * (runHeld ? 0.12f : 0.045f) : 0f;
+            float sway = moving ? (float) Math.sin(flashlightSwayPhase) * (runHeld ? 0.11f : 0.04f) : 0f;
             float angle = (flashlightAimStep - 1f) * ((float) Math.PI / 4f) + sway;
             float worldDx = (float) Math.sin(angle);
             float worldDz = -(float) Math.cos(angle);
@@ -798,90 +878,119 @@ public class MainActivity extends Activity {
                     width * 0.10f, length * 0.22f, 0f, 0f);
             lightCone.close();
 
-            // Cut the beam from the darkness with a distance-and-width alpha mask.
-            // The mask feathers both the cone edges and its far end instead of
-            // exposing a hard-edged white polygon.
-            int layer = c.saveLayer(0f, 0f, w, h, null);
-            lightPaint.setShader(null);
-            lightPaint.setXfermode(null);
-            lightPaint.setColor(Color.argb(darknessAlpha, 4, 7, 11));
-            c.drawRect(0f, 0f, w, h, lightPaint);
-
+            // SCREEN blending adds light to the rendered surfaces beneath the beam.
+            // This replaces the costly full-screen saveLayer + DST_OUT cutout.
             c.save();
             c.translate(originX, originY);
             c.rotate(rotation);
-            lightPaint.setShader(lightMaskShader);
-            lightPaint.setXfermode(dstOut);
-            lightPaint.setColor(Color.WHITE);
-            c.drawPath(lightCone, lightPaint);
-            c.restore();
-            c.restoreToCount(layer);
-
-            // A restrained warm bounce follows the same feathered beam geometry.
-            c.save();
-            c.translate(originX, originY);
-            c.rotate(rotation);
-            lightPaint.setXfermode(null);
+            lightPaint.setXfermode(screenBlend);
             lightPaint.setShader(lightGlowShader);
+            lightPaint.setAlpha(Math.round(220f * nightFactor));
             c.drawPath(lightCone, lightPaint);
             c.restore();
 
+            float poolX = originX + screenDx * length * 0.68f;
+            float poolY = originY + screenDy * length * 0.68f;
+            drawLightPool(c, poolX, poolY, width * 1.25f, length * 0.16f,
+                    rotation, Math.round(150f * nightFactor));
+
+            lightPaint.setXfermode(screenBlend);
             lightPaint.setShader(handGlowShader);
-            lightPaint.setXfermode(null);
+            lightPaint.setAlpha(Math.round(190f * nightFactor));
             c.drawCircle(handX, handY, 15f * density, lightPaint);
             lightPaint.setShader(null);
+            lightPaint.setXfermode(null);
+        }
+
+        private void drawStreetLampIllumination(Canvas c) {
+            if (nightFactor <= 0.01f) return;
+            for (Lamp lamp : STREET_LAMPS) {
+                float x = projectX(lamp.x, lamp.z);
+                float y = projectY(lamp.x, lamp.z);
+                float rx = tileW * 2.05f;
+                float ry = tileH * 3.0f;
+                if (x + rx < 0f || x - rx > w || y + ry < 0f || y - ry > h) continue;
+                drawLightPool(c, x, y + tileH * 0.08f, rx, ry, 0f,
+                        Math.round(190f * nightFactor));
+                float headX = x + tileW * 0.22f;
+                float headY = y - tileW * lamp.height;
+                drawLightPool(c, headX, headY, tileW * 0.25f, tileW * 0.22f,
+                        0f, Math.round(220f * nightFactor));
+            }
+
+            // Warm window panes are re-lit after the ambient night overlay.
+            for (Building b : BUILDINGS) {
+                if (!buildingVisible(b)) continue;
+                float ax = buildingCornerX(b, 0), az = buildingCornerZ(b, 0);
+                float bx = buildingCornerX(b, 1), bz = buildingCornerZ(b, 1);
+                float axp = projectX(ax, az), ayp = projectY(ax, az);
+                float bxp = projectX(bx, bz), byp = projectY(bx, bz);
+                float wallHeight = tileW * 1.55f * b.height;
+                for (int j = 0; j < 2; j++) {
+                    float t = j == 0 ? 0.18f : 0.82f;
+                    float wx = axp + (bxp - axp) * t;
+                    float wy = ayp + (byp - ayp) * t - wallHeight * 0.58f;
+                    rounded.set(wx - tileW * 0.085f, wy - tileW * 0.075f,
+                            wx + tileW * 0.085f, wy + tileW * 0.075f);
+                    lightPoolPaint.setShader(null);
+                    lightPoolPaint.setXfermode(screenBlend);
+                    lightPoolPaint.setColor(Color.argb(Math.round(175f * nightFactor),
+                            255, 183, 111));
+                    c.drawRoundRect(rounded, tileW * 0.025f, tileW * 0.025f, lightPoolPaint);
+                    drawLightPool(c, wx, wy, tileW * 0.24f, tileW * 0.19f,
+                            0f, Math.round(90f * nightFactor));
+                }
+            }
+            lightPoolPaint.setShader(null);
+            lightPoolPaint.setXfermode(null);
+        }
+
+        private void drawLightPool(Canvas c, float x, float y, float radiusX, float radiusY,
+                                   float rotation, int alpha) {
+            if (alpha <= 0 || radiusX <= 0f || radiusY <= 0f) return;
+            c.save();
+            c.translate(x, y);
+            if (rotation != 0f) c.rotate(rotation);
+            c.scale(radiusX, radiusY);
+            lightPoolPaint.setShader(lightPoolShader);
+            lightPoolPaint.setXfermode(screenBlend);
+            lightPoolPaint.setAlpha(Math.min(255, alpha));
+            lightPoolPaint.setStyle(Paint.Style.FILL);
+            c.drawCircle(0f, 0f, 1f, lightPoolPaint);
+            c.restore();
+            lightPoolPaint.setShader(null);
+            lightPoolPaint.setXfermode(null);
         }
 
         private void ensureLightShader(float width, float length) {
-            if (lightMaskShader != null && lightGlowShader != null && handGlowShader != null &&
+            if (lightGlowShader != null && handGlowShader != null &&
                     Math.abs(lightShaderWidth - width) < 1f &&
                     Math.abs(lightShaderLength - length) < 1f) return;
-            int[] distanceColors = {
-                    Color.argb(255, 255, 255, 255),
-                    Color.argb(190, 255, 255, 255),
-                    Color.argb(88, 255, 255, 255),
-                    Color.argb(30, 255, 255, 255),
-                    Color.argb(8, 255, 255, 255)
-            };
-            float[] distanceStops = {0f, 0.16f, 0.42f, 0.72f, 1f};
-            Shader distance = new LinearGradient(0f, 0f, 0f, length,
-                    distanceColors, distanceStops, Shader.TileMode.CLAMP);
-            int[] sideColors = {
-                    Color.TRANSPARENT,
-                    Color.argb(48, 255, 255, 255),
-                    Color.argb(218, 255, 255, 255),
-                    Color.argb(218, 255, 255, 255),
-                    Color.argb(48, 255, 255, 255),
-                    Color.TRANSPARENT
-            };
-            float[] sideStops = {0f, 0.10f, 0.25f, 0.75f, 0.90f, 1f};
-            Shader across = new LinearGradient(-width, 0f, width, 0f,
-                    sideColors, sideStops, Shader.TileMode.CLAMP);
-            lightMaskShader = new ComposeShader(distance, across, PorterDuff.Mode.MULTIPLY);
 
             int[] glowDistanceColors = {
-                    Color.argb(70, 255, 224, 158),
-                    Color.argb(42, 255, 224, 158),
-                    Color.argb(18, 255, 224, 158),
-                    Color.argb(4, 255, 224, 158),
+                    Color.argb(170, 255, 221, 157),
+                    Color.argb(112, 255, 213, 147),
+                    Color.argb(62, 255, 198, 128),
+                    Color.argb(18, 255, 181, 105),
                     Color.TRANSPARENT
             };
-            float[] glowDistanceStops = {0f, 0.18f, 0.44f, 0.72f, 1f};
+            float[] glowDistanceStops = {0f, 0.18f, 0.44f, 0.74f, 1f};
             Shader glowDistance = new LinearGradient(0f, 0f, 0f, length,
                     glowDistanceColors, glowDistanceStops, Shader.TileMode.CLAMP);
             int[] glowSideColors = {
                     Color.TRANSPARENT,
-                    Color.argb(54, 255, 255, 255),
-                    Color.argb(155, 255, 255, 255),
-                    Color.argb(155, 255, 255, 255),
-                    Color.argb(54, 255, 255, 255),
+                    Color.argb(48, 255, 225, 176),
+                    Color.argb(125, 255, 224, 170),
+                    Color.argb(125, 255, 224, 170),
+                    Color.argb(48, 255, 225, 176),
                     Color.TRANSPARENT
             };
+            float[] sideStops = {0f, 0.10f, 0.25f, 0.75f, 0.90f, 1f};
             Shader glowAcross = new LinearGradient(-width, 0f, width, 0f,
                     glowSideColors, sideStops, Shader.TileMode.CLAMP);
             lightGlowShader = new ComposeShader(glowDistance, glowAcross, PorterDuff.Mode.MULTIPLY);
             handGlowShader = new RadialGradient(0f, 0f, 15f * density,
-                    new int[] { Color.argb(190, 255, 221, 155), Color.argb(72, 255, 190, 110), Color.TRANSPARENT },
+                    new int[] { Color.argb(175, 255, 221, 155), Color.argb(72, 255, 190, 110), Color.TRANSPARENT },
                     new float[] { 0f, 0.32f, 1f }, Shader.TileMode.CLAMP);
             lightShaderWidth = width;
             lightShaderLength = length;
@@ -939,14 +1048,17 @@ public class MainActivity extends Activity {
                 }
             }
             addBuildingWalls();
+            addStreetLamps();
             addEntity(px, pz, playerScreenY, 2, 0);
             Collections.sort(entities, DEPTH_ORDER);
+            visibleEntityCount = entities.size();
             for (Entity entity : entities) {
                 if (entity.kind == 0) drawTree(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
                 else if (entity.kind == 1) drawRock(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
                 else if (entity.kind == 3) drawBuildingWall(c, entity.seed);
                 else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
                 else if (entity.kind == 6) drawBuildingFoundation(c, entity.seed);
+                else if (entity.kind == 7) drawStreetLamp(c, entity.seed);
                 else drawPlayer(c);
             }
         }
@@ -965,6 +1077,47 @@ public class MainActivity extends Activity {
                 addEntity(b.x, b.z, projectY(b.x, b.z) - 0.02f, 6, index);
                 addEntity(b.x, b.z, projectY(b.x, b.z), 4, index);
             }
+        }
+
+        private void addStreetLamps() {
+            for (int i = 0; i < STREET_LAMPS.length; i++) {
+                Lamp lamp = STREET_LAMPS[i];
+                float sx = projectX(lamp.x, lamp.z);
+                float sy = projectY(lamp.x, lamp.z);
+                if (sx < -tileW || sx > w + tileW || sy < -tileW * 2f || sy > h + tileH) continue;
+                addEntity(lamp.x, lamp.z, sy, 7, i);
+            }
+        }
+
+        private void drawStreetLamp(Canvas c, int index) {
+            Lamp lamp = STREET_LAMPS[index];
+            float x = projectX(lamp.x, lamp.z);
+            float base = projectY(lamp.x, lamp.z);
+            float height = tileW * lamp.height;
+            float poleWidth = Math.max(2f * density, tileW * 0.045f);
+            drawSoftShadow(c, x + tileW * 0.10f, base + tileH * 0.04f,
+                    tileW * 0.26f, tileH * 0.12f, 125);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.rgb(45, 48, 45));
+            rounded.set(x - poleWidth * 0.55f, base - height, x + poleWidth * 0.55f, base);
+            c.drawRoundRect(rounded, poleWidth * 0.4f, poleWidth * 0.4f, paint);
+            paint.setColor(Color.rgb(72, 73, 65));
+            c.drawCircle(x, base - height, poleWidth * 1.45f, paint);
+            paint.setStrokeWidth(poleWidth * 1.25f);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(Color.rgb(48, 51, 47));
+            c.drawLine(x, base - height, x + tileW * 0.20f,
+                    base - height - tileW * 0.06f, paint);
+            rounded.set(x + tileW * 0.10f, base - height - tileW * 0.18f,
+                    x + tileW * 0.36f, base - height - tileW * 0.04f);
+            paint.setColor(nightFactor > 0.16f ? Color.rgb(255, 210, 139) : Color.rgb(105, 109, 95));
+            c.drawRoundRect(rounded, tileW * 0.06f, tileW * 0.06f, paint);
+            paint.setColor(Color.rgb(64, 65, 56));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, density));
+            c.drawRoundRect(rounded, tileW * 0.06f, tileW * 0.06f, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
 
         private float buildingCornerX(Building b, int corner) {
@@ -1015,12 +1168,8 @@ public class MainActivity extends Activity {
             shape.lineTo(bxp, byp - wallHeight);
             shape.lineTo(axp, ayp - wallHeight);
             shape.close();
-            int[] wallColors = {
-                    Color.rgb(177, 151, 112), Color.rgb(145, 119, 88),
-                    Color.rgb(111, 91, 70), Color.rgb(157, 132, 99)
-            };
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(wallColors[side]);
+            paint.setColor(STYLE_WALL_COLORS[b.style][side]);
             c.drawPath(shape, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, density * 1.25f));
@@ -1036,23 +1185,49 @@ public class MainActivity extends Activity {
                         bxp, byp - wallHeight * row / 4f, paint);
             }
             paint.setStyle(Paint.Style.FILL);
-            drawWallDetails(c, axp, ayp, bxp, byp, wallHeight, side);
+            drawWallDetails(c, axp, ayp, bxp, byp, wallHeight, side, b.style);
         }
 
         private void drawWallDetails(Canvas c, float ax, float ay, float bx, float by,
-                                     float wallHeight, int side) {
+                                     float wallHeight, int side, int style) {
+            int windowFill = style == 0 ? Color.rgb(91, 111, 105) :
+                    style == 1 ? Color.rgb(102, 118, 111) :
+                    style == 2 ? Color.rgb(94, 124, 132) : Color.rgb(105, 112, 123);
+            int windowBorder = style == 3 ? Color.rgb(71, 65, 55) : Color.rgb(61, 49, 37);
             if (side == 0) {
-                drawWallPanel(c, ax, ay, bx, by, 0.12f, 0.28f, 0.43f, 0.72f, wallHeight,
-                        Color.rgb(91, 111, 105), Color.rgb(61, 49, 37));
-                drawWallPanel(c, ax, ay, bx, by, 0.72f, 0.88f, 0.43f, 0.72f, wallHeight,
-                        Color.rgb(91, 111, 105), Color.rgb(61, 49, 37));
-                drawWallPanel(c, ax, ay, bx, by, 0.42f, 0.59f, 0f, 0.70f, wallHeight,
-                        Color.rgb(91, 58, 37), Color.rgb(48, 36, 27));
+                drawWallPanel(c, ax, ay, bx, by, 0.10f, 0.27f, 0.43f, 0.72f, wallHeight,
+                        windowFill, windowBorder);
+                drawWallPanel(c, ax, ay, bx, by, 0.73f, 0.90f, 0.43f, 0.72f, wallHeight,
+                        windowFill, windowBorder);
+
+                // Door opening/leaf now spans 36% of the facade instead of 17%.
+                drawWallPanel(c, ax, ay, bx, by, 0.29f, 0.71f, 0f, 0.92f, wallHeight,
+                        Color.rgb(53, 40, 30), Color.rgb(35, 27, 21));
+                int doorColor = style == 0 ? Color.rgb(112, 67, 43) :
+                        style == 1 ? Color.rgb(73, 78, 64) :
+                        style == 2 ? Color.rgb(119, 77, 48) : Color.rgb(86, 64, 54);
+                drawWallPanel(c, ax, ay, bx, by, 0.32f, 0.68f, 0f, 0.88f, wallHeight,
+                        doorColor, Color.rgb(48, 34, 25));
+                float doorX = (ax + bx) * 0.5f + (bx - ax) * 0.09f;
+                float doorY = (ay + by) * 0.5f - wallHeight * 0.43f;
+                paint.setColor(Color.rgb(225, 184, 104));
+                c.drawCircle(doorX, doorY, Math.max(1.5f, density * 1.7f), paint);
+                if (style == 2) {
+                    paint.setColor(Color.rgb(115, 76, 48));
+                    shape.reset();
+                    shape.moveTo(ax + (bx - ax) * 0.24f, ay + (by - ay) * 0.24f - wallHeight * 0.91f);
+                    shape.lineTo(ax + (bx - ax) * 0.76f, ay + (by - ay) * 0.76f - wallHeight * 0.91f);
+                    shape.lineTo(ax + (bx - ax) * 0.84f, ay + (by - ay) * 0.84f - wallHeight * 0.79f);
+                    shape.lineTo(ax + (bx - ax) * 0.16f, ay + (by - ay) * 0.16f - wallHeight * 0.79f);
+                    shape.close();
+                    c.drawPath(shape, paint);
+                }
             } else {
-                drawWallPanel(c, ax, ay, bx, by, 0.22f, 0.43f, 0.46f, 0.72f, wallHeight,
-                        Color.rgb(88, 133, 143), Color.rgb(57, 47, 36));
-                drawWallPanel(c, ax, ay, bx, by, 0.62f, 0.83f, 0.46f, 0.72f, wallHeight,
-                        Color.rgb(88, 133, 143), Color.rgb(57, 47, 36));
+                float span = style == 1 ? 0.24f : 0.21f;
+                drawWallPanel(c, ax, ay, bx, by, 0.17f, 0.17f + span, 0.46f, 0.72f, wallHeight,
+                        windowFill, windowBorder);
+                drawWallPanel(c, ax, ay, bx, by, 0.63f, 0.63f + span, 0.46f, 0.72f, wallHeight,
+                        windowFill, windowBorder);
             }
         }
 
@@ -1085,19 +1260,20 @@ public class MainActivity extends Activity {
         private void drawBuildingRoof(Canvas c, int index) {
             Building b = BUILDINGS[index];
             float wallHeight = tileW * 1.55f * b.height;
-            float ridgeHeight = wallHeight + tileW * 0.58f * b.height;
+            float ridgeRise = b.height * (b.style == 1 ? 0.70f : b.style == 2 ? 0.74f :
+                    b.style == 3 ? 0.34f : 0.56f);
+            float ridgeHeight = wallHeight + tileW * ridgeRise;
             // Small overhangs overlap the wall tops and meet at the ridge, avoiding
             // hairline gaps caused by independently rasterized roof and wall edges.
             float roofWidth = b.width * 0.5f + 0.16f;
             float roofDepth = b.depth * 0.5f + 0.16f;
-            float[] x = new float[4], y = new float[4];
             for (int i = 0; i < 4; i++) {
                 float lx = (i == 1 || i == 2) ? roofWidth : -roofWidth;
                 float lz = i >= 2 ? roofDepth : -roofDepth;
                 float wx = b.x + lx * (float)Math.cos(b.rotation) - lz * (float)Math.sin(b.rotation);
                 float wz = b.z + lx * (float)Math.sin(b.rotation) + lz * (float)Math.cos(b.rotation);
-                x[i] = projectX(wx, wz);
-                y[i] = projectY(wx, wz) - wallHeight;
+                roofPointX[i] = projectX(wx, wz);
+                roofPointY[i] = projectY(wx, wz) - wallHeight;
             }
             float ridgeAx = b.x - (float)Math.cos(b.rotation) * roofWidth;
             float ridgeAz = b.z - (float)Math.sin(b.rotation) * roofWidth;
@@ -1109,12 +1285,14 @@ public class MainActivity extends Activity {
             // seams so the wall fill cannot cover any visible part of the roof.
             float ridgeMidX = (rax + rbx) * 0.5f;
             float ridgeMidY = (ray + rby) * 0.5f;
-            drawRoofGable(c, x[0], y[0], x[3], y[3], rax, ray);
-            drawRoofGable(c, x[1], y[1], x[2], y[2], rbx, rby);
-            drawRoofFace(c, x[0], y[0], x[1], y[1], rbx, rby, rax, ray,
-                    Color.rgb(104, 55, 42));
-            drawRoofFace(c, rax, ray, rbx, rby, x[2], y[2], x[3], y[3],
-                    Color.rgb(139, 70, 49));
+            drawRoofGable(c, roofPointX[0], roofPointY[0], roofPointX[3], roofPointY[3],
+                    rax, ray, ROOF_GABLE_COLORS[b.style]);
+            drawRoofGable(c, roofPointX[1], roofPointY[1], roofPointX[2], roofPointY[2],
+                    rbx, rby, ROOF_GABLE_COLORS[b.style]);
+            drawRoofFace(c, roofPointX[0], roofPointY[0], roofPointX[1], roofPointY[1], rbx, rby, rax, ray,
+                    ROOF_FRONT_COLORS[b.style]);
+            drawRoofFace(c, rax, ray, rbx, rby, roofPointX[2], roofPointY[2], roofPointX[3], roofPointY[3],
+                    ROOF_BACK_COLORS[b.style]);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1.2f, density * 1.4f));
             paint.setColor(Color.rgb(68, 43, 34));
@@ -1123,14 +1301,14 @@ public class MainActivity extends Activity {
         }
 
         private void drawRoofGable(Canvas c, float x1, float y1, float x2, float y2,
-                                   float ridgeX, float ridgeY) {
+                                   float ridgeX, float ridgeY, int color) {
             shape.reset();
             shape.moveTo(x1, y1);
             shape.lineTo(ridgeX, ridgeY);
             shape.lineTo(x2, y2);
             shape.close();
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.rgb(119, 77, 54));
+            paint.setColor(color);
             c.drawPath(shape, paint);
             paint.setStyle(Paint.Style.FILL);
         }
@@ -1521,7 +1699,12 @@ public class MainActivity extends Activity {
             drawCompass(c, 34f * d, h * 0.48f, 23f * d, facingHeading);
             int hour = (int) gameTimeHours;
             int minute = (int) ((gameTimeHours - hour) * 60f);
-            String clock = String.format(java.util.Locale.ROOT, "%02d:%02d", hour, minute);
+            int minuteOfDay = hour * 60 + minute;
+            if (minuteOfDay != cachedClockMinute) {
+                cachedClockMinute = minuteOfDay;
+                cachedClockText = String.format(java.util.Locale.ROOT, "%02d:%02d", hour, minute);
+            }
+            String clock = cachedClockText;
             panel(c, 18f * d, 88f * d, 102f * d, 126f * d,
                     Color.argb(205, 23, 43, 34), 10f * d);
             drawText(c, clock, 60f * d, 113f * d, 16f * d, CREAM, true, Paint.Align.CENTER);
@@ -1669,14 +1852,13 @@ public class MainActivity extends Activity {
 
         private void drawText(Canvas c, String value, float x, float y, float size, int color,
                               boolean bold, Paint.Align align) {
-            text.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+            text.setTypeface(bold ? uiBold : uiRegular);
             text.setTextSize(size);
             text.setColor(color);
             text.setTextAlign(align);
             text.setStyle(Paint.Style.FILL);
-            text.setShadowLayer(2f * density, 0f, 1f * density, Color.argb(90, 0, 0, 0));
+            // Avoid a per-label hardware blur pass on every frame.
             c.drawText(value, x, y, text);
-            text.clearShadowLayer();
         }
 
         private float projectX(float x, float z) {
@@ -1837,9 +2019,18 @@ public class MainActivity extends Activity {
 
     private static final class Building {
         final float x, z, width, depth, rotation, height;
+        final int style;
         Building(float x, float z, float width, float depth, float rotation, float height) {
             this.x = x; this.z = z; this.width = width; this.depth = depth;
             this.rotation = rotation; this.height = height;
+            this.style = Math.floorMod(Math.round(x * 7f + z * 11f), 4);
+        }
+    }
+
+    private static final class Lamp {
+        final float x, z, height;
+        Lamp(float x, float z, float height) {
+            this.x = x; this.z = z; this.height = height;
         }
     }
 

@@ -192,13 +192,13 @@ public class Iso3DActivity extends Activity {
                 if(!blocked(px,nz))pz=nz;
                 moveClock+=dt*(run?13f:8f);frame=(int)moveClock%4;
             } else { moveClock=0;frame=0; }
-            inside=px>3.4f&&px<7.6f&&pz>3.4f&&pz<7.6f;
+            inside=px>3.72f&&px<6.28f&&pz>3.72f&&pz<6.28f;
             if(inside)doorOpen=true;
         }
         void setMovement(boolean w,boolean r,boolean b){walk=w;run=r;back=b;}
         void rotateCamera(int d){camera=Math.floorMod(camera+d,8);}
         void interact(){
-            float dist=(float)Math.hypot(px-5f,pz-8.05f);
+            float dist=(float)Math.hypot(px-5f,pz-6.5f);
             if(dist<2.1f){doorOpen=!doorOpen;}
             else if(inside){doorOpen=true;}
         }
@@ -212,10 +212,25 @@ public class Iso3DActivity extends Activity {
             }
             if(z>3.5f-r&&z<6.5f+r&&x>3.5f-r&&x<3.5f+r)return true;
             if(z>3.5f-r&&z<6.5f+r&&x>6.5f-r&&x<6.5f+r)return true;
+            // Solid props: furniture, tree trunks and stones.
+            if(inside) {
+                if(x>3.85f&&x<5.20f&&z>3.88f&&z<4.72f)return true;
+                if(x>5.38f&&x<6.22f&&z>4.78f&&z<5.62f)return true;
+                if(x>4.03f&&x<4.78f&&z>5.48f&&z<6.22f)return true;
+            }
+            for(int i=0;i<18;i++){
+                float tx=-7+(i*7%17),tz=-7+(i*11%19);
+                if(tx>2.8f&&tx<7.2f&&tz>2.8f&&tz<7.2f)continue;
+                if(Math.hypot(x-tx,z-tz)<0.43f)return true;
+            }
+            for(int i=0;i<12;i++){
+                float rx=-8+(i*13%19),rz=-6+(i*5%17);
+                if(Math.hypot(x-rx,z-rz)<0.38f)return true;
+            }
             return false;
         }
         private void drawGroundDetails() {
-            for(int x=-10;x<15;x++)for(int z=-10;z<15;z++){
+            for(int x=-7;x<10;x++)for(int z=-7;z<10;z++){
                 if(Math.abs(x-z)<2){drawBox(x,0,z,1,0.025f,1,0.47f,0.43f,0.32f,1);}
             }
         }
@@ -273,14 +288,20 @@ public class Iso3DActivity extends Activity {
             float rel=heading-cameraAngle;
             int col=Math.floorMod(Math.round(rel/(float)(Math.PI/4)),8);
             int row=Math.floorMod((int)frame,4);
-            float u0=col/8f,u1=(col+1)/8f,v0=row/4f,v1=(row+1)/4f;
+            float u0=col/8f,u1=(col+1)/8f,v0=1f-row/4f,v1=1f-(row+1)/4f;
             float[] verts={
                 -0.42f,0,0, u0,v1, 0.42f,0,0, u1,v1, 0.42f,1.45f,0, u1,v0,
                 -0.42f,0,0, u0,v1, 0.42f,1.45f,0, u1,v0, -0.42f,1.45f,0, u0,v0
             };
             spriteBuffer=buffer(verts);
+            drawSpritePlane(heading);
+            // A second fixed world-axis plane prevents the sprite disappearing edge-on;
+            // neither plane tracks or rotates toward the camera.
+            drawSpritePlane(heading+(float)Math.PI/2f);
+        }
+        private void drawSpritePlane(float angle) {
             Matrix.setIdentityM(model,0);Matrix.translateM(model,0,px,0.02f,pz);
-            Matrix.rotateM(model,0,(float)Math.toDegrees(heading),0,1,0);
+            Matrix.rotateM(model,0,(float)Math.toDegrees(angle),0,1,0);
             Matrix.multiplyMM(mvp,0,vp,0,model,0);
             GLES20.glUseProgram(spriteProgram);
             GLES20.glUniformMatrix4fv(uMvpSprite,1,false,mvp,0);

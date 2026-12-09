@@ -1,3 +1,8 @@
+## 0.8.4 — Forward camera framing
+- Adjusted the initial vertical framing slightly so the player starts closer to the screen center.
+- In normal forward mode, anchored the player's ground point in the lower screen area using the active isometric projection, independent of heading.
+- Kept backward-mode camera behavior and the five-second idle recentering behavior unchanged.
+
 ## 0.8.3 — Camera follow and rendering performance
 - Reduced the per-frame ground-tile traversal to a viewport-scaled radius to avoid drawing a large off-screen grid.
 - Added a world-space follow camera: it accelerates ahead of the player while moving, then tracks at the player's pace with the character held in the lower screen area.

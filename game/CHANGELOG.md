@@ -1,3 +1,10 @@
+## 2026-12-09 — Unified directional camera follow
+- Replaced separate forward and backward camera-follow branches with one direction-aware world-space camera model.
+- Camera lead is derived from the player's actual movement velocity, so reversing direction automatically reverses the camera lead without changing the follow rules.
+- Added critically damped SmoothDamp-style tracking with bounded speed to reduce snapping, lag spikes and overshoot during starts, stops and direction changes.
+- Preserved the five-second idle delay, then smoothly recenters the view on the player.
+- Kept movement speed, isometric projection, controls, collision and character animations unchanged.
+
 ## 0.8.4 — Forward camera framing
 - Adjusted the initial vertical framing slightly so the player starts closer to the screen center.
 - In normal forward mode, anchored the player's ground point in the lower screen area using the active isometric projection, independent of heading.

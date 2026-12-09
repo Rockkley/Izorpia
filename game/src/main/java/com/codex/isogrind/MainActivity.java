@@ -366,7 +366,7 @@ public class MainActivity extends Activity {
             drawDayNightLighting(canvas);
             drawHud(canvas);
             drawControls(canvas);
-            postInvalidateDelayed(16);
+            postInvalidateDelayed(24);
         }
 
         private void update(float dt) {
@@ -461,8 +461,8 @@ public class MainActivity extends Activity {
                         (faceTurnToAimOffset - faceTurnFromAimOffset) * progress;
             }
             flashlightAimStep = headingStep + aimOffset;
-            // A complete in-game day lasts 24 real minutes.
-            gameTimeHours = (gameTimeHours + dt / 15f) % 24f;
+            // One complete in-game day lasts exactly three real minutes.
+            gameTimeHours = (gameTimeHours + dt / 7.5f) % 24f;
             float sunAngle = (gameTimeHours - 6f) * ((float)Math.PI / 12f);
             sunScreenDx = (float)Math.cos(sunAngle);
             sunScreenDy = (float)Math.sin(sunAngle);
@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
             paint.setColor(Color.rgb(77, 116, 66));
             c.drawColor(Color.rgb(77, 116, 66));
 
-            int radius = Math.min(16, Math.max(11, (int) Math.ceil(Math.max(w, h) / Math.max(1f, tileW) * 0.72f) + 2));
+            int radius = Math.min(12, Math.max(8, (int) Math.ceil(Math.max(w, h) / Math.max(1f, tileW) * 0.55f) + 2));
             int gx0 = (int) Math.floor(px);
             int gz0 = (int) Math.floor(pz);
 
@@ -719,87 +719,82 @@ public class MainActivity extends Activity {
 
         private void drawNightLighting(Canvas c) {
             if (!isNight || w <= 0f || h <= 0f) return;
-            if (!flashlightOn) {
-                lightPaint.setShader(null);
-                lightPaint.setXfermode(null);
-                lightPaint.setColor(Color.argb(238, 4, 7, 11));
-                lightPaint.setStyle(Paint.Style.FILL);
-                c.drawRect(0f, 0f, w, h, lightPaint);
-                return;
-            }
 
-            float length = Math.min(h * 0.68f, tileW * 9.2f);
-            float width = length * 0.48f;
-            ensureLightShader(width, length);
-
-            boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
-            float sway = moving ? (float) Math.sin(flashlightSwayPhase) * (runHeld ? 0.34f : 0.13f) : 0f;
-            float angle = (flashlightAimStep - 1f) * ((float) Math.PI / 4f) + sway;
-            float worldDx = (float) Math.sin(angle);
-            float worldDz = -(float) Math.cos(angle);
-            float screenDx = worldDx * projXX + worldDz * projXZ;
-            float screenDy = worldDx * projYX + worldDz * projYZ;
-            float screenLength = Math.max(0.001f, (float) Math.hypot(screenDx, screenDy));
-            screenDx /= screenLength;
-            screenDy /= screenLength;
-            flashlightScreenDx = screenDx;
-            flashlightScreenDy = screenDy;
-            float handX = hasFlashlightHandPoint ? flashlightHandX : playerScreenX + tileW * 0.14f;
-            float handY = hasFlashlightHandPoint ? flashlightHandY : playerScreenY - tileW * 0.54f;
-            float originX = handX + screenDx * 4f * density;
-            float originY = handY + screenDy * 4f * density;
-            float rotation = (float) Math.toDegrees(Math.atan2(screenDy, screenDx)) - 90f;
-
+            // Draw the night mask into an off-screen layer, then physically cut the
+            // flashlight beam out of it. A solid DST_OUT pass is reliable on the
+            // hardware-accelerated Canvas and avoids the fragile ComposeShader mask.
             int layer = c.saveLayer(0f, 0f, w, h, null);
             lightPaint.setShader(null);
             lightPaint.setXfermode(null);
-            lightPaint.setColor(Color.argb(238, 4, 7, 11));
             lightPaint.setStyle(Paint.Style.FILL);
+            lightPaint.setColor(Color.argb(238, 4, 7, 11));
             c.drawRect(0f, 0f, w, h, lightPaint);
 
             if (flashlightOn) {
-            c.save();
-            c.translate(originX, originY);
-            c.rotate(rotation);
-            lightCone.reset();
-            lightCone.moveTo(0f, 0f);
-            lightCone.cubicTo(-width * 0.08f, length * 0.24f,
-                    -width * 0.32f, length * 0.74f, -width, length);
-            lightCone.quadTo(0f, length * 1.08f, width, length);
-            lightCone.cubicTo(width * 0.32f, length * 0.74f,
-                    width * 0.08f, length * 0.24f, 0f, 0f);
-            lightCone.close();
-            lightPaint.setColor(Color.WHITE);
-            lightPaint.setShader(lightMaskShader);
-            lightPaint.setXfermode(dstOut);
-            c.drawPath(lightCone, lightPaint);
-            c.restore();
+                float length = Math.min(h * 0.78f, tileW * 10f);
+                float width = length * 0.42f;
+                boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
+                float sway = moving ? (float) Math.sin(flashlightSwayPhase) * (runHeld ? 0.22f : 0.08f) : 0f;
+                float angle = (flashlightAimStep - 1f) * ((float) Math.PI / 4f) + sway;
+                float worldDx = (float) Math.sin(angle);
+                float worldDz = -(float) Math.cos(angle);
+                float screenDx = worldDx * projXX + worldDz * projXZ;
+                float screenDy = worldDx * projYX + worldDz * projYZ;
+                float screenLength = Math.max(0.001f, (float) Math.hypot(screenDx, screenDy));
+                screenDx /= screenLength;
+                screenDy /= screenLength;
 
-            lightPaint.setShader(null);
-            lightPaint.setXfermode(null);
+                float handX = hasFlashlightHandPoint ? flashlightHandX : playerScreenX + tileW * 0.14f;
+                float handY = hasFlashlightHandPoint ? flashlightHandY : playerScreenY - tileW * 0.54f;
+                float originX = handX + screenDx * 3f * density;
+                float originY = handY + screenDy * 3f * density;
+                float rotation = (float) Math.toDegrees(Math.atan2(screenDy, screenDx)) - 90f;
+
+                lightCone.reset();
+                lightCone.moveTo(0f, 0f);
+                lightCone.cubicTo(-width * 0.10f, length * 0.22f,
+                        -width * 0.42f, length * 0.72f, -width, length);
+                lightCone.quadTo(0f, length * 1.04f, width, length);
+                lightCone.cubicTo(width * 0.42f, length * 0.72f,
+                        width * 0.10f, length * 0.22f, 0f, 0f);
+                lightCone.close();
+
+                c.save();
+                c.translate(originX, originY);
+                c.rotate(rotation);
+                lightPaint.setShader(null);
+                lightPaint.setXfermode(dstOut);
+                lightPaint.setColor(Color.WHITE);
+                c.drawPath(lightCone, lightPaint);
+                lightPaint.setXfermode(null);
+                c.restore();
+            }
             c.restoreToCount(layer);
 
-            c.save();
-            c.translate(originX, originY);
-            c.rotate(rotation);
-            lightPaint.setColor(Color.WHITE);
-            lightPaint.setXfermode(null);
-            lightPaint.setShader(lightGlowShader);
-            c.drawPath(lightCone, lightPaint);
-            c.restore();
-
-            float emitterRadius = 15f * density;
-            c.save();
-            c.translate(handX, handY);
-            lightPaint.setShader(handGlowShader);
-            c.drawCircle(0f, 0f, emitterRadius, lightPaint);
-            c.restore();
-            lightPaint.setShader(null);
-            } else {
-                // With the torch switched off the night mask remains opaque:
-                // no cone or emitter glow is drawn.
+            if (flashlightOn) {
+                // Soft warm spill is drawn after the mask is restored.
+                float handX = hasFlashlightHandPoint ? flashlightHandX : playerScreenX + tileW * 0.14f;
+                float handY = hasFlashlightHandPoint ? flashlightHandY : playerScreenY - tileW * 0.54f;
+                ensureLightShader(tileW * 4f, Math.min(h * 0.78f, tileW * 10f));
+                float length = Math.min(h * 0.78f, tileW * 10f);
+                float angle = (flashlightAimStep - 1f) * ((float) Math.PI / 4f);
+                float worldDx = (float) Math.sin(angle);
+                float worldDz = -(float) Math.cos(angle);
+                float dx = worldDx * projXX + worldDz * projXZ;
+                float dy = worldDx * projYX + worldDz * projYZ;
+                float norm = Math.max(0.001f, (float) Math.hypot(dx, dy));
+                float rotation = (float) Math.toDegrees(Math.atan2(dy / norm, dx / norm)) - 90f;
+                c.save();
+                c.translate(handX, handY);
+                c.rotate(rotation);
+                lightPaint.setXfermode(null);
+                lightPaint.setShader(handGlowShader);
+                c.drawCircle(0f, 0f, 15f * density, lightPaint);
+                c.restore();
                 lightPaint.setShader(null);
             }
+            lightPaint.setXfermode(null);
+            lightPaint.setShader(null);
         }
 
         private void ensureLightShader(float width, float length) {
@@ -918,23 +913,18 @@ public class MainActivity extends Activity {
 
         private void drawBuildingShadow(Canvas c, int index) {
             Building b = BUILDINGS[index];
-            float height = tileW * 1.55f * b.height;
-            // Cast the complete rotated footprint away from the sun. The polygon is
-            // depth-sorted behind the building and changes direction/length over the day.
-            // Sun direction is stored in world X/Z. Project it through the active
-            // isometric camera so the cast shadow remains attached to the ground
-            // when the camera rotates.
+            // Sun direction is a world-space X/Z vector. Project only its
+            // direction into screen space; the shadow length is based on world units.
             float worldShadowX = -sunScreenDx;
             float worldShadowZ = -sunScreenDy;
             float dx = worldShadowX * projXX + worldShadowZ * projXZ;
             float dy = worldShadowX * projYX + worldShadowZ * projYZ;
             float norm = Math.max(0.001f, (float)Math.hypot(dx, dy));
-            dx /= norm; dy /= norm;
-            float projectedScale = (float)Math.hypot(
-                    worldShadowX * projXX + worldShadowZ * projXZ,
-                    worldShadowX * projYX + worldShadowZ * projYZ);
-            float length = height * (0.30f + 0.90f * Math.max(0f, sunScreenDy + 0.25f))
-                    * Math.max(0.45f, projectedScale / Math.max(tileW, 1f));
+            dx /= norm;
+            dy /= norm;
+            float daylight = Math.max(0f, (float)Math.sin((gameTimeHours - 6f) * Math.PI / 12f));
+            float shadowWorldLength = 1.55f * b.height * (0.35f + 0.85f * daylight);
+            float length = shadowWorldLength * tileW * 0.5f;
             shape.reset();
             for (int i = 0; i < 4; i++) {
                 float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
@@ -1152,24 +1142,11 @@ public class MainActivity extends Activity {
         }
 
         private void drawSoftShadow(Canvas c, float x, float y, float radiusX, float radiusY, int alpha) {
-            // A low-cost directional shadow: cached radial shader, per-frame offset/elongation
-            // derived from the projected flashlight direction.
-            // Convert the world-space sun vector into screen space on every frame.
-            // Using raw world X/Z here made shadows rotate with the camera incorrectly.
-            float worldShadowX = -sunScreenDx;
-            float worldShadowZ = -sunScreenDy;
-            float dx = worldShadowX * projXX + worldShadowZ * projXZ;
-            float dy = worldShadowX * projYX + worldShadowZ * projYZ;
-            float directionLength = Math.max(0.001f, (float)Math.hypot(dx, dy));
-            dx /= directionLength;
-            dy /= directionLength;
-            float length = 1.0f + 0.35f * Math.abs(sunScreenDy);
-            float offset = tileW * 0.10f;
+            // Contact shadows stay flat on the ground directly beneath each object.
+            // Avoid camera-relative offsets and rotations that made them appear to slide.
             c.save();
-            c.translate(x + dx * offset, y + dy * offset);
-            c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)) + 90f);
-            c.scale(Math.max(1f, radiusX * (0.85f + 0.25f * length)),
-                    Math.max(1f, radiusY * (1f + 0.65f * length)));
+            c.translate(x, y);
+            c.scale(Math.max(1f, radiusX), Math.max(1f, radiusY));
             shadowPaint.setShader(softShadowShader);
             shadowPaint.setAlpha(isNight ? alpha / 3 : alpha);
             shadowPaint.setStyle(Paint.Style.FILL);

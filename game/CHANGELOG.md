@@ -1,3 +1,13 @@
+## 2026-12-09 — Corrected cast shadows, smooth twilight, flashlight falloff and renderer workload
+- Replaced the self-intersecting building-shadow extrusion polygon with the convex hull of the footprint and its sun-translated footprint. This produces a valid closed shadow silhouette for all sun directions.
+- Moved building cast shadows to the ground pass before depth-sorted geometry, so walls, roofs, vegetation and the player render above them instead of being crossed by shadow polygons.
+- Added a soft multi-pass edge to cast shadows and retained a compact contact shadow below each building.
+- Removed the binary 06:00/18:00 visual switch. Daylight now transitions through a smooth solar-elevation curve, with continuous ambient darkness and continuously fading contact shadows.
+- Replaced the flashlight's hard-edged cut-out with a distance/width alpha mask; the beam now fades at its sides and far end. Added a restrained warm spill along the same cone and reduced its width, length and movement sway.
+- Added screen-space culling for ground tiles, trees, rocks and buildings before drawing.
+- Cached deterministic tree/rock placement per world cell, avoided repeated path classification per tile, and reused depth-sorted entity objects across frames to reduce per-frame allocation and CPU work.
+- Preserved the 3-minute day cycle, world layout, movement speeds, collision rules, sprite animation timing and controls.
+
 ## 2026-12-09 — Lighting model aligned with isoworld
 - Reworked building cast shadows to extrude the rotated building footprint along the world-space vector opposite the moving sun, then project the resulting world geometry into the current camera. Camera rotation no longer changes the physical shadow direction or reach.
 - Replaced the previous arbitrary screen-space shadow length with a solar-elevation model: shadows lengthen toward sunrise/sunset, shorten toward noon, and are clamped to a safe maximum near the horizon.

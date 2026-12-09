@@ -1,3 +1,10 @@
+## 2026-12-09 — Edge-safe directional framing and 180° turn animation
+- Shifted normal forward movement framing farther down (target 90% viewport height) and backward-mode framing less far up (target 20%).
+- Added a viewport safety clamp based on the rendered character height and screen margins so the full player sprite remains visible at either edge.
+- Kept direction selection tied to the actual forward/backward mode flag; transitions remain smoothly damped.
+- Enabled the dedicated 180-degree turn animation while stationary using the existing 12-frame turn sheet; movement continues to use its walk/run-specific turn sheets.
+- Preserved the existing isometric camera transform, collision, movement speeds, controls, lighting and world rendering.
+
 ## 2026-12-09 — Distinct forward/reverse camera framing
 - Added separate vertical screen-space targets: normal movement places the player's ground anchor at 85% viewport height; backward mode places it at 10%.
 - Camera reaches movement framing faster, then follows the player at 1:1 speed using the active isometric projection.

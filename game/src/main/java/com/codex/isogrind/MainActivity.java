@@ -458,34 +458,38 @@ public class MainActivity extends Activity {
                                           float movementVelocityX, float movementVelocityZ) {
             if (!cameraWorldInitialized || dt <= 0f || tileW <= 0f || tileH <= 0f || h <= 0f) return;
 
-            // Separate screen-space composition targets for forward and backward movement.
-            // Ground anchor: 85% from top while moving normally, 10% while reversing.
             if (moving) {
                 cameraIdleTime = 0f;
-                float targetY = facingBackward ? -h * 0.40f : h * 0.35f;
+                // Move close to the corresponding screen edge, while retaining a full-sprite safety margin.
+                float targetY = facingBackward ? -h * 0.30f : h * 0.40f;
+                float spriteHeight = tileW * 1.58f;
+                float footOffset = tileH * 0.05f;
+                float safeTop = spriteHeight + 12f * density;
+                float safeBottom = h - 12f * density;
+                float minOffset = safeTop - h * 0.5f - footOffset;
+                float maxOffset = safeBottom - h * 0.5f - footOffset;
+                targetY = Math.max(minOffset, Math.min(maxOffset, targetY));
+
                 cameraAnchorOffsetY = smoothDamp(cameraAnchorOffsetY, targetY,
-                        dt, 0.18f, true);
+                        dt, 0.14f, true);
                 cameraAnchorOffsetX = 0f;
                 cameraAnchorVelocityX = 0f;
             } else {
                 if (cameraWasMoving) {
-                    // Do not let residual spring velocity move the view during the 3-second hold.
                     cameraAnchorVelocity = 0f;
                     cameraAnchorVelocityX = 0f;
                 }
                 cameraIdleTime += dt;
                 if (cameraIdleTime >= 3f) {
-                    // Return to center briskly (roughly half a second), not with a long soft tail.
                     cameraAnchorOffsetY = smoothDamp(cameraAnchorOffsetY, 0f,
-                            dt, 0.16f, true);
+                            dt, 0.14f, true);
                     cameraAnchorOffsetX = smoothDamp(cameraAnchorOffsetX, 0f,
-                            dt, 0.16f, false);
+                            dt, 0.14f, false);
                 }
             }
             cameraWasMoving = moving;
 
-            // Invert the current isometric projection to map the desired screen anchor to world space.
-            // Keep the player centered on X during both forward and reverse movement.
+            // Invert the active isometric projection to preserve the requested screen-space anchor.
             float angle = -cameraStep * ((float) Math.PI / 4f);
             float cos = (float) Math.cos(angle);
             float sin = (float) Math.sin(angle);
@@ -597,9 +601,9 @@ public class MainActivity extends Activity {
 
             boolean movingTurn = walkHeld || runHeld;
             turnAroundActive = false;
+            turnAroundUsesRunSheet = movingTurn && runHeld;
+            turnAroundFrontView = cameraFront;
             if (movingTurn) {
-                turnAroundUsesRunSheet = runHeld;
-                turnAroundFrontView = cameraFront;
                 if (cameraFront) {
                     turnAroundSheet = turnAroundUsesRunSheet ? turnToFrontRunSheet : turnToFrontWalkSheet;
                     turnAroundFrames = turnAroundUsesRunSheet ? turnToFrontRunFrames : turnToFrontWalkFrames;
@@ -609,10 +613,16 @@ public class MainActivity extends Activity {
                     turnAroundFrames = turnAroundUsesRunSheet ? turnToBackRunFrames : turnToBackWalkFrames;
                     turnAroundRefHeight = turnAroundUsesRunSheet ? turnToBackRunRefHeight : turnToBackWalkRefHeight;
                 }
-                turnAroundActive = turnAroundSheet != null && turnAroundFrames != null && turnAroundFrames.length > 0;
-                turnAroundElapsed = 0f;
-                turnAroundFrame = 0f;
+            } else {
+                // A stationary 180-degree turn must also animate; use the dedicated 12-frame turn sheet.
+                turnAroundSheet = turnSheet;
+                turnAroundFrames = turnFrames;
+                turnAroundRefHeight = turnRefHeight;
             }
+            turnAroundActive = turnAroundSheet != null && turnAroundFrames != null &&
+                    turnAroundFrames.length > 0;
+            turnAroundElapsed = 0f;
+            turnAroundFrame = 0f;
 
             heading = Math.floorMod(heading + 4, 8);
             cameraFrom = cameraStep;

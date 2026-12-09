@@ -1,3 +1,10 @@
+## 2026-12-09 — Stable screen-space camera framing
+- Removed the turn-direction camera nudge that pushed the entire scene sideways on every 45/180-degree turn.
+- Replaced world-space look-ahead and spring chasing with an isometric-projection-aware screen-space anchor: the hero stays horizontally centered while the camera follows actual player position.
+- During movement, smoothly places the hero 13% below the viewport center; on initial load the hero starts centered, and after five seconds idle the camera smoothly returns to center.
+- Recalculates the camera world position from the live projection during camera rotation, preventing the hero from drifting sideways as the view turns.
+- Leaves player movement, rotation controls, collision, animations, and world rendering unchanged.
+
 ## 2026-12-09 — Unified directional camera follow
 - Replaced separate forward and backward camera-follow branches with one direction-aware world-space camera model.
 - Camera lead is derived from the player's actual movement velocity, so reversing direction automatically reverses the camera lead without changing the follow rules.

@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
             tileW = 56f * density;
             tileH = tileW * 0.52f;
             centerX = w * 0.5f;
-            centerY = h * 0.49f;
+            centerY = h * 0.51f;
 
             float angle = -cameraStep * ((float) Math.PI / 4f);
             cameraCos = (float) Math.cos(angle);
@@ -466,6 +466,18 @@ public class MainActivity extends Activity {
                     float amount = Math.min(1f, step / distance);
                     cameraWorldX += dx * amount;
                     cameraWorldZ += dz * amount;
+                }
+
+                // In normal forward mode, anchor the player's ground point in the
+                // lower screen area. Solve in projected screen space so the offset
+                // remains consistent for every camera heading.
+                if (!facingBackward && h > 0f) {
+                    float verticalNorm = projYX * projYX + projYZ * projYZ;
+                    if (verticalNorm > 0.0001f) {
+                        float screenOffset = h * 0.16f;
+                        cameraWorldX = px - screenOffset * projYX / verticalNorm;
+                        cameraWorldZ = pz - screenOffset * projYZ / verticalNorm;
+                    }
                 }
             } else {
                 cameraIdleTime += dt;

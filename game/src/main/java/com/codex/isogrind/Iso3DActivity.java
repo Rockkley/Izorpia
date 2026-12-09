@@ -238,10 +238,13 @@ public class Iso3DActivity extends Activity {
             // Floor and inner room.
             drawBox(3.5f,0.03f,3.5f,3f,0.12f,3f,0.48f,0.39f,0.27f,1);
             // Back and side walls. The front wall is cut away while inside.
-            drawBox(3.5f,0.12f,3.5f,3f,2.25f,0.16f,0.68f,0.48f,0.32f,1);
-            drawBox(3.5f,0.12f,3.5f,0.16f,2.25f,3f,0.61f,0.42f,0.29f,1);
-            drawBox(6.34f,0.12f,3.5f,0.16f,2.25f,3f,0.61f,0.42f,0.29f,1);
-            if(!inside){
+            if(!inside || !(camera>=3&&camera<=5))
+                drawBox(3.5f,0.12f,3.5f,3f,2.25f,0.16f,0.68f,0.48f,0.32f,1);
+            if(!inside || !(camera>=5||camera==0))
+                drawBox(3.5f,0.12f,3.5f,0.16f,2.25f,3f,0.61f,0.42f,0.29f,1);
+            if(!inside || !(camera>=1&&camera<=3))
+                drawBox(6.34f,0.12f,3.5f,0.16f,2.25f,3f,0.61f,0.42f,0.29f,1);
+            if(!inside || !(camera>=7||camera<=1)){
                 drawBox(3.5f,0.12f,6.34f,0.78f,2.25f,0.16f,0.67f,0.46f,0.30f,1);
                 drawBox(5.72f,0.12f,6.34f,0.78f,2.25f,0.16f,0.67f,0.46f,0.30f,1);
             } else {
@@ -250,9 +253,10 @@ public class Iso3DActivity extends Activity {
                 drawBox(6.05f,0.12f,6.34f,0.45f,0.10f,0.16f,0.42f,0.31f,0.22f,1);
             }
             if(!inside) {
-                drawBox(3.25f,2.37f,3.25f,3.5f,0.22f,3.5f,0.35f,0.19f,0.15f,1);
-                // Roof ridges and eaves.
-                drawBox(3.25f,2.22f,3.25f,3.5f,0.10f,0.18f,0.29f,0.16f,0.13f,1);
+                // Two sloped roof planes meet at a raised ridge.
+                drawRotatedBox(3.25f,2.70f,4.10f,3.5f,0.13f,1.92f,-25f,0.35f,0.19f,0.15f,1);
+                drawRotatedBox(3.25f,2.70f,5.90f,3.5f,0.13f,1.92f,25f,0.35f,0.19f,0.15f,1);
+                drawBox(3.25f,2.98f,4.93f,3.5f,0.16f,0.16f,0.29f,0.16f,0.13f,1);
             }
             // Door leaf swings open into the room.
             if(doorOpen) drawBox(4.25f,0.18f,5.55f,0.10f,1.95f,0.95f,0.34f,0.19f,0.10f,1);
@@ -315,6 +319,15 @@ public class Iso3DActivity extends Activity {
         }
         private void drawBox(float x,float y,float z,float sx,float sy,float sz,float r,float g,float b,float a) {
             Matrix.setIdentityM(model,0);Matrix.translateM(model,0,x,y,z);Matrix.scaleM(model,0,sx,sy,sz);
+            Matrix.multiplyMM(mvp,0,vp,0,model,0);
+            GLES20.glUseProgram(colorProgram);GLES20.glUniformMatrix4fv(uMvpColor,1,false,mvp,0);
+            GLES20.glUniform4f(uColor,r,g,b,a);GLES20.glEnableVertexAttribArray(aPosColor);
+            cubeBuffer.position(0);GLES20.glVertexAttribPointer(aPosColor,3,GLES20.GL_FLOAT,false,12,cubeBuffer);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36);GLES20.glDisableVertexAttribArray(aPosColor);
+        }
+        private void drawRotatedBox(float x,float y,float z,float sx,float sy,float sz,float angleX,float r,float g,float b,float a) {
+            Matrix.setIdentityM(model,0);Matrix.translateM(model,0,x,y,z);
+            Matrix.rotateM(model,0,angleX,1,0,0);Matrix.scaleM(model,0,sx,sy,sz);
             Matrix.multiplyMM(mvp,0,vp,0,model,0);
             GLES20.glUseProgram(colorProgram);GLES20.glUniformMatrix4fv(uMvpColor,1,false,mvp,0);
             GLES20.glUniform4f(uColor,r,g,b,a);GLES20.glEnableVertexAttribArray(aPosColor);

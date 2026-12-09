@@ -1,0 +1,1336 @@
+package com.codex.isogrind;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ComposeShader;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.util.SparseIntArray;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+
+public class MainActivity extends Activity {
+    private RpgView game;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideSystemUi();
+        game = new RpgView(this);
+        setContentView(game);
+    }
+
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+
+    private static final class RpgView extends View {
+        private static final int TURN_LEFT = 1;
+        private static final int TURN_RIGHT = 2;
+        private static final int WALK = 3;
+        private static final int RUN = 4;
+        private static final int BACK = 5;
+        private static final int TURN_AROUND = 6;
+        private static final int FLASHLIGHT = 7;
+        // A small closed four-wall building placed beside the starting path.
+        private static final float BUILDING_MIN_X = 3.5f;
+        private static final float BUILDING_MAX_X = 7.5f;
+        private static final float BUILDING_MIN_Z = 7.5f;
+        private static final float BUILDING_MAX_Z = 11.5f;
+        private static final int SIDE_TURN_LAST_FRAME = 2;
+        private static final int DARK = Color.rgb(24, 40, 34);
+        private static final int CREAM = Color.rgb(244, 238, 215);
+        private static final int MINT = Color.rgb(159, 229, 151);
+        private static final int[] BACK_VIEW_CYCLE = {
+                0, 1, 2, 3, 4, 5,
+                11, 10, 9, 8, 7, 6,
+                12, 13, 14, 15, 16, 17,
+                23, 22, 21, 20, 19, 18
+        };
+        private static final String[] SHORT_DIRECTIONS = {"СЗ", "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З"};
+        private static final Comparator<Entity> DEPTH_ORDER = new Comparator<Entity>() {
+            @Override public int compare(Entity a, Entity b) {
+                return Float.compare(a.depth, b.depth);
+            }
+        };
+
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        private final Paint spritePaint = new Paint();
+        private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
+        private final Path shape = new Path();
+        private final Path lightCone = new Path();
+        private final Rect spriteSource = new Rect();
+        private final RectF rounded = new RectF();
+        private final SparseIntArray pointers = new SparseIntArray();
+        private final ArrayList<Entity> entities = new ArrayList<>();
+        private final float density;
+
+        private Bitmap spriteSheet, backWalkSheet, frontWalkSheet, runAwaySheet, runTowardSheet;
+        private Bitmap turnSheet, walkTurnSheet, runTurnSheet, walkTurnFrontSheet, runTurnFrontSheet;
+        private Bitmap turnToFrontWalkSheet, turnToFrontRunSheet, turnToBackWalkSheet, turnToBackRunSheet;
+        private SpriteFrame[] directionFrames, backWalkFrames, frontWalkFrames, runAwayFrames, runTowardFrames;
+        private SpriteFrame[] turnFrames, walkTurnFrames, runTurnFrames, walkTurnFrontFrames, runTurnFrontFrames;
+        private SpriteFrame[] turnToFrontWalkFrames, turnToFrontRunFrames, turnToBackWalkFrames, turnToBackRunFrames;
+        private float directionRefHeight, backWalkRefHeight, frontWalkRefHeight, runAwayRefHeight, runTowardRefHeight;
+        private float turnRefHeight, walkTurnRefHeight, runTurnRefHeight, walkTurnFrontRefHeight, runTurnFrontRefHeight;
+        private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
+        private float w, h, tileW, tileH, centerX, centerY;
+        private float px, pz;
+        private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
+        private float headingStep, headingFromStep, headingTargetStep, headingAnim = 1f, headingAnimDuration = 0.30f;
+        private float cameraCos = 1f, cameraSin;
+        private float projXX, projXZ, projYX, projYZ;
+        private float animationFrameAccumulator, speed, messageTime;
+        private float flashlightAimStep, flashlightSwayPhase;
+        private float flashlightHandX, flashlightHandY;
+        private float lightShaderWidth = -1f, lightShaderLength = -1f;
+        private Shader lightMaskShader, lightGlowShader, handGlowShader;
+        private int animationFrame;
+        private boolean wasMoving, lastAnimationRun, lastAnimationFront, hasFlashlightHandPoint;
+        private long lastFrame;
+        private int heading;
+        private String message = "Удерживай ШАГ или БЕГ для движения";
+        private boolean walkHeld, runHeld, cameraFront, flashlightOn;
+        private boolean facingBackward, faceTurnActive, sideTurnActive;
+        private boolean faceTurnChangesDirection;
+        private boolean sideTurnUsesFrontSheet, turnAroundActive, turnAroundUsesRunSheet, turnAroundFrontView;
+        private float faceTurnElapsed, faceTurnDuration = 0.48f, faceTurnFromFrame, faceTurnToFrame;
+        private float faceTurnFromAimOffset, faceTurnToAimOffset, sideTurnElapsed, sideTurnDuration;
+        private float turnAroundElapsed, turnAroundDuration, turnAroundFrame, turnAroundRefHeight;
+        private int sideTurnDirection, sideTurnStartFrame, sideTurnMiddleFrame, sideTurnFrame;
+        private boolean sideTurnUsesMovementSheet, sideTurnUsesRunSheet;
+        private Bitmap turnAroundSheet;
+        private SpriteFrame[] turnAroundFrames;
+
+        RpgView(Context context) {
+            super(context);
+            density = getResources().getDisplayMetrics().density;
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            spritePaint.setFilterBitmap(false);
+            text.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            spriteSheet = loadSprite(context, "characters/human_iso_walk_8dir.png");
+            backWalkSheet = loadSprite(context, "characters/walk_away_24.png");
+            frontWalkSheet = loadSprite(context, "characters/walk_toward_24.png");
+            runAwaySheet = loadSprite(context, "characters/run_away_24.png");
+            runTowardSheet = loadSprite(context, "characters/run_toward_24.png");
+            turnSheet = loadSprite(context, "characters/turn_180_12.png");
+            walkTurnSheet = loadSprite(context, "characters/turn_walk_12.png");
+            runTurnSheet = loadSprite(context, "characters/turn_run_12.png");
+            walkTurnFrontSheet = loadSprite(context, "characters/turn_walk_toward_12.png");
+            runTurnFrontSheet = loadSprite(context, "characters/turn_run_toward_12.png");
+            turnToFrontWalkSheet = loadSprite(context, "characters/turn_back_walk_12.png");
+            turnToFrontRunSheet = loadSprite(context, "characters/turn_back_run_12.png");
+            turnToBackWalkSheet = loadSprite(context, "characters/turn_forward_walk_12.png");
+            turnToBackRunSheet = loadSprite(context, "characters/turn_forward_run_12_alpha.png");
+            directionFrames = scanSpriteFrames(spriteSheet, 8, 4);
+            backWalkFrames = scanSpriteFrames(backWalkSheet, 6, 4);
+            frontWalkFrames = scanSpriteFrames(frontWalkSheet, 6, 4);
+            runAwayFrames = scanSpriteFrames(runAwaySheet, 6, 4);
+            runTowardFrames = scanSpriteFrames(runTowardSheet, 6, 4);
+            turnFrames = scanSpriteFrames(turnSheet, 4, 3);
+            walkTurnFrames = scanSpriteFrames(walkTurnSheet, 4, 3);
+            runTurnFrames = scanSpriteFrames(runTurnSheet, 4, 3);
+            walkTurnFrontFrames = scanSpriteFrames(walkTurnFrontSheet, 4, 3);
+            runTurnFrontFrames = scanSpriteFrames(runTurnFrontSheet, 4, 3);
+            turnToFrontWalkFrames = scanSpriteFrames(turnToFrontWalkSheet, 4, 3);
+            turnToFrontRunFrames = scanSpriteFrames(turnToFrontRunSheet, 4, 3);
+            turnToBackWalkFrames = scanSpriteFrames(turnToBackWalkSheet, 4, 3);
+            turnToBackRunFrames = scanSpriteFrames(turnToBackRunSheet, 4, 3);
+            directionRefHeight = averageFrameHeight(directionFrames);
+            backWalkRefHeight = averageFrameHeight(backWalkFrames);
+            frontWalkRefHeight = averageFrameHeight(frontWalkFrames);
+            runAwayRefHeight = averageFrameHeight(runAwayFrames);
+            runTowardRefHeight = averageFrameHeight(runTowardFrames);
+            turnRefHeight = averageFrameHeight(turnFrames);
+            walkTurnRefHeight = averageFrameHeight(walkTurnFrames);
+            runTurnRefHeight = averageFrameHeight(runTurnFrames);
+            walkTurnFrontRefHeight = averageFrameHeight(walkTurnFrontFrames);
+            runTurnFrontRefHeight = averageFrameHeight(runTurnFrontFrames);
+            turnToFrontWalkRefHeight = averageFrameHeight(turnToFrontWalkFrames);
+            turnToFrontRunRefHeight = averageFrameHeight(turnToFrontRunFrames);
+            turnToBackWalkRefHeight = averageFrameHeight(turnToBackWalkFrames);
+            turnToBackRunRefHeight = averageFrameHeight(turnToBackRunFrames);
+        }
+
+        private Bitmap loadSprite(Context context, String name) {
+            try (InputStream in = context.getAssets().open(name)) {
+                return BitmapFactory.decodeStream(in);
+            } catch (IOException ignored) {
+                return null;
+            }
+        }
+        private SpriteFrame[] scanSpriteFrames(Bitmap bitmap, int columns, int rows) {
+            if (bitmap == null) return null;
+            int width = bitmap.getWidth(), height = bitmap.getHeight();
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            SpriteFrame[] frames = new SpriteFrame[columns * rows];
+
+            for (int row = 0; row < rows; row++) {
+                int cellTop = Math.round(row * height / (float) rows);
+                int cellBottom = Math.round((row + 1) * height / (float) rows);
+                for (int column = 0; column < columns; column++) {
+                    int cellLeft = Math.round(column * width / (float) columns);
+                    int cellRight = Math.round((column + 1) * width / (float) columns);
+                    int minX = cellRight, minY = cellBottom, maxX = cellLeft - 1, maxY = cellTop - 1;
+                    for (int y = cellTop; y < cellBottom; y++) {
+                        int offset = y * width;
+                        for (int x = cellLeft; x < cellRight; x++) {
+                            if ((pixels[offset + x] >>> 24) <= 24) continue;
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                    if (maxX < minX || maxY < minY) {
+                        frames[row * columns + column] = new SpriteFrame(cellLeft, cellTop, cellRight, cellBottom,
+                                (cellLeft + cellRight) * 0.5f,
+                                (cellLeft + cellRight) * 0.5f, (cellTop + cellBottom) * 0.5f,
+                                (cellLeft + cellRight) * 0.5f, (cellTop + cellBottom) * 0.5f);
+                        continue;
+                    }
+
+                    int torsoTop = minY + Math.round((maxY - minY) * 0.22f);
+                    int torsoBottom = minY + Math.round((maxY - minY) * 0.60f);
+                    int coreLeft = maxX, coreRight = minX;
+                    for (int y = torsoTop; y <= torsoBottom; y++) {
+                        int offset = y * width;
+                        for (int x = minX; x <= maxX; x++) {
+                            if ((pixels[offset + x] >>> 24) <= 24) continue;
+                            if (x < coreLeft) coreLeft = x;
+                            if (x > coreRight) coreRight = x;
+                        }
+                    }
+                    float anchor = coreRight >= coreLeft ? (coreLeft + coreRight + 1) * 0.5f : (minX + maxX + 1) * 0.5f;
+                    float[] hands = findHandPoints(pixels, width, minX, maxX, minY, maxY, anchor);
+                    frames[row * columns + column] = new SpriteFrame(minX, minY, maxX + 1, maxY + 1, anchor,
+                            hands[0], hands[1], hands[2], hands[3]);
+                }
+            }
+            return frames;
+        }
+
+        private float[] findHandPoints(int[] pixels, int width, int minX, int maxX, int minY, int maxY,
+                                       float fallbackX) {
+            int height = Math.max(1, maxY - minY + 1);
+            int sampleTop = minY + Math.round(height * 0.40f);
+            int sampleBottom = minY + Math.round(height * 0.80f);
+            int first = -1, last = -1;
+            for (int y = sampleTop; y <= sampleBottom; y++) {
+                int offset = y * width;
+                for (int x = minX; x <= maxX; x++) {
+                    int color = pixels[offset + x];
+                    if ((color >>> 24) <= 24) continue;
+                    int red = (color >>> 16) & 255;
+                    int green = (color >>> 8) & 255;
+                    int blue = color & 255;
+                    if (red < 118 || green < 68 || blue < 34 || red - green < 15 || green - blue < 7) continue;
+                    int index = x - minX;
+                    if (first < 0 || index < first) first = index;
+                    if (index > last) last = index;
+                }
+            }
+            if (first < 0) {
+                float fallbackY = minY + height * 0.58f;
+                return new float[] { fallbackX, fallbackY, fallbackX, fallbackY };
+            }
+
+            int leftLimit = Math.min(last, first + 10);
+            int rightLimit = Math.max(first, last - 10);
+            float leftX = 0f, leftY = 0f, rightX = 0f, rightY = 0f;
+            int leftCount = 0, rightCount = 0;
+            for (int i = first; i <= leftLimit; i++) {
+                for (int y = sampleTop; y <= sampleBottom; y++) {
+                    int color = pixels[y * width + minX + i];
+                    int red = (color >>> 16) & 255, green = (color >>> 8) & 255, blue = color & 255;
+                    if ((color >>> 24) <= 24 || red < 118 || green < 68 || blue < 34 ||
+                            red - green < 15 || green - blue < 7) continue;
+                    leftX += minX + i;
+                    leftY += y;
+                    leftCount++;
+                }
+            }
+            for (int i = rightLimit; i <= last; i++) {
+                for (int y = sampleTop; y <= sampleBottom; y++) {
+                    int color = pixels[y * width + minX + i];
+                    int red = (color >>> 16) & 255, green = (color >>> 8) & 255, blue = color & 255;
+                    if ((color >>> 24) <= 24 || red < 118 || green < 68 || blue < 34 ||
+                            red - green < 15 || green - blue < 7) continue;
+                    rightX += minX + i;
+                    rightY += y;
+                    rightCount++;
+                }
+            }
+            float fallbackY = minY + height * 0.58f;
+            return new float[] {
+                    leftCount == 0 ? fallbackX : leftX / leftCount,
+                    leftCount == 0 ? fallbackY : leftY / leftCount,
+                    rightCount == 0 ? fallbackX : rightX / rightCount,
+                    rightCount == 0 ? fallbackY : rightY / rightCount
+            };
+        }
+
+        private float averageFrameHeight(SpriteFrame[] frames) {
+            if (frames == null || frames.length == 0) return 1f;
+            float total = 0f;
+            int count = 0;
+            for (SpriteFrame frame : frames) {
+                if (frame == null) continue;
+                total += frame.bottom - frame.top;
+                count++;
+            }
+            return count == 0 ? 1f : total / count;
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            long now = System.nanoTime();
+            float dt = lastFrame == 0 ? 0.016f : Math.min(0.05f, (now - lastFrame) / 1_000_000_000f);
+            lastFrame = now;
+            update(dt);
+
+            w = getWidth();
+            h = getHeight();
+            tileW = 56f * density;
+            tileH = tileW * 0.52f;
+            centerX = w * 0.5f;
+            centerY = h * 0.49f;
+
+            float angle = -cameraStep * ((float) Math.PI / 4f);
+            cameraCos = (float) Math.cos(angle);
+            cameraSin = (float) Math.sin(angle);
+            projXX = (cameraCos - cameraSin) * tileW * 0.5f;
+            projXZ = (-cameraSin - cameraCos) * tileW * 0.5f;
+            projYX = (cameraCos + cameraSin) * tileH * 0.5f;
+            projYZ = (cameraCos - cameraSin) * tileH * 0.5f;
+
+            drawWorld(canvas);
+            drawNightLighting(canvas);
+            if (flashlightOn && !cameraFront) drawPlayer(canvas, false);
+            drawHud(canvas);
+            drawControls(canvas);
+            postInvalidateDelayed(16);
+        }
+
+        private void update(float dt) {
+            if (cameraAnim < 1f) {
+                cameraAnim = Math.min(1f, cameraAnim + dt / cameraAnimDuration);
+                float t = cameraAnim * cameraAnim * (3f - 2f * cameraAnim);
+                cameraStep = cameraFrom + (cameraTarget - cameraFrom) * t;
+                if (cameraAnim >= 1f) {
+                    cameraStep = cameraTarget;
+                }
+            }
+            if (headingAnim < 1f) {
+                headingAnim = Math.min(1f, headingAnim + dt / headingAnimDuration);
+                float t = headingAnim * headingAnim * (3f - 2f * headingAnim);
+                headingStep = headingFromStep + (headingTargetStep - headingFromStep) * t;
+                if (headingAnim >= 1f) headingStep = headingTargetStep;
+            }
+
+            if (faceTurnActive) {
+                faceTurnElapsed = Math.min(faceTurnDuration, faceTurnElapsed + dt);
+                if (faceTurnElapsed >= faceTurnDuration) {
+                    faceTurnActive = false;
+                    faceTurnChangesDirection = false;
+                }
+            }
+            if (turnAroundActive) {
+                turnAroundElapsed = Math.min(turnAroundDuration, turnAroundElapsed + dt);
+                float progress = Math.min(1f, turnAroundElapsed / turnAroundDuration);
+                turnAroundFrame = progress * (turnAroundFrames.length - 1);
+                if (turnAroundElapsed >= turnAroundDuration) turnAroundActive = false;
+            }
+            if (sideTurnActive) {
+                sideTurnElapsed = Math.min(sideTurnDuration, sideTurnElapsed + dt);
+                if (sideTurnUsesMovementSheet) {
+                    float progress = Math.min(1f, sideTurnElapsed / sideTurnDuration);
+                    sideTurnFrame = Math.round(progress * SIDE_TURN_LAST_FRAME);
+                }
+                if (sideTurnElapsed >= sideTurnDuration) {
+                    sideTurnActive = false;
+                    sideTurnUsesMovementSheet = false;
+                }
+            }
+
+            boolean movementRequested = walkHeld || runHeld;
+            boolean moving = movementRequested && !(faceTurnActive && faceTurnChangesDirection);
+            speed = moving ? (runHeld ? 4.25f : 2.05f) : 0f;
+            boolean visibleFront = cameraFront;
+            if (moving) {
+                if (!wasMoving || lastAnimationRun != runHeld || lastAnimationFront != visibleFront) {
+                    animationFrame = 0;
+                    animationFrameAccumulator = 0f;
+                }
+                float facingStep = headingStep + (facingBackward ? 4f : 0f);
+                float angle = (facingStep - 1f) * ((float) Math.PI / 4f);
+                float nextX = px + (float) Math.sin(angle) * speed * dt;
+                float nextZ = pz - (float) Math.cos(angle) * speed * dt;
+                if (!blocked(nextX, nextZ)) {
+                    px = nextX;
+                    pz = nextZ;
+                }
+                animationFrameAccumulator += dt * (runHeld ? 30f : 24f);
+                int framesToAdvance = (int) animationFrameAccumulator;
+                if (framesToAdvance > 0) {
+                    animationFrameAccumulator -= framesToAdvance;
+                    animationFrame = (animationFrame + framesToAdvance) % 24;
+                }
+            } else {
+                animationFrame = 0;
+                animationFrameAccumulator = 0f;
+            }
+            wasMoving = moving;
+            if (moving) {
+                lastAnimationRun = runHeld;
+                lastAnimationFront = visibleFront;
+            }
+            flashlightSwayPhase += dt * (moving ? (runHeld ? 10f : 6f) : 0f);
+            float aimOffset = facingBackward ? 4f : 0f;
+            if (faceTurnActive && faceTurnChangesDirection) {
+                float progress = Math.min(1f, faceTurnElapsed / faceTurnDuration);
+                progress = progress * progress * (3f - 2f * progress);
+                aimOffset = faceTurnFromAimOffset +
+                        (faceTurnToAimOffset - faceTurnFromAimOffset) * progress;
+            }
+            flashlightAimStep = headingStep + aimOffset;
+            if (messageTime > 0f) messageTime = Math.max(0f, messageTime - dt);
+        }
+
+        private void toggleFacingDirection() {
+            boolean toBackward = !facingBackward;
+            float currentFrame = faceTurnActive ? faceTurnFramePosition() :
+                    (cameraFront ? 11f : 0f);
+            float currentAimOffset;
+            if (faceTurnActive && faceTurnChangesDirection) {
+                float p = Math.min(1f, faceTurnElapsed / faceTurnDuration);
+                p = p * p * (3f - 2f * p);
+                currentAimOffset = faceTurnFromAimOffset +
+                        (faceTurnToAimOffset - faceTurnFromAimOffset) * p;
+            } else {
+                currentAimOffset = facingBackward ? 4f : 0f;
+            }
+            facingBackward = toBackward;
+            // The camera stays in place; its front/rear relation to the character flips.
+            cameraFront = !cameraFront;
+            faceTurnFromFrame = currentFrame;
+            faceTurnToFrame = cameraFront ? 11f : 0f;
+            faceTurnElapsed = 0f;
+            faceTurnDuration = 0.48f;
+            faceTurnActive = Math.abs(faceTurnToFrame - currentFrame) > 0.25f;
+            faceTurnChangesDirection = faceTurnActive;
+            faceTurnFromAimOffset = currentAimOffset;
+            faceTurnToAimOffset = toBackward ? 4f : 0f;
+            sideTurnActive = false;
+            sideTurnUsesMovementSheet = false;
+            message = toBackward ? "НАПРАВЛЕНИЕ ИЗМЕНЕНО" : "НАПРАВЛЕНИЕ ВОССТАНОВЛЕНО";
+            messageTime = 0.95f;
+        }
+
+        private void turn(int direction) {
+            if (faceTurnActive && faceTurnChangesDirection) return;
+            int headingDirection = facingBackward ? -direction : direction;
+            heading = Math.floorMod(heading + headingDirection, 8);
+            cameraFrom = cameraStep;
+            cameraTarget += headingDirection;
+            cameraAnim = 0f;
+            cameraAnimDuration = rotationDuration(Math.abs(cameraTarget - cameraFrom));
+            headingFromStep = headingStep;
+            headingTargetStep += headingDirection;
+            headingAnim = 0f;
+            headingAnimDuration = rotationDuration(Math.abs(headingTargetStep - headingFromStep));
+            sideTurnDirection = direction;
+            sideTurnElapsed = 0f;
+            sideTurnFrame = 0;
+            sideTurnUsesRunSheet = runHeld;
+            boolean movingTurn = walkHeld || runHeld;
+            sideTurnUsesFrontSheet = cameraFront;
+            boolean hasTurnSheet = sideTurnUsesFrontSheet ?
+                    (sideTurnUsesRunSheet ? runTurnFrontFrames != null : walkTurnFrontFrames != null) :
+                    (sideTurnUsesRunSheet ? runTurnFrames != null : walkTurnFrames != null);
+            sideTurnUsesMovementSheet = movingTurn && hasTurnSheet;
+            sideTurnDuration = sideTurnUsesMovementSheet ?
+                    (sideTurnUsesRunSheet ? 0.34f : 0.38f) : 0.38f;
+            sideTurnActive = true;
+            boolean faceTowardCamera = cameraFront;
+            sideTurnStartFrame = faceTowardCamera ? 11 : 0;
+            sideTurnMiddleFrame = faceTowardCamera ? 9 : 2;
+            int facingHeading = Math.floorMod(heading + (facingBackward ? 4 : 0), 8);
+            message = "ПОВОРОТ 45°  •  " + SHORT_DIRECTIONS[facingHeading];
+            messageTime = 0.95f;
+        }
+
+        private float rotationDuration(float steps) {
+            return 0.36f + 0.05f * Math.max(0f, steps - 1f);
+        }
+
+        private float faceTurnFramePosition() {
+            float t = Math.min(1f, faceTurnElapsed / faceTurnDuration);
+            t = t * t * (3f - 2f * t);
+            return faceTurnFromFrame + (faceTurnToFrame - faceTurnFromFrame) * t;
+        }
+
+        private void turnAround() {
+            if (faceTurnActive && faceTurnChangesDirection) return;
+
+            boolean movingTurn = walkHeld || runHeld;
+            turnAroundActive = false;
+            if (movingTurn) {
+                turnAroundUsesRunSheet = runHeld;
+                turnAroundFrontView = cameraFront;
+                if (cameraFront) {
+                    turnAroundSheet = turnAroundUsesRunSheet ? turnToFrontRunSheet : turnToFrontWalkSheet;
+                    turnAroundFrames = turnAroundUsesRunSheet ? turnToFrontRunFrames : turnToFrontWalkFrames;
+                    turnAroundRefHeight = turnAroundUsesRunSheet ? turnToFrontRunRefHeight : turnToFrontWalkRefHeight;
+                } else {
+                    turnAroundSheet = turnAroundUsesRunSheet ? turnToBackRunSheet : turnToBackWalkSheet;
+                    turnAroundFrames = turnAroundUsesRunSheet ? turnToBackRunFrames : turnToBackWalkFrames;
+                    turnAroundRefHeight = turnAroundUsesRunSheet ? turnToBackRunRefHeight : turnToBackWalkRefHeight;
+                }
+                turnAroundActive = turnAroundSheet != null && turnAroundFrames != null && turnAroundFrames.length > 0;
+                turnAroundElapsed = 0f;
+                turnAroundFrame = 0f;
+            }
+
+            heading = Math.floorMod(heading + 4, 8);
+            cameraFrom = cameraStep;
+            cameraTarget += 4f;
+            cameraAnim = 0f;
+            cameraAnimDuration = rotationDuration(Math.abs(cameraTarget - cameraFrom));
+            headingFromStep = headingStep;
+            headingTargetStep += 4f;
+            headingAnim = 0f;
+            headingAnimDuration = cameraAnimDuration;
+            if (turnAroundActive) turnAroundDuration = cameraAnimDuration;
+            faceTurnActive = false;
+            faceTurnChangesDirection = false;
+            sideTurnActive = false;
+            sideTurnUsesMovementSheet = false;
+            int facingHeading = Math.floorMod(heading + (facingBackward ? 4 : 0), 8);
+            message = "РАЗВОРОТ 180°  •  " + SHORT_DIRECTIONS[facingHeading];
+            messageTime = 0.95f;
+        }
+        private void drawWorld(Canvas c) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.rgb(77, 116, 66));
+            c.drawColor(Color.rgb(77, 116, 66));
+
+            int radius = Math.min(26, Math.max(13, (int) Math.ceil(w / Math.max(1f, tileW)) + 3));
+            int gx0 = (int) Math.floor(px);
+            int gz0 = (int) Math.floor(pz);
+
+            paint.setStrokeWidth(Math.max(0.65f, density * 0.55f));
+            for (int gx = gx0 - radius; gx <= gx0 + radius; gx++) {
+                for (int gz = gz0 - radius; gz <= gz0 + radius; gz++) {
+                    float x = gx, z = gz;
+                    float nx = projectX(x, z - 0.5f), ny = projectY(x, z - 0.5f);
+                    float ex = projectX(x + 0.5f, z), ey = projectY(x + 0.5f, z);
+                    float sx = projectX(x, z + 0.5f), sy = projectY(x, z + 0.5f);
+                    float wx = projectX(x - 0.5f, z), wy = projectY(x - 0.5f, z);
+
+                    shape.reset();
+                    shape.moveTo(nx, ny);
+                    shape.lineTo(ex, ey);
+                    shape.lineTo(sx, sy);
+                    shape.lineTo(wx, wy);
+                    shape.close();
+
+                    int seed = hash(gx, gz);
+                    if (isPath(gx, gz)) {
+                        int tone = Math.floorMod(seed, 4);
+                        paint.setColor(tone == 0 ? Color.rgb(154, 126, 83) :
+                                tone == 1 ? Color.rgb(165, 137, 91) :
+                                tone == 2 ? Color.rgb(145, 119, 80) : Color.rgb(158, 131, 88));
+                    } else {
+                        int tone = Math.floorMod(seed, 5);
+                        paint.setColor(tone == 0 ? Color.rgb(83, 127, 67) :
+                                tone == 1 ? Color.rgb(88, 132, 71) :
+                                tone == 2 ? Color.rgb(79, 119, 64) :
+                                tone == 3 ? Color.rgb(92, 135, 74) : Color.rgb(85, 124, 68));
+                    }
+                    paint.setStyle(Paint.Style.FILL);
+                    c.drawPath(shape, paint);
+                    paint.setColor(Color.argb(isPath(gx, gz) ? 26 : 22, 24, 48, 31));
+                    paint.setStyle(Paint.Style.STROKE);
+                    c.drawPath(shape, paint);
+                    paint.setStyle(Paint.Style.FILL);
+
+                    if (!isPath(gx, gz) && Math.floorMod(hash(gx + 103, gz - 71), 57) == 4) {
+                        drawFlower(c, projectX(x, z), projectY(x, z), seed);
+                    }
+                }
+            }
+            drawEntities(c, radius, gx0, gz0);
+        }
+
+        private void drawNightLighting(Canvas c) {
+            if (!flashlightOn || w <= 0f || h <= 0f) return;
+
+            float length = Math.min(h * 0.68f, tileW * 9.2f);
+            float width = length * 0.48f;
+            ensureLightShader(width, length);
+
+            boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
+            float sway = moving ? (float) Math.sin(flashlightSwayPhase) * (runHeld ? 0.34f : 0.13f) : 0f;
+            float angle = (flashlightAimStep - 1f) * ((float) Math.PI / 4f) + sway;
+            float worldDx = (float) Math.sin(angle);
+            float worldDz = -(float) Math.cos(angle);
+            float screenDx = worldDx * projXX + worldDz * projXZ;
+            float screenDy = worldDx * projYX + worldDz * projYZ;
+            float screenLength = Math.max(0.001f, (float) Math.hypot(screenDx, screenDy));
+            screenDx /= screenLength;
+            screenDy /= screenLength;
+            float handX = hasFlashlightHandPoint ? flashlightHandX : centerX + tileW * 0.14f;
+            float handY = hasFlashlightHandPoint ? flashlightHandY : centerY - tileW * 0.54f;
+            float originX = handX + screenDx * 4f * density;
+            float originY = handY + screenDy * 4f * density;
+            float rotation = (float) Math.toDegrees(Math.atan2(screenDy, screenDx)) - 90f;
+
+            int layer = c.saveLayer(0f, 0f, w, h, null);
+            lightPaint.setShader(null);
+            lightPaint.setXfermode(null);
+            lightPaint.setColor(Color.argb(232, 4, 7, 11));
+            lightPaint.setStyle(Paint.Style.FILL);
+            c.drawRect(0f, 0f, w, h, lightPaint);
+
+            c.save();
+            c.translate(originX, originY);
+            c.rotate(rotation);
+            lightCone.reset();
+            lightCone.moveTo(0f, 0f);
+            lightCone.cubicTo(-width * 0.08f, length * 0.24f,
+                    -width * 0.32f, length * 0.74f, -width, length);
+            lightCone.quadTo(0f, length * 1.08f, width, length);
+            lightCone.cubicTo(width * 0.32f, length * 0.74f,
+                    width * 0.08f, length * 0.24f, 0f, 0f);
+            lightCone.close();
+            lightPaint.setColor(Color.WHITE);
+            lightPaint.setShader(lightMaskShader);
+            lightPaint.setXfermode(dstOut);
+            c.drawPath(lightCone, lightPaint);
+            c.restore();
+
+            lightPaint.setShader(null);
+            lightPaint.setXfermode(null);
+            c.restoreToCount(layer);
+
+            c.save();
+            c.translate(originX, originY);
+            c.rotate(rotation);
+            lightPaint.setColor(Color.WHITE);
+            lightPaint.setXfermode(null);
+            lightPaint.setShader(lightGlowShader);
+            c.drawPath(lightCone, lightPaint);
+            c.restore();
+
+            float emitterRadius = 15f * density;
+            c.save();
+            c.translate(handX, handY);
+            lightPaint.setShader(handGlowShader);
+            c.drawCircle(0f, 0f, emitterRadius, lightPaint);
+            c.restore();
+            lightPaint.setShader(null);
+        }
+
+        private void ensureLightShader(float width, float length) {
+            if (lightMaskShader != null && lightGlowShader != null && handGlowShader != null &&
+                    Math.abs(lightShaderWidth - width) < 1f &&
+                    Math.abs(lightShaderLength - length) < 1f) return;
+            int[] distanceColors = {
+                    Color.argb(255, 255, 255, 255),
+                    Color.argb(190, 255, 255, 255),
+                    Color.argb(88, 255, 255, 255),
+                    Color.argb(30, 255, 255, 255),
+                    Color.argb(8, 255, 255, 255)
+            };
+            float[] distanceStops = {0f, 0.16f, 0.42f, 0.72f, 1f};
+            Shader distance = new LinearGradient(0f, 0f, 0f, length,
+                    distanceColors, distanceStops, Shader.TileMode.CLAMP);
+            int[] sideColors = {
+                    Color.TRANSPARENT,
+                    Color.argb(48, 255, 255, 255),
+                    Color.argb(218, 255, 255, 255),
+                    Color.argb(218, 255, 255, 255),
+                    Color.argb(48, 255, 255, 255),
+                    Color.TRANSPARENT
+            };
+            float[] sideStops = {0f, 0.10f, 0.25f, 0.75f, 0.90f, 1f};
+            Shader across = new LinearGradient(-width, 0f, width, 0f,
+                    sideColors, sideStops, Shader.TileMode.CLAMP);
+            lightMaskShader = new ComposeShader(distance, across, PorterDuff.Mode.MULTIPLY);
+
+            int[] glowDistanceColors = {
+                    Color.argb(70, 255, 224, 158),
+                    Color.argb(42, 255, 224, 158),
+                    Color.argb(18, 255, 224, 158),
+                    Color.argb(4, 255, 224, 158),
+                    Color.TRANSPARENT
+            };
+            float[] glowDistanceStops = {0f, 0.18f, 0.44f, 0.72f, 1f};
+            Shader glowDistance = new LinearGradient(0f, 0f, 0f, length,
+                    glowDistanceColors, glowDistanceStops, Shader.TileMode.CLAMP);
+            int[] glowSideColors = {
+                    Color.TRANSPARENT,
+                    Color.argb(54, 255, 255, 255),
+                    Color.argb(155, 255, 255, 255),
+                    Color.argb(155, 255, 255, 255),
+                    Color.argb(54, 255, 255, 255),
+                    Color.TRANSPARENT
+            };
+            Shader glowAcross = new LinearGradient(-width, 0f, width, 0f,
+                    glowSideColors, sideStops, Shader.TileMode.CLAMP);
+            lightGlowShader = new ComposeShader(glowDistance, glowAcross, PorterDuff.Mode.MULTIPLY);
+            handGlowShader = new RadialGradient(0f, 0f, 15f * density,
+                    new int[] { Color.argb(190, 255, 221, 155), Color.argb(72, 255, 190, 110), Color.TRANSPARENT },
+                    new float[] { 0f, 0.32f, 1f }, Shader.TileMode.CLAMP);
+            lightShaderWidth = width;
+            lightShaderLength = length;
+        }
+
+        private void drawEntities(Canvas c, int radius, int gx0, int gz0) {
+            entities.clear();
+            for (int gx = gx0 - radius; gx <= gx0 + radius; gx++) {
+                for (int gz = gz0 - radius; gz <= gz0 + radius; gz++) {
+                    if (hasTree(gx, gz)) {
+                        float ox = offset(gx, gz, 0) * 0.27f;
+                        float oz = offset(gx, gz, 1) * 0.27f;
+                        float x = gx + ox, z = gz + oz;
+                        entities.add(new Entity(x, z, projectY(x, z), 0, hash(gx, gz)));
+                    } else if (hasRock(gx, gz)) {
+                        float x = gx + offset(gx, gz, 2) * 0.25f;
+                        float z = gz + offset(gx, gz, 3) * 0.25f;
+                        entities.add(new Entity(x, z, projectY(x, z), 1, hash(gz, gx)));
+                    }
+                }
+            }
+            // Each wall is a separate depth-sorted entity so the player can pass
+            // in front of or behind individual sides as the camera rotates.
+            addBuildingWalls();
+            entities.add(new Entity(px, pz, centerY, 2, 0));
+            Collections.sort(entities, DEPTH_ORDER);
+            for (Entity entity : entities) {
+                if (entity.kind == 0) drawTree(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
+                else if (entity.kind == 1) drawRock(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
+                else if (entity.kind == 3) drawBuildingWall(c, entity.seed);
+                else drawPlayer(c);
+            }
+        }
+
+
+        private void addBuildingWalls() {
+            float x0 = BUILDING_MIN_X, x1 = BUILDING_MAX_X;
+            float z0 = BUILDING_MIN_Z, z1 = BUILDING_MAX_Z;
+            addWallEntity((x0 + x1) * 0.5f, z0, 0);
+            addWallEntity(x1, (z0 + z1) * 0.5f, 1);
+            addWallEntity((x0 + x1) * 0.5f, z1, 2);
+            addWallEntity(x0, (z0 + z1) * 0.5f, 3);
+        }
+
+        private void addWallEntity(float x, float z, int side) {
+            entities.add(new Entity(x, z, projectY(x, z), 3, side));
+        }
+
+        private void drawBuildingWall(Canvas c, int side) {
+            float x0 = BUILDING_MIN_X, x1 = BUILDING_MAX_X;
+            float z0 = BUILDING_MIN_Z, z1 = BUILDING_MAX_Z;
+            float ax, az, bx, bz;
+            if (side == 0) { ax = x0; az = z0; bx = x1; bz = z0; }
+            else if (side == 1) { ax = x1; az = z0; bx = x1; bz = z1; }
+            else if (side == 2) { ax = x1; az = z1; bx = x0; bz = z1; }
+            else { ax = x0; az = z1; bx = x0; bz = z0; }
+
+            float wallHeight = tileW * 1.42f;
+            float axp = projectX(ax, az), ayp = projectY(ax, az);
+            float bxp = projectX(bx, bz), byp = projectY(bx, bz);
+            shape.reset();
+            shape.moveTo(axp, ayp);
+            shape.lineTo(bxp, byp);
+            shape.lineTo(bxp, byp - wallHeight);
+            shape.lineTo(axp, ayp - wallHeight);
+            shape.close();
+
+            int[] wallColors = {
+                    Color.rgb(177, 151, 112), Color.rgb(145, 119, 88),
+                    Color.rgb(111, 91, 70), Color.rgb(157, 132, 99)
+            };
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(wallColors[side]);
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, density * 1.25f));
+            paint.setColor(Color.rgb(75, 61, 48));
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.FILL);
+
+            // Subtle horizontal masonry courses keep the wall readable at distance.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(0.6f, density * 0.55f));
+            paint.setColor(Color.argb(75, 55, 43, 34));
+            for (int row = 1; row <= 3; row++) {
+                c.drawLine(axp, ayp - wallHeight * row / 4f,
+                        bxp, byp - wallHeight * row / 4f, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawTree(Canvas c, float x, float base, int seed) {
+            float d = density, unit = tileW;
+            paint.setColor(Color.argb(58, 20, 35, 24));
+            c.drawOval(x - unit * 0.30f, base - unit * 0.07f,
+                    x + unit * 0.32f, base + unit * 0.10f, paint);
+
+            paint.setColor((seed & 1) == 0 ? Color.rgb(102, 75, 47) : Color.rgb(115, 81, 48));
+            rounded.set(x - unit * 0.075f, base - unit * 0.56f, x + unit * 0.075f, base);
+            c.drawRoundRect(rounded, unit * 0.035f, unit * 0.035f, paint);
+
+            int deep = (seed & 2) == 0 ? Color.rgb(42, 91, 50) : Color.rgb(47, 99, 53);
+            int mid = (seed & 4) == 0 ? Color.rgb(59, 117, 58) : Color.rgb(65, 125, 62);
+            int light = Color.rgb(86, 143, 69);
+            float crown = unit * 1.48f;
+            triangle(c, x, base - crown, x - unit * 0.43f, base - unit * 0.31f,
+                    x + unit * 0.40f, base - unit * 0.31f, deep);
+            triangle(c, x, base - crown * 0.73f, x - unit * 0.38f, base - unit * 0.12f,
+                    x + unit * 0.38f, base - unit * 0.12f, mid);
+            triangle(c, x, base - crown * 0.46f, x - unit * 0.31f, base + unit * 0.06f,
+                    x + unit * 0.32f, base + unit * 0.06f, light);
+            paint.setColor(Color.argb(78, 202, 222, 139));
+            paint.setStrokeWidth(Math.max(1f, d * 1.3f));
+            c.drawLine(x - unit * 0.10f, base - crown * 0.88f,
+                    x - unit * 0.24f, base - crown * 0.50f, paint);
+        }
+
+        private void triangle(Canvas c, float tx, float ty, float ax, float ay, float bx, float by, int color) {
+            shape.reset();
+            shape.moveTo(tx, ty);
+            shape.lineTo(ax, ay);
+            shape.lineTo(bx, by);
+            shape.close();
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.FILL);
+            c.drawPath(shape, paint);
+        }
+
+        private void drawRock(Canvas c, float x, float base, int seed) {
+            float r = tileW * (0.16f + Math.floorMod(seed, 6) * 0.012f);
+            paint.setColor(Color.argb(48, 18, 27, 22));
+            c.drawOval(x - r * 1.1f, base - r * 0.15f, x + r, base + r * 0.3f, paint);
+            shape.reset();
+            shape.moveTo(x - r, base);
+            shape.lineTo(x - r * 0.62f, base - r * 0.68f);
+            shape.lineTo(x + r * 0.18f, base - r);
+            shape.lineTo(x + r, base - r * 0.28f);
+            shape.lineTo(x + r * 0.74f, base + r * 0.12f);
+            shape.close();
+            paint.setColor((seed & 1) == 0 ? Color.rgb(117, 126, 103) : Color.rgb(132, 136, 111));
+            c.drawPath(shape, paint);
+            paint.setColor(Color.argb(115, 209, 211, 172));
+            paint.setStrokeWidth(Math.max(1f, density));
+            c.drawLine(x - r * 0.55f, base - r * 0.56f, x + r * 0.14f, base - r * 0.82f, paint);
+        }
+
+        private void drawFlower(Canvas c, float x, float y, int seed) {
+            float d = density;
+            paint.setColor(Color.argb(135, 40, 82, 43));
+            c.drawLine(x, y + d * 3, x, y - d * 3, paint);
+            int color = Math.floorMod(seed, 3) == 0 ? Color.rgb(239, 206, 124) :
+                    (Math.floorMod(seed, 3) == 1 ? Color.rgb(232, 224, 190) : Color.rgb(206, 167, 192));
+            paint.setColor(color);
+            c.drawCircle(x, y - d * 3.5f, d * 2.2f, paint);
+        }
+
+        private void drawPlayer(Canvas c) {
+            drawPlayer(c, true);
+        }
+
+        private void drawPlayer(Canvas c, boolean drawShadow) {
+            float base = centerY + tileH * 0.05f;
+            boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
+            hasFlashlightHandPoint = false;
+            if (drawShadow) {
+                paint.setColor(Color.argb(72, 22, 31, 26));
+                c.drawOval(centerX - tileW * 0.34f, base - tileH * 0.11f,
+                        centerX + tileW * 0.34f, base + tileH * 0.16f, paint);
+            }
+
+            if (faceTurnActive && turnSheet != null && turnFrames != null) {
+                int frame = Math.max(0, Math.min(11, Math.round(faceTurnFramePosition())));
+                drawNormalizedFrame(c, turnSheet, turnFrames[frame], turnRefHeight, false, frame >= 6);
+                return;
+            }
+            if (turnAroundActive && turnAroundSheet != null && turnAroundFrames != null) {
+                int frame = Math.max(0, Math.min(turnAroundFrames.length - 1, Math.round(turnAroundFrame)));
+                drawNormalizedFrame(c, turnAroundSheet, turnAroundFrames[frame], turnAroundRefHeight,
+                        false, turnAroundFrontView);
+                return;
+            }
+            if (sideTurnActive) {
+                if (sideTurnUsesMovementSheet) {
+                    Bitmap turnImage;
+                    SpriteFrame[] frames;
+                    float refHeight;
+                    if (sideTurnUsesFrontSheet) {
+                        turnImage = sideTurnUsesRunSheet ? runTurnFrontSheet : walkTurnFrontSheet;
+                        frames = sideTurnUsesRunSheet ? runTurnFrontFrames : walkTurnFrontFrames;
+                        refHeight = sideTurnUsesRunSheet ? runTurnFrontRefHeight : walkTurnFrontRefHeight;
+                    } else {
+                        turnImage = sideTurnUsesRunSheet ? runTurnSheet : walkTurnSheet;
+                        frames = sideTurnUsesRunSheet ? runTurnFrames : walkTurnFrames;
+                        refHeight = sideTurnUsesRunSheet ? runTurnRefHeight : walkTurnRefHeight;
+                    }
+                    int frame = Math.max(0, Math.min(SIDE_TURN_LAST_FRAME, sideTurnFrame));
+                    drawNormalizedFrame(c, turnImage, frames[frame], refHeight,
+                            sideTurnDirection < 0, sideTurnUsesFrontSheet);
+                    return;
+                }
+                if (turnSheet != null && turnFrames != null) {
+                    float t = Math.min(1f, sideTurnElapsed / sideTurnDuration);
+                    float phase = t < 0.5f ? t * 2f : (1f - t) * 2f;
+                    float framePosition = sideTurnStartFrame +
+                            (sideTurnMiddleFrame - sideTurnStartFrame) * phase;
+                    int frame = Math.max(0, Math.min(11, Math.round(framePosition)));
+                    drawNormalizedFrame(c, turnSheet, turnFrames[frame], turnRefHeight,
+                            sideTurnDirection < 0, sideTurnUsesFrontSheet);
+                    return;
+                }
+            }
+            if (spriteSheet == null) {
+                drawFallbackPlayer(c, centerX, base);
+                return;
+            }
+
+            boolean visibleFront = cameraFront;
+            if (!moving && !faceTurnActive && turnSheet != null && turnFrames != null) {
+                drawNormalizedFrame(c, turnSheet, turnFrames[visibleFront ? 11 : 0],
+                        turnRefHeight, false, visibleFront);
+                return;
+            }
+
+            boolean running = runHeld;
+            Bitmap walkSheet = running ? (visibleFront ? runTowardSheet : runAwaySheet) :
+                    (visibleFront ? frontWalkSheet : backWalkSheet);
+            SpriteFrame[] walkFrames = running ? (visibleFront ? runTowardFrames : runAwayFrames) :
+                    (visibleFront ? frontWalkFrames : backWalkFrames);
+            float walkHeight = running ? (visibleFront ? runTowardRefHeight : runAwayRefHeight) :
+                    (visibleFront ? frontWalkRefHeight : backWalkRefHeight);
+            if (moving && walkSheet != null && walkFrames != null) {
+                int frame = visibleFront ? animationFrame : BACK_VIEW_CYCLE[animationFrame];
+                drawNormalizedFrame(c, walkSheet, walkFrames[frame], walkHeight, false, visibleFront);
+                return;
+            }
+
+            float relative = headingStep + (facingBackward ? 4f : 0f) - cameraStep;
+            float facing = relative;
+            int column = Math.floorMod(Math.round(facing), 8);
+            int row = moving ? (animationFrame / 6) : 0;
+            int index = row * 8 + column;
+            if (directionFrames != null && index < directionFrames.length) {
+                drawNormalizedFrame(c, spriteSheet, directionFrames[index], directionRefHeight, false, visibleFront);
+            }
+        }
+        private void drawNormalizedFrame(Canvas c, Bitmap sheet, SpriteFrame frame, float referenceHeight,
+                                         boolean mirror, boolean frontView) {
+            if (sheet == null || frame == null) return;
+            float scale = tileW * 1.58f / Math.max(1f, referenceHeight);
+            float frameWidth = (frame.right - frame.left) * scale;
+            float frameHeight = (frame.bottom - frame.top) * scale;
+            float anchorOffset = (frame.anchorX - frame.left) * scale;
+            float left = centerX - anchorOffset;
+            float top = centerY + tileH * 0.05f - frameHeight;
+            rounded.set(left, top, left + frameWidth, top + frameHeight);
+            spriteSource.set(frame.left, frame.top, frame.right, frame.bottom);
+            spritePaint.setAlpha(255);
+            spritePaint.setFilterBitmap(true);
+            float handX = frontView ? frame.leftHandX : frame.rightHandX;
+            float handY = frontView ? frame.leftHandY : frame.rightHandY;
+            flashlightHandX = left + (handX - frame.left) * scale;
+            flashlightHandY = top + (handY - frame.top) * scale;
+            if (mirror) flashlightHandX = 2f * centerX - flashlightHandX;
+            hasFlashlightHandPoint = true;
+            if (mirror) {
+                c.save();
+                c.scale(-1f, 1f, centerX, centerY + tileH * 0.05f);
+                c.drawBitmap(sheet, spriteSource, rounded, spritePaint);
+                c.restore();
+            } else {
+                c.drawBitmap(sheet, spriteSource, rounded, spritePaint);
+            }
+        }
+
+        private void drawFallbackPlayer(Canvas c, float x, float base) {
+            float d = density;
+            paint.setColor(Color.rgb(52, 58, 54));
+            rounded.set(x - 10 * d, base - 45 * d, x + 10 * d, base - 12 * d);
+            c.drawRoundRect(rounded, 5 * d, 5 * d, paint);
+            paint.setColor(Color.rgb(85, 83, 56));
+            c.drawRect(x - 8 * d, base - 13 * d, x + 8 * d, base + 2 * d, paint);
+            paint.setColor(Color.rgb(201, 161, 125));
+            c.drawCircle(x, base - 51 * d, 9 * d, paint);
+            boolean frontView = cameraFront;
+            flashlightHandX = x + (frontView ? -8f : 8f) * d;
+            flashlightHandY = base - 23f * d;
+            hasFlashlightHandPoint = true;
+        }
+
+        private void drawHud(Canvas c) {
+            float d = density;
+            panel(c, 18 * d, 16 * d, 221 * d, 75 * d, Color.argb(214, 23, 43, 34), 14 * d);
+            drawText(c, "ИЗОРПИЯ  •  RPG", 32 * d, 40 * d, 15 * d, CREAM, true, Paint.Align.LEFT);
+            drawText(c, "СЕВЕРНАЯ ТРОПА", 32 * d, 62 * d, 10 * d, MINT, true, Paint.Align.LEFT);
+
+            float panelW = Math.min(230 * d, w * 0.38f);
+            panel(c, w - panelW - 18 * d, 16 * d, w - 18 * d, 75 * d,
+                    Color.argb(214, 23, 43, 34), 14 * d);
+            drawText(c, "НАПРАВЛЕНИЕ", w - panelW + 2 * d, 40 * d, 9 * d,
+                    Color.rgb(192, 212, 180), true, Paint.Align.LEFT);
+            int facingHeading = Math.floorMod(heading + (facingBackward ? 4 : 0), 8);
+            drawText(c, SHORT_DIRECTIONS[facingHeading] + "  •  " +
+                            (Math.floorMod(facingHeading - 1, 8) * 45) + "°",
+                    w - panelW + 2 * d, 62 * d, 13 * d, CREAM, true, Paint.Align.LEFT);
+            drawFlashlightButton(c, w - 50 * d, 105 * d, 20 * d);
+
+            if (messageTime > 0f) {
+                float alpha = Math.min(1f, messageTime * 2.5f);
+                int fill = Color.argb((int) (210 * alpha), 23, 43, 34);
+                float cx = w * 0.5f, cy = 34 * d;
+                panel(c, cx - 165 * d, cy - 18 * d, cx + 165 * d, cy + 18 * d, fill, 18 * d);
+                drawText(c, message, cx, cy + 5 * d, 11 * d, MINT, true, Paint.Align.CENTER);
+            }
+        }
+
+        private float controlsRadius() {
+            return Math.min(42f * density, h * 0.15f);
+        }
+
+        private float controlsRowY() {
+            return h - controlsRadius() - 18f * density;
+        }
+
+        private float turnAroundRadius() {
+            return Math.min(34f * density, controlsRadius() * 0.82f);
+        }
+
+        private float turnAroundY() {
+            return controlsRowY() - controlsRadius() - turnAroundRadius() - 14f * density;
+        }
+
+        private void drawTurnAroundButton(Canvas c, float x, float y, float r) {
+            float d = density;
+            buttonBase(c, x, y, r, false);
+            paint.setColor(CREAM);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2.6f * d);
+            rounded.set(x - 11f * d, y - 11f * d, x + 11f * d, y + 11f * d);
+            c.drawArc(rounded, 35f, 285f, false, paint);
+            paint.setStyle(Paint.Style.FILL);
+            shape.reset();
+            shape.moveTo(x + 10f * d, y - 6f * d);
+            shape.lineTo(x + 3f * d, y - 7f * d);
+            shape.lineTo(x + 8f * d, y + 1f * d);
+            shape.close();
+            c.drawPath(shape, paint);
+            drawText(c, "180°", x, y + 22f * d, 8f * d, CREAM, true, Paint.Align.CENTER);
+        }
+
+        private void drawFlashlightButton(Canvas c, float x, float y, float r) {
+            float d = density;
+            buttonBase(c, x, y, r, flashlightOn);
+            int fg = flashlightOn ? DARK : CREAM;
+            paint.setColor(fg);
+            paint.setStrokeWidth(1.8f * d);
+            c.drawCircle(x, y - 5f * d, 3.2f * d, paint);
+            c.drawLine(x, y - 12f * d, x, y - 9f * d, paint);
+            c.drawLine(x - 7f * d, y - 9f * d, x - 5f * d, y - 7f * d, paint);
+            c.drawLine(x + 7f * d, y - 9f * d, x + 5f * d, y - 7f * d, paint);
+            drawText(c, "СВЕТ", x, y + 13f * d, 7f * d, fg, true, Paint.Align.CENTER);
+        }
+        private void drawControls(Canvas c) {
+            float d = density;
+            float r = controlsRadius();
+            float y = controlsRowY();
+            float leftX = 58 * d, rightX = 151 * d;
+            float backX = w - 244 * d, walkX = w - 151 * d, runX = w - 58 * d;
+
+            paint.setColor(Color.argb(30, 20, 38, 28));
+            c.drawRect(0, h - 126 * d, w, h, paint);
+
+            drawTurnButton(c, leftX, y, r, true);
+            drawTurnButton(c, rightX, y, r, false);
+            drawActionButton(c, backX, y, r, "НАЗАД", facingBackward);
+            drawActionButton(c, walkX, y, r, "ШАГ", walkHeld);
+            drawActionButton(c, runX, y, r, "БЕГ", runHeld);
+            drawTurnAroundButton(c, runX, turnAroundY(), turnAroundRadius());
+
+            drawText(c, "ШАГ/БЕГ — УДЕРЖИВАТЬ  •  НАЗАД — ПОВОРОТ 180°", w * 0.5f, h - 21 * d, 8 * d,
+                    Color.argb(205, 243, 237, 213), true, Paint.Align.CENTER);
+        }
+        private void drawTurnButton(Canvas c, float x, float y, float r, boolean left) {
+            float d = density;
+            buttonBase(c, x, y, r, false);
+            float dir = left ? -1f : 1f;
+            paint.setColor(CREAM);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3.2f * d);
+            c.drawLine(x - dir * 12 * d, y - 2 * d, x + dir * 3 * d, y - 2 * d, paint);
+            paint.setStyle(Paint.Style.FILL);
+            shape.reset();
+            shape.moveTo(x + dir * 12 * d, y - 2 * d);
+            shape.lineTo(x + dir * 2 * d, y - 11 * d);
+            shape.lineTo(x + dir * 2 * d, y + 7 * d);
+            shape.close();
+            c.drawPath(shape, paint);
+            drawText(c, "45°", x, y + r + 13 * d, 8 * d, CREAM, true, Paint.Align.CENTER);
+        }
+        private void drawActionButton(Canvas c, float x, float y, float r, String label, boolean active) {
+            float d = density;
+            buttonBase(c, x, y, r, active);
+            int fg = active ? DARK : CREAM;
+            if ("ШАГ".equals(label)) {
+                paint.setColor(fg);
+                paint.setStrokeWidth(2.3f * d);
+                c.drawLine(x - 7 * d, y - 9 * d, x - 3 * d, y - 3 * d, paint);
+                c.drawLine(x + 4 * d, y - 12 * d, x + 8 * d, y - 6 * d, paint);
+            } else if ("НАЗАД".equals(label)) {
+                paint.setColor(fg);
+                paint.setStrokeWidth(2.3f * d);
+                c.drawLine(x, y - 12 * d, x, y - 3 * d, paint);
+                shape.reset();
+                shape.moveTo(x - 7 * d, y - 6 * d);
+                shape.lineTo(x, y + 1 * d);
+                shape.lineTo(x + 7 * d, y - 6 * d);
+                shape.close();
+                c.drawPath(shape, paint);
+            } else {
+                paint.setColor(fg);
+                paint.setStrokeWidth(2.3f * d);
+                c.drawLine(x - 8 * d, y - 10 * d, x + 7 * d, y - 10 * d, paint);
+                c.drawLine(x - 11 * d, y - 5 * d, x + 5 * d, y - 5 * d, paint);
+            }
+            drawText(c, label, x, y + 15 * d, "НАЗАД".equals(label) ? 10 * d : 13 * d,
+                    fg, true, Paint.Align.CENTER);
+        }
+        private void buttonBase(Canvas c, float x, float y, float r, boolean active) {
+            float d = density;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(74, 11, 25, 18));
+            c.drawCircle(x, y + 3 * d, r + 2 * d, paint);
+            paint.setColor(active ? MINT : Color.argb(224, 34, 57, 40));
+            c.drawCircle(x, y, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.4f * d);
+            paint.setColor(active ? Color.rgb(218, 248, 183) : Color.argb(160, 227, 235, 207));
+            c.drawCircle(x, y, r, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private void panel(Canvas c, float l, float t, float r, float b, int color, float radius) {
+            rounded.set(l, t, r, b);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(color);
+            c.drawRoundRect(rounded, radius, radius, paint);
+        }
+
+        private void drawText(Canvas c, String value, float x, float y, float size, int color,
+                              boolean bold, Paint.Align align) {
+            text.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+            text.setTextSize(size);
+            text.setColor(color);
+            text.setTextAlign(align);
+            text.setStyle(Paint.Style.FILL);
+            text.setShadowLayer(2f * density, 0f, 1f * density, Color.argb(90, 0, 0, 0));
+            c.drawText(value, x, y, text);
+            text.clearShadowLayer();
+        }
+
+        private float projectX(float x, float z) {
+            return centerX + (x - px) * projXX + (z - pz) * projXZ;
+        }
+
+        private float projectY(float x, float z) {
+            return centerY + (x - px) * projYX + (z - pz) * projYZ;
+        }
+
+        private boolean isPath(int x, int z) {
+            return Math.abs(x - z) <= 1 || (Math.abs(x + z) <= 1 && x >= -7 && x <= 7);
+        }
+
+        private boolean insideBuilding(float x, float z) {
+            return x > BUILDING_MIN_X && x < BUILDING_MAX_X &&
+                    z > BUILDING_MIN_Z && z < BUILDING_MAX_Z;
+        }
+
+        private boolean hasTree(int x, int z) {
+            return !isPath(x, z) && !insideBuilding(x, z) &&
+                    Math.floorMod(hash(x * 7 + 41, z * 5 - 23), 13) == 0;
+        }
+
+        private boolean hasRock(int x, int z) {
+            return !isPath(x, z) && !insideBuilding(x, z) && !hasTree(x, z) &&
+                    Math.floorMod(hash(x * 11 - 17, z * 3 + 53), 23) == 4;
+        }
+
+        private boolean blocked(float x, float z) {
+            // Solid collision along all four outer walls of the building.
+            float wallRadius = 0.24f;
+            if (z >= BUILDING_MIN_Z - wallRadius && z <= BUILDING_MAX_Z + wallRadius &&
+                    (Math.abs(x - BUILDING_MIN_X) < wallRadius || Math.abs(x - BUILDING_MAX_X) < wallRadius)) return true;
+            if (x >= BUILDING_MIN_X - wallRadius && x <= BUILDING_MAX_X + wallRadius &&
+                    (Math.abs(z - BUILDING_MIN_Z) < wallRadius || Math.abs(z - BUILDING_MAX_Z) < wallRadius)) return true;
+            int cx = Math.round(x), cz = Math.round(z);
+            for (int gx = cx - 1; gx <= cx + 1; gx++) {
+                for (int gz = cz - 1; gz <= cz + 1; gz++) {
+                    if (!hasTree(gx, gz)) continue;
+                    float tx = gx + offset(gx, gz, 0) * 0.27f;
+                    float tz = gz + offset(gx, gz, 1) * 0.27f;
+                    if (Math.hypot(x - tx, z - tz) < 0.44f) return true;
+                }
+            }
+            return false;
+        }
+
+        private float offset(int x, int z, int salt) {
+            return (Math.floorMod(hash(x * 13 + salt * 31, z * 17 - salt * 19), 1000) / 999f) - 0.5f;
+        }
+
+        private int hash(int x, int z) {
+            int n = x * 374761393 + z * 668265263;
+            n = (n ^ (n >>> 13)) * 1274126177;
+            return n ^ (n >>> 16);
+        }
+
+        private void refreshMovement() {
+            walkHeld = false;
+            runHeld = false;
+            for (int i = 0; i < pointers.size(); i++) {
+                int action = pointers.valueAt(i);
+                if (action == WALK) walkHeld = true;
+                if (action == RUN) runHeld = true;
+            }
+        }
+        private int hitButton(float x, float y) {
+            float d = density;
+            float r = controlsRadius() * 1.22f;
+            float cy = controlsRowY();
+            if (Math.hypot(x - (w - 50 * d), y - 105 * d) <= 25 * d) return FLASHLIGHT;
+            if (Math.hypot(x - (w - 58 * d), y - turnAroundY()) <= turnAroundRadius() * 1.12f) return TURN_AROUND;
+            if (Math.hypot(x - 58 * d, y - cy) <= r) return TURN_LEFT;
+            if (Math.hypot(x - 151 * d, y - cy) <= r) return TURN_RIGHT;
+            if (Math.hypot(x - (w - 244 * d), y - cy) <= r) return BACK;
+            if (Math.hypot(x - (w - 151 * d), y - cy) <= r) return WALK;
+            if (Math.hypot(x - (w - 58 * d), y - cy) <= r) return RUN;
+            return 0;
+        }
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            int index = event.getActionIndex();
+            int id = event.getPointerId(index);
+            float x = event.getX(index);
+            float y = event.getY(index);
+
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int button = hitButton(x, y);
+                if (button == TURN_LEFT) turn(-1);
+                else if (button == TURN_RIGHT) turn(1);
+                else if (button == TURN_AROUND) turnAround();
+                else if (button == FLASHLIGHT) {
+                    flashlightOn = !flashlightOn;
+                    message = flashlightOn ? "ФОНАРЬ ВКЛЮЧЁН" : "ФОНАРЬ ВЫКЛЮЧЕН";
+                    messageTime = 0.8f;
+                }
+                else if (button == BACK) {
+                    toggleFacingDirection();
+                } else if (button == WALK || button == RUN) {
+                    pointers.put(id, button);
+                    refreshMovement();
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                pointers.delete(id);
+                refreshMovement();
+                performClick();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                pointers.clear();
+                refreshMovement();
+                return true;
+            }
+            return true;
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+    }
+
+    private static final class SpriteFrame {
+        final int left, top, right, bottom;
+        final float anchorX, leftHandX, leftHandY, rightHandX, rightHandY;
+        SpriteFrame(int left, int top, int right, int bottom, float anchorX,
+                    float leftHandX, float leftHandY, float rightHandX, float rightHandY) {
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+            this.anchorX = anchorX;
+            this.leftHandX = leftHandX;
+            this.leftHandY = leftHandY;
+            this.rightHandX = rightHandX;
+            this.rightHandY = rightHandY;
+        }
+    }
+    private static final class Entity {
+        final float x, z, depth;
+        final int kind, seed;
+        Entity(float x, float z, float depth, int kind, int seed) {
+            this.x = x;
+            this.z = z;
+            this.depth = depth;
+            this.kind = kind;
+            this.seed = seed;
+        }
+    }
+}
+
+
+
+
+
+
+

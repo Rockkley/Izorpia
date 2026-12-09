@@ -1,3 +1,11 @@
+## 2026-12-09 — Lighting, building solidity and turn animation refinement
+- Changed the 180-degree turn visual from four repeated side-turn cycles to exactly one directional side-turn cycle, synchronized with the 180-degree heading/camera rotation.
+- Redrew the player above the flashlight darkness mask in both camera orientations and added a restrained local light glow, so the character remains illuminated by the flashlight in normal and backward modes.
+- Increased all four building footprints and wall/roof heights substantially; retained varied rotations and architectural detailing.
+- Changed building collision from thin perimeter walls to a sealed solid rotated footprint, preventing entry through door artwork, corners and diagonal approaches.
+- Added directional building-footprint shadows and updated the existing player/tree/rock soft shadows from the projected flashlight direction. Shadow geometry reuses the existing radial shader and Canvas transforms to avoid a new full-screen pass.
+- Kept movement controls, camera follow, sprite assets and world traversal unchanged.
+
 ## 2026-12-09 — Directional 180° turn animation and compass HUD
 - Replaced the dedicated 180° turn-around sprite sequence with four consecutive 45° side-turn animation cycles in the selected direction; the last left/right turn direction is reused, with clockwise as the initial default.
 - Removed transient direction-change and turn notifications; rotation controls no longer trigger the top-center message banner.

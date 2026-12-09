@@ -63,12 +63,20 @@ public class MainActivity extends Activity {
         private static final int BACK = 5;
         private static final int TURN_AROUND = 6;
         private static final int FLASHLIGHT = 7;
-        // Buildings stay in the original 2D isometric renderer; no engine or control changes.
+        // A compact village arranged around a broad north-south lane and a central east-west street.
         private static final Building[] BUILDINGS = {
-                new Building(5.5f, 9.5f, 7.2f, 6.8f, 0.00f, 1.55f),
-                new Building(-7.5f, 4.0f, 7.6f, 6.2f, 0.34f, 1.62f),
-                new Building(9.0f, -6.0f, 6.8f, 7.4f, -0.42f, 1.48f),
-                new Building(-9.0f, -8.0f, 8.0f, 6.4f, 0.62f, 1.70f)
+                new Building(-10.0f, -8.0f, 4.4f, 4.8f, 0.08f, 1.50f),
+                new Building(-4.2f, -8.0f, 4.2f, 4.6f, -0.10f, 1.42f),
+                new Building(4.2f, -8.0f, 4.2f, 4.6f, 0.12f, 1.48f),
+                new Building(10.0f, -8.0f, 4.4f, 4.8f, -0.08f, 1.58f),
+                new Building(-10.0f, 8.0f, 4.4f, 4.8f, -0.10f, 1.54f),
+                new Building(-4.2f, 8.0f, 4.2f, 4.6f, 0.08f, 1.44f),
+                new Building(4.2f, 8.0f, 4.2f, 4.6f, -0.12f, 1.50f),
+                new Building(10.0f, 8.0f, 4.4f, 4.8f, 0.10f, 1.62f),
+                new Building(-15.0f, 0.0f, 4.6f, 4.8f, 0.12f, 1.52f),
+                new Building(15.0f, 0.0f, 4.6f, 4.8f, -0.12f, 1.56f),
+                new Building(-10.0f, -16.0f, 4.2f, 4.6f, 0.06f, 1.42f),
+                new Building(10.0f, 16.0f, 4.2f, 4.6f, -0.06f, 1.48f)
         };
         private static final int SIDE_TURN_LAST_FRAME = 2;
         private static final int DARK = Color.rgb(24, 40, 34);
@@ -741,6 +749,7 @@ public class MainActivity extends Activity {
             lightPaint.setStyle(Paint.Style.FILL);
             c.drawRect(0f, 0f, w, h, lightPaint);
 
+            if (flashlightOn) {
             c.save();
             c.translate(originX, originY);
             c.rotate(rotation);
@@ -778,6 +787,11 @@ public class MainActivity extends Activity {
             c.drawCircle(0f, 0f, emitterRadius, lightPaint);
             c.restore();
             lightPaint.setShader(null);
+            } else {
+                // With the torch switched off the night mask remains opaque:
+                // no cone or emitter glow is drawn.
+                lightPaint.setShader(null);
+            }
         }
 
         private void ensureLightShader(float width, float length) {
@@ -899,11 +913,20 @@ public class MainActivity extends Activity {
             float height = tileW * 1.55f * b.height;
             // Cast the complete rotated footprint away from the sun. The polygon is
             // depth-sorted behind the building and changes direction/length over the day.
-            float dx = -sunScreenDx;
-            float dy = -sunScreenDy;
+            // Sun direction is stored in world X/Z. Project it through the active
+            // isometric camera so the cast shadow remains attached to the ground
+            // when the camera rotates.
+            float worldShadowX = -sunScreenDx;
+            float worldShadowZ = -sunScreenDy;
+            float dx = worldShadowX * projXX + worldShadowZ * projXZ;
+            float dy = worldShadowX * projYX + worldShadowZ * projYZ;
             float norm = Math.max(0.001f, (float)Math.hypot(dx, dy));
             dx /= norm; dy /= norm;
-            float length = height * (0.30f + 0.90f * Math.max(0f, sunScreenDy + 0.25f));
+            float projectedScale = (float)Math.hypot(
+                    worldShadowX * projXX + worldShadowZ * projXZ,
+                    worldShadowX * projYX + worldShadowZ * projYZ);
+            float length = height * (0.30f + 0.90f * Math.max(0f, sunScreenDy + 0.25f))
+                    * Math.max(0.45f, projectedScale / Math.max(tileW, 1f));
             shape.reset();
             for (int i = 0; i < 4; i++) {
                 float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
@@ -1034,26 +1057,61 @@ public class MainActivity extends Activity {
         private void drawBuildingRoof(Canvas c, int index) {
             Building b = BUILDINGS[index];
             float wallHeight = tileW * 1.55f * b.height;
-            float ridgeHeight = wallHeight + tileW * 0.52f * b.height;
+            float ridgeHeight = wallHeight + tileW * 0.58f * b.height;
+            // Small overhangs overlap the wall tops and meet at the ridge, avoiding
+            // hairline gaps caused by independently rasterized roof and wall edges.
+            float roofWidth = b.width * 0.5f + 0.16f;
+            float roofDepth = b.depth * 0.5f + 0.16f;
             float[] x = new float[4], y = new float[4];
             for (int i = 0; i < 4; i++) {
-                x[i] = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
-                y[i] = projectY(buildingCornerX(b, i), buildingCornerZ(b, i)) - wallHeight;
+                float lx = (i == 1 || i == 2) ? roofWidth : -roofWidth;
+                float lz = i >= 2 ? roofDepth : -roofDepth;
+                float wx = b.x + lx * (float)Math.cos(b.rotation) - lz * (float)Math.sin(b.rotation);
+                float wz = b.z + lx * (float)Math.sin(b.rotation) + lz * (float)Math.cos(b.rotation);
+                x[i] = projectX(wx, wz);
+                y[i] = projectY(wx, wz) - wallHeight;
             }
-            float ridgeAx = b.x - (float)Math.cos(b.rotation) * b.width * 0.5f;
-            float ridgeAz = b.z - (float)Math.sin(b.rotation) * b.width * 0.5f;
-            float ridgeBx = b.x + (float)Math.cos(b.rotation) * b.width * 0.5f;
-            float ridgeBz = b.z + (float)Math.sin(b.rotation) * b.width * 0.5f;
+            float ridgeAx = b.x - (float)Math.cos(b.rotation) * roofWidth;
+            float ridgeAz = b.z - (float)Math.sin(b.rotation) * roofWidth;
+            float ridgeBx = b.x + (float)Math.cos(b.rotation) * roofWidth;
+            float ridgeBz = b.z + (float)Math.sin(b.rotation) * roofWidth;
             float rax = projectX(ridgeAx, ridgeAz), ray = projectY(ridgeAx, ridgeAz) - ridgeHeight;
             float rbx = projectX(ridgeBx, ridgeBz), rby = projectY(ridgeBx, ridgeBz) - ridgeHeight;
             drawRoofFace(c, x[0], y[0], x[1], y[1], rbx, rby, rax, ray,
                     Color.rgb(104, 55, 42));
             drawRoofFace(c, rax, ray, rbx, rby, x[2], y[2], x[3], y[3],
                     Color.rgb(139, 70, 49));
+            // Close both gable ends with filled triangles so the roof cannot show
+            // background through the triangular wall-to-roof junctions.
+            float endLeftX = projectX(b.x - (float)Math.cos(b.rotation) * b.width * 0.5f,
+                    b.z - (float)Math.sin(b.rotation) * b.width * 0.5f);
+            float endLeftY = projectY(b.x - (float)Math.cos(b.rotation) * b.width * 0.5f,
+                    b.z - (float)Math.sin(b.rotation) * b.width * 0.5f) - wallHeight;
+            float endRightX = projectX(b.x + (float)Math.cos(b.rotation) * b.width * 0.5f,
+                    b.z + (float)Math.sin(b.rotation) * b.width * 0.5f);
+            float endRightY = projectY(b.x + (float)Math.cos(b.rotation) * b.width * 0.5f,
+                    b.z + (float)Math.sin(b.rotation) * b.width * 0.5f) - wallHeight;
+            float ridgeMidX = (rax + rbx) * 0.5f;
+            float ridgeMidY = (ray + rby) * 0.5f;
+            drawRoofGable(c, x[0], y[0], x[3], y[3], ridgeMidX, ridgeMidY);
+            drawRoofGable(c, x[1], y[1], x[2], y[2], ridgeMidX, ridgeMidY);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1.2f, density * 1.4f));
             paint.setColor(Color.rgb(68, 43, 34));
             c.drawLine(rax, ray, rbx, rby, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawRoofGable(Canvas c, float x1, float y1, float x2, float y2,
+                                   float ridgeX, float ridgeY) {
+            shape.reset();
+            shape.moveTo(x1, y1);
+            shape.lineTo(ridgeX, ridgeY);
+            shape.lineTo(x2, y2);
+            shape.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.rgb(119, 77, 54));
+            c.drawPath(shape, paint);
             paint.setStyle(Paint.Style.FILL);
         }
 
@@ -1096,8 +1154,15 @@ public class MainActivity extends Activity {
         private void drawSoftShadow(Canvas c, float x, float y, float radiusX, float radiusY, int alpha) {
             // A low-cost directional shadow: cached radial shader, per-frame offset/elongation
             // derived from the projected flashlight direction.
-            float dx = -sunScreenDx;
-            float dy = -sunScreenDy;
+            // Convert the world-space sun vector into screen space on every frame.
+            // Using raw world X/Z here made shadows rotate with the camera incorrectly.
+            float worldShadowX = -sunScreenDx;
+            float worldShadowZ = -sunScreenDy;
+            float dx = worldShadowX * projXX + worldShadowZ * projXZ;
+            float dy = worldShadowX * projYX + worldShadowZ * projYZ;
+            float directionLength = Math.max(0.001f, (float)Math.hypot(dx, dy));
+            dx /= directionLength;
+            dy /= directionLength;
             float length = 1.0f + 0.35f * Math.abs(sunScreenDy);
             float offset = tileW * 0.10f;
             c.save();
@@ -1540,7 +1605,16 @@ public class MainActivity extends Activity {
         }
 
         private boolean isPath(int x, int z) {
-            return Math.abs(x - z) <= 1 || (Math.abs(x + z) <= 1 && x >= -7 && x <= 7);
+            // Main east-west street, a north-south lane, and two short residential
+            // connectors form a legible village street plan around the central square.
+            boolean mainStreet = Math.abs(z) <= 1;
+            boolean northSouthLane = Math.abs(x) <= 1;
+            boolean northConnector = Math.abs(z + 8) <= 1 && Math.abs(x) <= 12;
+            boolean southConnector = Math.abs(z - 8) <= 1 && Math.abs(x) <= 12;
+            boolean westConnector = Math.abs(x + 10) <= 1 && Math.abs(z) <= 9;
+            boolean eastConnector = Math.abs(x - 10) <= 1 && Math.abs(z) <= 9;
+            return mainStreet || northSouthLane || northConnector || southConnector ||
+                    westConnector || eastConnector;
         }
 
         private boolean insideBuilding(float x, float z) {

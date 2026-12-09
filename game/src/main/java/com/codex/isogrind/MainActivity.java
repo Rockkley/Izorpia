@@ -65,10 +65,10 @@ public class MainActivity extends Activity {
         private static final int FLASHLIGHT = 7;
         // Buildings stay in the original 2D isometric renderer; no engine or control changes.
         private static final Building[] BUILDINGS = {
-                new Building(5.5f, 9.5f, 4.0f, 4.0f, 0.00f, 1.00f),
-                new Building(-6.5f, 3.5f, 4.4f, 3.3f, 0.34f, 1.08f),
-                new Building(8.5f, -5.5f, 3.8f, 4.6f, -0.42f, 0.92f),
-                new Building(-8.0f, -7.0f, 5.0f, 3.5f, 0.62f, 1.16f)
+                new Building(5.5f, 9.5f, 7.2f, 6.8f, 0.00f, 1.55f),
+                new Building(-7.5f, 4.0f, 7.6f, 6.2f, 0.34f, 1.62f),
+                new Building(9.0f, -6.0f, 6.8f, 7.4f, -0.42f, 1.48f),
+                new Building(-9.0f, -8.0f, 8.0f, 6.4f, 0.62f, 1.70f)
         };
         private static final int SIDE_TURN_LAST_FRAME = 2;
         private static final int DARK = Color.rgb(24, 40, 34);
@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         private float cameraCos = 1f, cameraSin;
         private float projXX, projXZ, projYX, projYZ;
         private float animationFrameAccumulator, speed, messageTime;
-        private float flashlightAimStep, flashlightSwayPhase;
+        private float flashlightAimStep, flashlightSwayPhase, flashlightScreenDx, flashlightScreenDy;
         private float flashlightHandX, flashlightHandY;
         private float lightShaderWidth = -1f, lightShaderLength = -1f;
         private Shader lightMaskShader, lightGlowShader, handGlowShader;
@@ -353,7 +353,10 @@ public class MainActivity extends Activity {
             playerScreenY = projectY(px, pz);
             drawWorld(canvas);
             drawNightLighting(canvas);
-            if (flashlightOn && !cameraFront) drawPlayer(canvas, false);
+            if (flashlightOn) {
+                drawPlayer(canvas, false);
+                drawFlashlightPlayerGlow(canvas);
+            }
             drawHud(canvas);
             drawControls(canvas);
             postInvalidateDelayed(16);
@@ -619,7 +622,7 @@ public class MainActivity extends Activity {
             sideTurnDirection = direction;
             sideTurnElapsed = 0f;
             sideTurnFrame = 0;
-            sideTurnCycles = 4;
+            sideTurnCycles = 1;
             sideTurnUsesRunSheet = runHeld;
             sideTurnUsesFrontSheet = cameraFront;
             boolean hasMovementTurnSheet = sideTurnUsesFrontSheet ?
@@ -705,6 +708,8 @@ public class MainActivity extends Activity {
             float screenLength = Math.max(0.001f, (float) Math.hypot(screenDx, screenDy));
             screenDx /= screenLength;
             screenDy /= screenLength;
+            flashlightScreenDx = screenDx;
+            flashlightScreenDy = screenDy;
             float handX = hasFlashlightHandPoint ? flashlightHandX : playerScreenX + tileW * 0.14f;
             float handY = hasFlashlightHandPoint ? flashlightHandY : playerScreenY - tileW * 0.54f;
             float originX = handX + screenDx * 4f * density;
@@ -874,7 +879,7 @@ public class MainActivity extends Activity {
             int next = (side + 1) & 3;
             float ax = buildingCornerX(b, side), az = buildingCornerZ(b, side);
             float bx = buildingCornerX(b, next), bz = buildingCornerZ(b, next);
-            float wallHeight = tileW * 1.42f * b.height;
+            float wallHeight = tileW * 1.55f * b.height;
             float axp = projectX(ax, az), ayp = projectY(ax, az);
             float bxp = projectX(bx, bz), byp = projectY(bx, bz);
 
@@ -953,8 +958,8 @@ public class MainActivity extends Activity {
 
         private void drawBuildingRoof(Canvas c, int index) {
             Building b = BUILDINGS[index];
-            float wallHeight = tileW * 1.42f * b.height;
-            float ridgeHeight = wallHeight + tileW * 0.42f * b.height;
+            float wallHeight = tileW * 1.55f * b.height;
+            float ridgeHeight = wallHeight + tileW * 0.52f * b.height;
             float[] x = new float[4], y = new float[4];
             for (int i = 0; i < 4; i++) {
                 x[i] = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
@@ -1014,11 +1019,19 @@ public class MainActivity extends Activity {
         }
 
         private void drawSoftShadow(Canvas c, float x, float y, float radiusX, float radiusY, int alpha) {
+            // A low-cost directional shadow: cached radial shader, per-frame offset/elongation
+            // derived from the projected flashlight direction.
+            float dx = flashlightOn ? -flashlightScreenDx : -0.32f;
+            float dy = flashlightOn ? -flashlightScreenDy : 0.48f;
+            float length = flashlightOn ? 1.0f + 0.45f * flashlightScreenDy : 1.0f;
+            float offset = flashlightOn ? tileW * 0.20f : tileW * 0.035f;
             c.save();
-            c.translate(x, y);
-            c.scale(Math.max(1f, radiusX), Math.max(1f, radiusY));
+            c.translate(x + dx * offset, y + dy * offset);
+            c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)) + 90f);
+            c.scale(Math.max(1f, radiusX * (0.85f + 0.25f * length)),
+                    Math.max(1f, radiusY * (1f + 0.65f * length)));
             shadowPaint.setShader(softShadowShader);
-            shadowPaint.setAlpha(alpha);
+            shadowPaint.setAlpha(flashlightOn ? Math.min(255, alpha + 25) : alpha);
             shadowPaint.setStyle(Paint.Style.FILL);
             c.drawCircle(0f, 0f, 1f, shadowPaint);
             c.restore();
@@ -1255,6 +1268,17 @@ public class MainActivity extends Activity {
             c.drawCircle(cx, cy, 2.2f * d, paint);
         }
 
+        private void drawFlashlightPlayerGlow(Canvas c) {
+            if (!flashlightOn) return;
+            float radius = tileW * 0.42f;
+            lightPaint.setShader(new RadialGradient(playerScreenX, playerScreenY - tileW * 0.28f,
+                    radius, new int[] { Color.argb(76, 255, 225, 164), Color.argb(24, 255, 220, 150),
+                    Color.TRANSPARENT }, new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
+            lightPaint.setXfermode(null);
+            c.drawCircle(playerScreenX, playerScreenY - tileW * 0.28f, radius, lightPaint);
+            lightPaint.setShader(null);
+        }
+
         private void drawHud(Canvas c) {
             float d = density;
             panel(c, 18 * d, 16 * d, 221 * d, 75 * d, Color.argb(214, 23, 43, 34), 14 * d);
@@ -1443,8 +1467,8 @@ public class MainActivity extends Activity {
                 float dx = x - b.x, dz = z - b.z;
                 float localX = dx * (float)Math.cos(b.rotation) + dz * (float)Math.sin(b.rotation);
                 float localZ = -dx * (float)Math.sin(b.rotation) + dz * (float)Math.cos(b.rotation);
-                if (Math.abs(localX) < b.width * 0.5f + 0.25f &&
-                        Math.abs(localZ) < b.depth * 0.5f + 0.25f) return true;
+                if (Math.abs(localX) < b.width * 0.5f + 0.42f &&
+                        Math.abs(localZ) < b.depth * 0.5f + 0.42f) return true;
             }
             return false;
         }
@@ -1466,11 +1490,11 @@ public class MainActivity extends Activity {
                 float dx = x - b.x, dz = z - b.z;
                 float localX = dx * (float)Math.cos(b.rotation) + dz * (float)Math.sin(b.rotation);
                 float localZ = -dx * (float)Math.sin(b.rotation) + dz * (float)Math.cos(b.rotation);
-                boolean withinX = Math.abs(localX) <= b.width * 0.5f + wallRadius;
-                boolean withinZ = Math.abs(localZ) <= b.depth * 0.5f + wallRadius;
-                boolean nearXWall = Math.abs(Math.abs(localX) - b.width * 0.5f) < wallRadius;
-                boolean nearZWall = Math.abs(Math.abs(localZ) - b.depth * 0.5f) < wallRadius;
-                if (withinX && withinZ && (nearXWall || nearZWall)) return true;
+                // Treat each building as a sealed solid footprint, not four thin walls.
+                // This blocks entry through door artwork, corners and diagonal approaches.
+                boolean insideSolidFootprint = Math.abs(localX) <= b.width * 0.5f + wallRadius &&
+                        Math.abs(localZ) <= b.depth * 0.5f + wallRadius;
+                if (insideSolidFootprint) return true;
             }
             int cx = Math.round(x), cz = Math.round(z);
             for (int gx = cx - 1; gx <= cx + 1; gx++) {

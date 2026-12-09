@@ -124,6 +124,9 @@ public class MainActivity extends Activity {
         private float cameraCos = 1f, cameraSin;
         private float projXX, projXZ, projYX, projYZ;
         private float animationFrameAccumulator, speed, messageTime;
+        private float gameTimeHours = 8f;
+        private float sunScreenDx = -0.35f, sunScreenDy = 0.55f;
+        private boolean isNight;
         private float flashlightAimStep, flashlightSwayPhase, flashlightScreenDx, flashlightScreenDy;
         private float flashlightHandX, flashlightHandY;
         private float lightShaderWidth = -1f, lightShaderLength = -1f;
@@ -352,11 +355,7 @@ public class MainActivity extends Activity {
             playerScreenX = projectX(px, pz);
             playerScreenY = projectY(px, pz);
             drawWorld(canvas);
-            drawNightLighting(canvas);
-            if (flashlightOn) {
-                drawPlayer(canvas, false);
-                drawFlashlightPlayerGlow(canvas);
-            }
+            drawDayNightLighting(canvas);
             drawHud(canvas);
             drawControls(canvas);
             postInvalidateDelayed(16);
@@ -454,6 +453,12 @@ public class MainActivity extends Activity {
                         (faceTurnToAimOffset - faceTurnFromAimOffset) * progress;
             }
             flashlightAimStep = headingStep + aimOffset;
+            // A complete in-game day lasts 24 real minutes.
+            gameTimeHours = (gameTimeHours + dt / 60f) % 24f;
+            float sunAngle = (gameTimeHours - 6f) * ((float)Math.PI / 12f);
+            sunScreenDx = (float)Math.cos(sunAngle);
+            sunScreenDy = (float)Math.sin(sunAngle);
+            isNight = gameTimeHours < 6f || gameTimeHours >= 18f;
             if (messageTime > 0f) messageTime = Math.max(0f, messageTime - dt);
         }
 
@@ -604,7 +609,9 @@ public class MainActivity extends Activity {
 
             // Reuse the directional side-turn animation in four consecutive 45-degree cycles.
             // The last selected turn direction is retained; clockwise is the initial default.
-            int direction = lastTurnDirection;
+            // Reverse movement rotates heading with the opposite sign; mirror the
+            // turn animation direction so the sprite follows the actual rotation.
+            int direction = facingBackward ? -lastTurnDirection : lastTurnDirection;
             boolean movingTurn = walkHeld || runHeld;
             heading = Math.floorMod(heading + direction * 4, 8);
             cameraFrom = cameraStep;
@@ -691,8 +698,19 @@ public class MainActivity extends Activity {
             drawEntities(c, radius, gx0, gz0);
         }
 
+        private void drawDayNightLighting(Canvas c) {
+            if (isNight) {
+                drawNightLighting(c);
+            } else {
+                lightPaint.setShader(null);
+                lightPaint.setXfermode(null);
+                lightPaint.setColor(Color.argb(10, 255, 224, 160));
+                c.drawRect(0f, 0f, w, h, lightPaint);
+            }
+        }
+
         private void drawNightLighting(Canvas c) {
-            if (!flashlightOn || w <= 0f || h <= 0f) return;
+            if (!isNight || w <= 0f || h <= 0f) return;
 
             float length = Math.min(h * 0.68f, tileW * 9.2f);
             float width = length * 0.48f;
@@ -719,7 +737,7 @@ public class MainActivity extends Activity {
             int layer = c.saveLayer(0f, 0f, w, h, null);
             lightPaint.setShader(null);
             lightPaint.setXfermode(null);
-            lightPaint.setColor(Color.argb(232, 4, 7, 11));
+            lightPaint.setColor(Color.argb(238, 4, 7, 11));
             lightPaint.setStyle(Paint.Style.FILL);
             c.drawRect(0f, 0f, w, h, lightPaint);
 
@@ -880,14 +898,14 @@ public class MainActivity extends Activity {
             float cy = projectY(b.x, b.z);
             float halfW = (b.width * Math.abs(projXX) + b.depth * Math.abs(projXZ)) * 0.5f;
             float halfH = (b.width * Math.abs(projYX) + b.depth * Math.abs(projYZ)) * 0.5f;
-            float dx = flashlightOn ? -flashlightScreenDx : -0.32f;
-            float dy = flashlightOn ? -flashlightScreenDy : 0.48f;
-            float offset = flashlightOn ? tileW * (0.45f + b.height * 0.10f) : tileW * 0.08f;
+            float dx = -sunScreenDx;
+            float dy = -sunScreenDy;
+            float offset = tileW * (0.75f + b.height * 0.28f);
             c.save();
             c.translate(cx + dx * offset, cy + dy * offset);
             c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)) + 90f);
             shadowPaint.setShader(softShadowShader);
-            shadowPaint.setAlpha(flashlightOn ? 220 : 165);
+            shadowPaint.setAlpha(isNight ? 90 : 190);
             shadowPaint.setStyle(Paint.Style.FILL);
             c.scale(Math.max(1f, halfW * 0.78f), Math.max(1f, halfH * 0.68f));
             c.drawCircle(0f, 0f, 1f, shadowPaint);
@@ -1044,17 +1062,17 @@ public class MainActivity extends Activity {
         private void drawSoftShadow(Canvas c, float x, float y, float radiusX, float radiusY, int alpha) {
             // A low-cost directional shadow: cached radial shader, per-frame offset/elongation
             // derived from the projected flashlight direction.
-            float dx = flashlightOn ? -flashlightScreenDx : -0.32f;
-            float dy = flashlightOn ? -flashlightScreenDy : 0.48f;
-            float length = flashlightOn ? 1.0f + 0.45f * flashlightScreenDy : 1.0f;
-            float offset = flashlightOn ? tileW * 0.20f : tileW * 0.035f;
+            float dx = -sunScreenDx;
+            float dy = -sunScreenDy;
+            float length = 1.0f + 0.35f * Math.abs(sunScreenDy);
+            float offset = tileW * 0.10f;
             c.save();
             c.translate(x + dx * offset, y + dy * offset);
             c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)) + 90f);
             c.scale(Math.max(1f, radiusX * (0.85f + 0.25f * length)),
                     Math.max(1f, radiusY * (1f + 0.65f * length)));
             shadowPaint.setShader(softShadowShader);
-            shadowPaint.setAlpha(flashlightOn ? Math.min(255, alpha + 25) : alpha);
+            shadowPaint.setAlpha(isNight ? alpha / 3 : alpha);
             shadowPaint.setStyle(Paint.Style.FILL);
             c.drawCircle(0f, 0f, 1f, shadowPaint);
             c.restore();
@@ -1319,6 +1337,12 @@ public class MainActivity extends Activity {
                     w - panelW + 2 * d, 62 * d, 13 * d, CREAM, true, Paint.Align.LEFT);
             drawFlashlightButton(c, w - 50 * d, 105 * d, 20 * d);
             drawCompass(c, 34f * d, h * 0.48f, 23f * d, facingHeading);
+            int hour = (int) gameTimeHours;
+            int minute = (int) ((gameTimeHours - hour) * 60f);
+            String clock = String.format(java.util.Locale.ROOT, "%02d:%02d", hour, minute);
+            panel(c, 18f * d, 88f * d, 102f * d, 126f * d,
+                    Color.argb(205, 23, 43, 34), 10f * d);
+            drawText(c, clock, 60f * d, 113f * d, 16f * d, CREAM, true, Paint.Align.CENTER);
 
             if (messageTime > 0f) {
                 float alpha = Math.min(1f, messageTime * 2.5f);

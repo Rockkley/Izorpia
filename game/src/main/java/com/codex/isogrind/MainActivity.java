@@ -115,9 +115,11 @@ public class MainActivity extends Activity {
         private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
         private float w, h, tileW, tileH, centerX, centerY, playerScreenX, playerScreenY;
         private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
+        private float cameraAnchorOffsetX, cameraAnchorVelocityX;
         private float cameraAnchorOffsetY, cameraAnchorVelocity;
-        private boolean cameraWorldInitialized;
+        private boolean cameraWorldInitialized, cameraWasMoving;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
+        private float cameraAnimDelayRemaining;
         private float headingStep, headingFromStep, headingTargetStep, headingAnim = 1f, headingAnimDuration = 0.30f;
         private float cameraCos = 1f, cameraSin;
         private float projXX, projXZ, projYX, projYZ;
@@ -358,13 +360,13 @@ public class MainActivity extends Activity {
         }
 
         private void update(float dt) {
-            if (cameraAnim < 1f) {
+            if (cameraAnimDelayRemaining > 0f) {
+                cameraAnimDelayRemaining = Math.max(0f, cameraAnimDelayRemaining - dt);
+            } else if (cameraAnim < 1f) {
                 cameraAnim = Math.min(1f, cameraAnim + dt / cameraAnimDuration);
                 float t = cameraAnim * cameraAnim * (3f - 2f * cameraAnim);
                 cameraStep = cameraFrom + (cameraTarget - cameraFrom) * t;
-                if (cameraAnim >= 1f) {
-                    cameraStep = cameraTarget;
-                }
+                if (cameraAnim >= 1f) cameraStep = cameraTarget;
             }
             if (headingAnim < 1f) {
                 headingAnim = Math.min(1f, headingAnim + dt / headingAnimDuration);
@@ -453,31 +455,35 @@ public class MainActivity extends Activity {
         }
 
         private void updateCameraFollow(float dt, boolean moving, boolean running,
-                                         float movementVelocityX, float movementVelocityZ) {
-            if (!cameraWorldInitialized || dt <= 0f || tileW <= 0f || h <= 0f) return;
+                                          float movementVelocityX, float movementVelocityZ) {
+            if (!cameraWorldInitialized || dt <= 0f || tileW <= 0f || tileH <= 0f || h <= 0f) return;
 
-            // Accelerate the camera ahead of the hero until the hero reaches 75% screen height.
-            // Once settled, camera and hero travel 1:1. After stopping, hold for three seconds.
+            // The foot point is held at 78% of the viewport while moving.
+            // The damped anchor makes the camera accelerate ahead, then settle into 1:1 tracking.
             if (moving) {
                 cameraIdleTime = 0f;
+                float targetY = h * 0.28f;
+                float smoothTime = targetY > cameraAnchorOffsetY ? 0.32f : 0.38f;
+                cameraAnchorOffsetY = smoothDamp(cameraAnchorOffsetY, targetY,
+                        dt, smoothTime, true);
             } else {
+                if (cameraWasMoving) {
+                    // Freeze the camera's translational follow immediately on release.
+                    cameraAnchorVelocity = 0f;
+                    cameraAnchorVelocityX = 0f;
+                }
                 cameraIdleTime += dt;
+                if (cameraIdleTime >= 3f) {
+                    cameraAnchorOffsetY = smoothDamp(cameraAnchorOffsetY, 0f,
+                            dt, 0.42f, false);
+                    cameraAnchorOffsetX = smoothDamp(cameraAnchorOffsetX, 0f,
+                            dt, 0.42f, false);
+                }
             }
-            float desiredOffsetY = (moving || cameraIdleTime < 3f) ? h * 0.25f : 0f;
-            float smoothTime = desiredOffsetY > cameraAnchorOffsetY ? 0.34f : 0.42f;
-            float omega = 2f / smoothTime;
-            float x = omega * dt;
-            float exp = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x);
-            float change = cameraAnchorOffsetY - desiredOffsetY;
-            float maxChange = h * 2.5f * smoothTime;
-            change = Math.max(-maxChange, Math.min(maxChange, change));
-            float adjustedTarget = cameraAnchorOffsetY - change;
-            float temp = (cameraAnchorVelocity + omega * change) * dt;
-            cameraAnchorVelocity = (cameraAnchorVelocity - omega * temp) * exp;
-            cameraAnchorOffsetY = adjustedTarget + (change + temp) * exp;
+            cameraWasMoving = moving;
 
-            // Invert the current isometric projection so the hero remains centered on X
-            // and follows the animated vertical anchor without lateral drift during turns.
+            // Solve the complete inverse isometric projection for the desired screen anchor.
+            // Keeping X at zero prevents lateral screen drift during diagonal movement and turns.
             float angle = -cameraStep * ((float) Math.PI / 4f);
             float cos = (float) Math.cos(angle);
             float sin = (float) Math.sin(angle);
@@ -487,12 +493,27 @@ public class MainActivity extends Activity {
             float d = (cos - sin) * tileH * 0.5f;
             float determinant = a * d - b * c;
             if (Math.abs(determinant) < 0.0001f) return;
-            float worldOffsetX = (-b * cameraAnchorOffsetY) / determinant;
-            float worldOffsetZ = ( a * cameraAnchorOffsetY) / determinant;
+
+            float worldOffsetX = (d * cameraAnchorOffsetX - b * cameraAnchorOffsetY) / determinant;
+            float worldOffsetZ = (-c * cameraAnchorOffsetX + a * cameraAnchorOffsetY) / determinant;
             cameraWorldX = px - worldOffsetX;
             cameraWorldZ = pz - worldOffsetZ;
         }
 
+        private float smoothDamp(float current, float target, float dt, float smoothTime,
+                                 boolean verticalAxis) {
+            float omega = 2f / Math.max(0.01f, smoothTime);
+            float x = omega * dt;
+            float exp = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x);
+            float velocity = verticalAxis ? cameraAnchorVelocity : cameraAnchorVelocityX;
+            float change = current - target;
+            float temp = (velocity + omega * change) * dt;
+            float nextVelocity = (velocity - omega * temp) * exp;
+            float result = target + (change + temp) * exp;
+            if (verticalAxis) cameraAnchorVelocity = nextVelocity;
+            else cameraAnchorVelocityX = nextVelocity;
+            return result;
+        }
         private void toggleFacingDirection() {
             boolean toBackward = !facingBackward;
             float currentFrame = faceTurnActive ? faceTurnFramePosition() :
@@ -532,7 +553,8 @@ public class MainActivity extends Activity {
             cameraAnim = 0f;
             float turnDuration = rotationDuration(Math.abs(headingTargetStep + headingDirection - headingStep));
             boolean turningWhileMoving = walkHeld || runHeld;
-            cameraAnimDuration = turnDuration + (turningWhileMoving ? 0f : 0.14f);
+            cameraAnimDuration = turnDuration;
+            cameraAnimDelayRemaining = turningWhileMoving ? 0f : 0.10f;
             headingFromStep = headingStep;
             headingTargetStep += headingDirection;
             headingAnim = 0f;
@@ -596,7 +618,8 @@ public class MainActivity extends Activity {
             cameraAnim = 0f;
             float turnDuration = rotationDuration(4f);
             boolean turningWhileMoving = walkHeld || runHeld;
-            cameraAnimDuration = turnDuration + (turningWhileMoving ? 0f : 0.14f);
+            cameraAnimDuration = turnDuration;
+            cameraAnimDelayRemaining = turningWhileMoving ? 0f : 0.10f;
             headingFromStep = headingStep;
             headingTargetStep += 4f;
             headingAnim = 0f;

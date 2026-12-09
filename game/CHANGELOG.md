@@ -1,3 +1,14 @@
+## 2026-12-09 — Cached village rendering, world-space light and sprite order correction
+- Cached all 16 wall variants (four architectural styles × four facade sides) as small bitmaps. A visible wall is now rendered as a single affine bitmap draw instead of rebuilding its masonry lines, doors, window frames and panel outlines on every frame. This directly targets the extra Canvas workload inside the village.
+- Pre-rendered the eight deterministic tree-art variants once; per-frame tree rendering now draws one cached sprite while keeping its directional ground shadow dynamic.
+- Precomputed each building's rotation sine/cosine and four rotated footprint corners. Collision checks, culling, wall geometry and shadow projection reuse those values instead of repeatedly evaluating trigonometric functions.
+- Corrected the sun model so horizontal azimuth and vertical elevation are independent. The same normalized world-space sun direction now drives cast-shadow direction, while elevation controls shadow length and surface illumination.
+- Added directional diffuse shading from world-space face normals for house walls, roof slopes and gables. The lit side now changes with the sun rather than relying only on fixed wall/roof palettes.
+- Added facing- and distance-aware warm light overlays for building walls from street lamps and the flashlight. Street-lamp and flashlight ground pools are now projected through the isometric world basis, so their shape follows the ground plane when the camera rotates.
+- Inspected the walk/run sprite sheets and removed the alternating-row `BACK_VIEW_CYCLE` remap. Back-facing walk/run frames now use their actual row-major sheet order; the previous remap skipped the natural sequence and ended the loop on an intermediate pose.
+- Validation boundary: this remains an Android Canvas renderer. The new per-surface shading and light overlays are a world-space approximation, not a full 3D renderer with mesh normals, depth-buffered point lights or shadow maps. A true 3D lighting pipeline still requires a staged OpenGL ES renderer migration.
+- Device-side FPS, visual-lighting and animation playback checks remain pending; the Android CI build is the compile/package validation for this change.
+
 ## 2026-12-09 — Frame pacing, render profiling, varied houses and scene-based lighting
 - Removed the fixed 24 ms delay after each frame and switched to Android vsync scheduling with `postInvalidateOnAnimation()`; the previous delay limited throughput to about 41.7 FPS before render time was added.
 - Added a lightweight two-second frame sampler to Logcat (`IzorpiaPerf`) reporting observed FPS and CPU-side time spent in update, world drawing, lighting and HUD, plus visible tile/entity counts. These are UI-thread/Canvas submission timings, not GPU execution timings.

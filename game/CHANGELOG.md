@@ -1,3 +1,10 @@
+## 2026-12-09 — Reverse turn and day/night cycle
+- Corrected the 180-degree turn animation direction in backward movement so the sprite turn direction matches the heading rotation.
+- Removed the post-lighting player redraw: the player now remains under the same global darkness mask as the world and is revealed only where the flashlight cone cuts through the night mask.
+- Added a continuous 24-minute in-game day, night darkness from 18:00 to 06:00, and a digital clock on the left side of the HUD.
+- Changed the existing soft shadow direction for buildings, trees, rocks and the player to follow a sun vector that changes over the day; shadows fade at night.
+- Flashlight no longer toggles global darkness; global darkness follows the time-of-day cycle and the flashlight only provides its local cone at night.
+
 ## 2026-12-09 — Lighting, building solidity and turn animation refinement
 - Changed the 180-degree turn visual from four repeated side-turn cycles to exactly one directional side-turn cycle, synchronized with the 180-degree heading/camera rotation.
 - Redrew the player above the flashlight darkness mask in both camera orientations and added a restrained local light glow, so the character remains illuminated by the flashlight in normal and backward modes.

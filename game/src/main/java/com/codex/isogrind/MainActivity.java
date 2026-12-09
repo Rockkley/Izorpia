@@ -113,8 +113,9 @@ public class MainActivity extends Activity {
         private float directionRefHeight, backWalkRefHeight, frontWalkRefHeight, runAwayRefHeight, runTowardRefHeight;
         private float turnRefHeight, walkTurnRefHeight, runTurnRefHeight, walkTurnFrontRefHeight, runTurnFrontRefHeight;
         private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
-        private float w, h, tileW, tileH, centerX, centerY;
-        private float px, pz;
+        private float w, h, tileW, tileH, centerX, centerY, playerScreenX, playerScreenY;
+        private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
+        private boolean cameraWorldInitialized;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
         private float headingStep, headingFromStep, headingTargetStep, headingAnim = 1f, headingAnimDuration = 0.30f;
         private float cameraCos = 1f, cameraSin;
@@ -345,6 +346,8 @@ public class MainActivity extends Activity {
             projYX = (cameraCos + cameraSin) * tileH * 0.5f;
             projYZ = (cameraCos - cameraSin) * tileH * 0.5f;
 
+            playerScreenX = projectX(px, pz);
+            playerScreenY = projectY(px, pz);
             drawWorld(canvas);
             drawNightLighting(canvas);
             if (flashlightOn && !cameraFront) drawPlayer(canvas, false);
@@ -394,8 +397,14 @@ public class MainActivity extends Activity {
                 }
             }
 
+            if (!cameraWorldInitialized) {
+                cameraWorldX = px;
+                cameraWorldZ = pz;
+                cameraWorldInitialized = true;
+            }
             boolean movementRequested = walkHeld || runHeld;
             boolean moving = movementRequested && !(faceTurnActive && faceTurnChangesDirection);
+            float previousX = px, previousZ = pz;
             speed = moving ? (runHeld ? 4.25f : 2.05f) : 0f;
             boolean visibleFront = cameraFront;
             if (moving) {
@@ -421,6 +430,8 @@ public class MainActivity extends Activity {
                 animationFrame = 0;
                 animationFrameAccumulator = 0f;
             }
+            boolean actuallyMoved = Math.abs(px - previousX) + Math.abs(pz - previousZ) > 0.00001f;
+            updateCameraFollow(dt, actuallyMoved, runHeld);
             wasMoving = moving;
             if (moving) {
                 lastAnimationRun = runHeld;
@@ -436,6 +447,39 @@ public class MainActivity extends Activity {
             }
             flashlightAimStep = headingStep + aimOffset;
             if (messageTime > 0f) messageTime = Math.max(0f, messageTime - dt);
+        }
+
+        private void updateCameraFollow(float dt, boolean moving, boolean running) {
+            if (moving) {
+                cameraIdleTime = 0f;
+                float facingStep = headingStep + (facingBackward ? 4f : 0f);
+                float angle = (facingStep - 1f) * ((float) Math.PI / 4f);
+                float lookAhead = Math.max(2.5f, Math.min(5.5f,
+                        h / Math.max(1f, tileH) * 0.19f));
+                float targetX = px + (float) Math.sin(angle) * lookAhead;
+                float targetZ = pz - (float) Math.cos(angle) * lookAhead;
+                float dx = targetX - cameraWorldX, dz = targetZ - cameraWorldZ;
+                float distance = (float) Math.hypot(dx, dz);
+                float cameraSpeed = (running ? 4.25f : 2.05f) * 2.2f;
+                float step = cameraSpeed * dt;
+                if (distance > 0.0001f) {
+                    float amount = Math.min(1f, step / distance);
+                    cameraWorldX += dx * amount;
+                    cameraWorldZ += dz * amount;
+                }
+            } else {
+                cameraIdleTime += dt;
+                if (cameraIdleTime >= 5f) {
+                    float dx = px - cameraWorldX, dz = pz - cameraWorldZ;
+                    float distance = (float) Math.hypot(dx, dz);
+                    float step = 3.2f * dt;
+                    if (distance > 0.0001f) {
+                        float amount = Math.min(1f, step / distance);
+                        cameraWorldX += dx * amount;
+                        cameraWorldZ += dz * amount;
+                    }
+                }
+            }
         }
 
         private void toggleFacingDirection() {
@@ -556,7 +600,7 @@ public class MainActivity extends Activity {
             paint.setColor(Color.rgb(77, 116, 66));
             c.drawColor(Color.rgb(77, 116, 66));
 
-            int radius = Math.min(26, Math.max(13, (int) Math.ceil(w / Math.max(1f, tileW)) + 3));
+            int radius = Math.min(16, Math.max(11, (int) Math.ceil(Math.max(w, h) / Math.max(1f, tileW) * 0.72f) + 2));
             int gx0 = (int) Math.floor(px);
             int gz0 = (int) Math.floor(pz);
 
@@ -621,8 +665,8 @@ public class MainActivity extends Activity {
             float screenLength = Math.max(0.001f, (float) Math.hypot(screenDx, screenDy));
             screenDx /= screenLength;
             screenDy /= screenLength;
-            float handX = hasFlashlightHandPoint ? flashlightHandX : centerX + tileW * 0.14f;
-            float handY = hasFlashlightHandPoint ? flashlightHandY : centerY - tileW * 0.54f;
+            float handX = hasFlashlightHandPoint ? flashlightHandX : playerScreenX + tileW * 0.14f;
+            float handY = hasFlashlightHandPoint ? flashlightHandY : playerScreenY - tileW * 0.54f;
             float originX = handX + screenDx * 4f * density;
             float originY = handY + screenDy * 4f * density;
             float rotation = (float) Math.toDegrees(Math.atan2(screenDy, screenDx)) - 90f;
@@ -746,7 +790,7 @@ public class MainActivity extends Activity {
             }
             // Every wall and roof is independently depth-sorted against the original sprite.
             addBuildingWalls();
-            entities.add(new Entity(px, pz, centerY, 2, 0));
+            entities.add(new Entity(px, pz, playerScreenY, 2, 0));
             Collections.sort(entities, DEPTH_ORDER);
             for (Entity entity : entities) {
                 if (entity.kind == 0) drawTree(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
@@ -1008,11 +1052,11 @@ public class MainActivity extends Activity {
         }
 
         private void drawPlayer(Canvas c, boolean drawShadow) {
-            float base = centerY + tileH * 0.05f;
+            float base = playerScreenY + tileH * 0.05f;
             boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
             hasFlashlightHandPoint = false;
             if (drawShadow) {
-                drawSoftShadow(c, centerX, base + tileH * 0.02f, tileW * 0.36f, tileH * 0.20f, 220);
+                drawSoftShadow(c, playerScreenX, base + tileH * 0.02f, tileW * 0.36f, tileH * 0.20f, 220);
             }
 
             if (faceTurnActive && turnSheet != null && turnFrames != null) {
@@ -1057,7 +1101,7 @@ public class MainActivity extends Activity {
                 }
             }
             if (spriteSheet == null) {
-                drawFallbackPlayer(c, centerX, base);
+                drawFallbackPlayer(c, playerScreenX, base);
                 return;
             }
 
@@ -1097,8 +1141,8 @@ public class MainActivity extends Activity {
             float frameWidth = (frame.right - frame.left) * scale;
             float frameHeight = (frame.bottom - frame.top) * scale;
             float anchorOffset = (frame.anchorX - frame.left) * scale;
-            float left = centerX - anchorOffset;
-            float top = centerY + tileH * 0.05f - frameHeight;
+            float left = playerScreenX - anchorOffset;
+            float top = playerScreenY + tileH * 0.05f - frameHeight;
             rounded.set(left, top, left + frameWidth, top + frameHeight);
             spriteSource.set(frame.left, frame.top, frame.right, frame.bottom);
             spritePaint.setAlpha(255);
@@ -1107,11 +1151,11 @@ public class MainActivity extends Activity {
             float handY = frontView ? frame.leftHandY : frame.rightHandY;
             flashlightHandX = left + (handX - frame.left) * scale;
             flashlightHandY = top + (handY - frame.top) * scale;
-            if (mirror) flashlightHandX = 2f * centerX - flashlightHandX;
+            if (mirror) flashlightHandX = 2f * playerScreenX - flashlightHandX;
             hasFlashlightHandPoint = true;
             if (mirror) {
                 c.save();
-                c.scale(-1f, 1f, centerX, centerY + tileH * 0.05f);
+                c.scale(-1f, 1f, playerScreenX, playerScreenY + tileH * 0.05f);
                 c.drawBitmap(sheet, spriteSource, rounded, spritePaint);
                 c.restore();
             } else {
@@ -1305,11 +1349,11 @@ public class MainActivity extends Activity {
         }
 
         private float projectX(float x, float z) {
-            return centerX + (x - px) * projXX + (z - pz) * projXZ;
+            return centerX + (x - cameraWorldX) * projXX + (z - cameraWorldZ) * projXZ;
         }
 
         private float projectY(float x, float z) {
-            return centerY + (x - px) * projYX + (z - pz) * projYZ;
+            return centerY + (x - cameraWorldX) * projYX + (z - cameraWorldZ) * projYZ;
         }
 
         private boolean isPath(int x, int z) {

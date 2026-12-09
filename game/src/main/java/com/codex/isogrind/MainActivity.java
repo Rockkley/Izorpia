@@ -709,12 +709,22 @@ public class MainActivity extends Activity {
         private void drawDayNightLighting(Canvas c) {
             if (isNight) {
                 drawNightLighting(c);
-            } else {
-                lightPaint.setShader(null);
-                lightPaint.setXfermode(null);
-                lightPaint.setColor(Color.argb(10, 255, 224, 160));
-                c.drawRect(0f, 0f, w, h, lightPaint);
+                return;
             }
+
+            // Same world-space solar cycle as isoworld, with a subtle warm
+            // sunrise/sunset tint and stronger neutral daylight at noon.
+            float solarPhase = (gameTimeHours - 6f) * ((float) Math.PI / 12f);
+            float daylight = Math.max(0f, (float) Math.sin(solarPhase));
+            float twilight = 1f - Math.min(1f, daylight * 2.4f);
+            int alpha = Math.round(5f + daylight * 7f + twilight * 5f);
+            int green = Math.round(224f + daylight * 12f);
+            int blue = Math.round(178f + daylight * 42f);
+            lightPaint.setShader(null);
+            lightPaint.setXfermode(null);
+            lightPaint.setStyle(Paint.Style.FILL);
+            lightPaint.setColor(Color.argb(alpha, 255, green, blue));
+            c.drawRect(0f, 0f, w, h, lightPaint);
         }
 
         private void drawNightLighting(Canvas c) {
@@ -913,38 +923,48 @@ public class MainActivity extends Activity {
 
         private void drawBuildingShadow(Canvas c, int index) {
             Building b = BUILDINGS[index];
-            // Sun direction is a world-space X/Z vector. Project only its
-            // direction into screen space; the shadow length is based on world units.
-            float worldShadowX = -sunScreenDx;
-            float worldShadowZ = -sunScreenDy;
-            float dx = worldShadowX * projXX + worldShadowZ * projXZ;
-            float dy = worldShadowX * projYX + worldShadowZ * projYZ;
-            float norm = Math.max(0.001f, (float)Math.hypot(dx, dy));
-            dx /= norm;
-            dy /= norm;
-            float daylight = Math.max(0f, (float)Math.sin((gameTimeHours - 6f) * Math.PI / 12f));
-            float shadowWorldLength = 1.55f * b.height * (0.35f + 0.85f * daylight);
-            float length = shadowWorldLength * tileW * 0.5f;
+
+            // Match isoworld's world-space sun vector. Extrude the building
+            // footprint in world coordinates, then project it to the screen.
+            // Camera rotation therefore cannot rotate or slide the shadow.
+            float solarPhase = (gameTimeHours - 6f) * ((float) Math.PI / 12f);
+            float sunElevation = Math.max(0.12f, (float) Math.sin(solarPhase));
+            float horizontalSun = (float) Math.sqrt(Math.max(0f, 1f - sunElevation * sunElevation));
+            float sunLength = (float) Math.hypot(sunScreenDx, sunScreenDy);
+            float sunX = sunScreenDx / Math.max(0.001f, sunLength);
+            float sunZ = sunScreenDy / Math.max(0.001f, sunLength);
+            float shadowLength = Math.min(12f, b.height * horizontalSun / sunElevation);
+            float worldShadowX = -sunX * shadowLength;
+            float worldShadowZ = -sunZ * shadowLength;
+
+            float daylight = Math.max(0f, (float) Math.sin(solarPhase));
+            float twilight = 1f - Math.min(1f, daylight * 2.2f);
+            int alpha = Math.round((isNight ? 12f : 54f + daylight * 28f) * (1f - twilight * 0.28f));
+
             shape.reset();
             for (int i = 0; i < 4; i++) {
-                float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
-                float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i));
+                float wx = buildingCornerX(b, i);
+                float wz = buildingCornerZ(b, i);
+                float x = projectX(wx, wz);
+                float y = projectY(wx, wz);
                 if (i == 0) shape.moveTo(x, y); else shape.lineTo(x, y);
             }
             for (int i = 3; i >= 0; i--) {
-                float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i)) + dx * length;
-                float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i)) + dy * length;
-                shape.lineTo(x, y);
+                float wx = buildingCornerX(b, i) + worldShadowX;
+                float wz = buildingCornerZ(b, i) + worldShadowZ;
+                shape.lineTo(projectX(wx, wz), projectY(wx, wz));
             }
             shape.close();
+
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(isNight ? Color.argb(22, 8, 12, 18) : Color.argb(82, 20, 27, 18));
+            paint.setColor(Color.argb(alpha, 20, 27, 18));
             c.drawPath(shape, paint);
+
             shadowPaint.setShader(null);
             shadowPaint.setStyle(Paint.Style.STROKE);
             shadowPaint.setStrokeJoin(Paint.Join.ROUND);
-            shadowPaint.setStrokeWidth(tileW * 0.16f);
-            shadowPaint.setColor(isNight ? Color.argb(8, 8, 12, 18) : Color.argb(24, 20, 27, 18));
+            shadowPaint.setStrokeWidth(tileW * 0.075f);
+            shadowPaint.setColor(Color.argb(Math.max(3, alpha / 4), 20, 27, 18));
             c.drawPath(shape, shadowPaint);
             shadowPaint.setStyle(Paint.Style.FILL);
         }

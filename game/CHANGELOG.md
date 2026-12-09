@@ -1,3 +1,10 @@
+## 2026-12-09 — Distinct forward/reverse camera framing
+- Added separate vertical screen-space targets: normal movement places the player's ground anchor at 85% viewport height; backward mode places it at 10%.
+- Camera reaches movement framing faster, then follows the player at 1:1 speed using the active isometric projection.
+- Corrected the recenter spring to use the vertical velocity accumulator, fixing the prior axis-selection bug.
+- After movement stops, the view holds for three seconds and then returns to center with a shorter 0.16-second SmoothDamp time (fast, controlled settle).
+- Kept player movement, turning, collision, animation, lighting and world rendering unchanged.
+
 ## 2026-12-09 — Camera follow and rotation correction
 - Reworked follow response so the camera accelerates ahead during movement and settles into exact 1:1 tracking with the player at a screen-space foot anchor of 78% viewport height.
 - On movement release, the translational camera follow now freezes immediately instead of continuing to finish its smoothing motion.

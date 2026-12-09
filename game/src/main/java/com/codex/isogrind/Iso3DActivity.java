@@ -180,6 +180,7 @@ public class Iso3DActivity extends Activity {
             drawBox(-30,-0.18f,-30,60,0.18f,60,0.30f,0.43f,0.31f,1);
             drawGroundDetails();
             drawBuilding();
+            drawSecondaryBuildings();
             drawEnvironment();
             drawPlayer(angle);
         }
@@ -302,7 +303,7 @@ public class Iso3DActivity extends Activity {
             // Varied low-poly trees, shrubs, stones and street lamps.
             for(int i=0;i<18;i++){
                 float x=-7+(i*7%17),z=-7+(i*11%19);
-                if(x>2.8f&&x<7.2f&&z>2.8f&&z<7.2f)continue;
+                if((x>2.8f&&x<7.2f&&z>2.8f&&z<7.2f) ||\n                   (x>-5.7f&&x<-1.3f&&z>1.3f&&z<5.7f) ||\n                   (x>7.3f&&x<11.8f&&z>-5.7f&&z<-1.3f))continue;
                 drawBox(x,0,z,0.16f,1.0f,0.16f,0.30f,0.19f,0.12f,1);
                 drawBox(x-0.48f,0.72f,z-0.42f,1.12f,1.05f,1.0f,0.13f,0.34f,0.19f,1);
                 drawBox(x-0.30f,1.35f,z-0.25f,0.72f,0.75f,0.72f,0.18f,0.43f,0.23f,1);

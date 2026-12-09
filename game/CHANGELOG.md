@@ -29,3 +29,10 @@
 
 ## Build pipeline
 - Updated GitHub Actions to build the checked-in Android project directly, without requiring the removed source archive.
+
+
+## 2026-12-09 — Smooth forward camera follow
+- Removed the per-frame hard snap of the camera to the forward follow target.
+- The camera now moves toward a world-space target that places the player's ground point at the center of the lower controls area.
+- The camera closes the initial gap smoothly, then naturally matches the player's movement speed.
+- Kept the existing backward-movement follow and idle recenter behavior unchanged.

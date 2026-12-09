@@ -719,6 +719,14 @@ public class MainActivity extends Activity {
 
         private void drawNightLighting(Canvas c) {
             if (!isNight || w <= 0f || h <= 0f) return;
+            if (!flashlightOn) {
+                lightPaint.setShader(null);
+                lightPaint.setXfermode(null);
+                lightPaint.setColor(Color.argb(238, 4, 7, 11));
+                lightPaint.setStyle(Paint.Style.FILL);
+                c.drawRect(0f, 0f, w, h, lightPaint);
+                return;
+            }
 
             float length = Math.min(h * 0.68f, tileW * 9.2f);
             float width = length * 0.48f;
@@ -1077,24 +1085,16 @@ public class MainActivity extends Activity {
             float ridgeBz = b.z + (float)Math.sin(b.rotation) * roofWidth;
             float rax = projectX(ridgeAx, ridgeAz), ray = projectY(ridgeAx, ridgeAz) - ridgeHeight;
             float rbx = projectX(ridgeBx, ridgeBz), rby = projectY(ridgeBx, ridgeBz) - ridgeHeight;
-            drawRoofFace(c, x[0], y[0], x[1], y[1], rbx, rby, rax, ray,
-                    Color.rgb(104, 55, 42));
-            drawRoofFace(c, rax, ray, rbx, rby, x[2], y[2], x[3], y[3],
-                    Color.rgb(139, 70, 49));
-            // Close both gable ends with filled triangles so the roof cannot show
-            // background through the triangular wall-to-roof junctions.
-            float endLeftX = projectX(b.x - (float)Math.cos(b.rotation) * b.width * 0.5f,
-                    b.z - (float)Math.sin(b.rotation) * b.width * 0.5f);
-            float endLeftY = projectY(b.x - (float)Math.cos(b.rotation) * b.width * 0.5f,
-                    b.z - (float)Math.sin(b.rotation) * b.width * 0.5f) - wallHeight;
-            float endRightX = projectX(b.x + (float)Math.cos(b.rotation) * b.width * 0.5f,
-                    b.z + (float)Math.sin(b.rotation) * b.width * 0.5f);
-            float endRightY = projectY(b.x + (float)Math.cos(b.rotation) * b.width * 0.5f,
-                    b.z + (float)Math.sin(b.rotation) * b.width * 0.5f) - wallHeight;
+            // Close both gable ends first; roof slopes are then drawn over their
+            // seams so the wall fill cannot cover any visible part of the roof.
             float ridgeMidX = (rax + rbx) * 0.5f;
             float ridgeMidY = (ray + rby) * 0.5f;
             drawRoofGable(c, x[0], y[0], x[3], y[3], ridgeMidX, ridgeMidY);
             drawRoofGable(c, x[1], y[1], x[2], y[2], ridgeMidX, ridgeMidY);
+            drawRoofFace(c, x[0], y[0], x[1], y[1], rbx, rby, rax, ray,
+                    Color.rgb(104, 55, 42));
+            drawRoofFace(c, rax, ray, rbx, rby, x[2], y[2], x[3], y[3],
+                    Color.rgb(139, 70, 49));
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1.2f, density * 1.4f));
             paint.setColor(Color.rgb(68, 43, 34));
@@ -1609,12 +1609,9 @@ public class MainActivity extends Activity {
             // connectors form a legible village street plan around the central square.
             boolean mainStreet = Math.abs(z) <= 1;
             boolean northSouthLane = Math.abs(x) <= 1;
-            boolean northConnector = Math.abs(z + 8) <= 1 && Math.abs(x) <= 12;
-            boolean southConnector = Math.abs(z - 8) <= 1 && Math.abs(x) <= 12;
-            boolean westConnector = Math.abs(x + 10) <= 1 && Math.abs(z) <= 9;
-            boolean eastConnector = Math.abs(x - 10) <= 1 && Math.abs(z) <= 9;
-            return mainStreet || northSouthLane || northConnector || southConnector ||
-                    westConnector || eastConnector;
+            boolean northResidentialLane = Math.abs(z + 13) <= 1 && Math.abs(x) <= 13;
+            boolean southResidentialLane = Math.abs(z - 13) <= 1 && Math.abs(x) <= 13;
+            return mainStreet || northSouthLane || northResidentialLane || southResidentialLane;
         }
 
         private boolean insideBuilding(float x, float z) {

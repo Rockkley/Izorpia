@@ -114,8 +114,8 @@ public class MainActivity extends Activity {
         private float turnRefHeight, walkTurnRefHeight, runTurnRefHeight, walkTurnFrontRefHeight, runTurnFrontRefHeight;
         private float turnToFrontWalkRefHeight, turnToFrontRunRefHeight, turnToBackWalkRefHeight, turnToBackRunRefHeight;
         private float w, h, tileW, tileH, centerX, centerY, playerScreenX, playerScreenY;
-        private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime = 5f;
-        private float cameraAnchorOffsetY;
+        private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
+        private float cameraAnchorOffsetY, cameraAnchorVelocity;
         private boolean cameraWorldInitialized;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
         private float headingStep, headingFromStep, headingTargetStep, headingAnim = 1f, headingAnimDuration = 0.30f;
@@ -330,14 +330,14 @@ public class MainActivity extends Activity {
             long now = System.nanoTime();
             float dt = lastFrame == 0 ? 0.016f : Math.min(0.05f, (now - lastFrame) / 1_000_000_000f);
             lastFrame = now;
-            update(dt);
-
             w = getWidth();
             h = getHeight();
             tileW = 56f * density;
             tileH = tileW * 0.52f;
             centerX = w * 0.5f;
-            centerY = h * 0.51f;
+            centerY = h * 0.5f;
+
+            update(dt);
 
             float angle = -cameraStep * ((float) Math.PI / 4f);
             cameraCos = (float) Math.cos(angle);
@@ -456,20 +456,28 @@ public class MainActivity extends Activity {
                                          float movementVelocityX, float movementVelocityZ) {
             if (!cameraWorldInitialized || dt <= 0f || tileW <= 0f || h <= 0f) return;
 
-            // Keep the hero locked to a deliberate screen-space anchor. The anchor moves
-            // down only while travelling, then returns to screen center after five idle seconds.
-            // Re-solving the world camera position from the current projection each frame
-            // prevents 45/180-degree turns from throwing the hero sideways on screen.
+            // Accelerate the camera ahead of the hero until the hero reaches 75% screen height.
+            // Once settled, camera and hero travel 1:1. After stopping, hold for three seconds.
             if (moving) {
                 cameraIdleTime = 0f;
             } else {
                 cameraIdleTime += dt;
             }
+            float desiredOffsetY = (moving || cameraIdleTime < 3f) ? h * 0.25f : 0f;
+            float smoothTime = desiredOffsetY > cameraAnchorOffsetY ? 0.34f : 0.42f;
+            float omega = 2f / smoothTime;
+            float x = omega * dt;
+            float exp = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x);
+            float change = cameraAnchorOffsetY - desiredOffsetY;
+            float maxChange = h * 2.5f * smoothTime;
+            change = Math.max(-maxChange, Math.min(maxChange, change));
+            float adjustedTarget = cameraAnchorOffsetY - change;
+            float temp = (cameraAnchorVelocity + omega * change) * dt;
+            cameraAnchorVelocity = (cameraAnchorVelocity - omega * temp) * exp;
+            cameraAnchorOffsetY = adjustedTarget + (change + temp) * exp;
 
-            float desiredOffsetY = (moving || cameraIdleTime < 5f) ? h * 0.13f : 0f;
-            float blend = 1f - (float) Math.exp(-dt / 0.22f);
-            cameraAnchorOffsetY += (desiredOffsetY - cameraAnchorOffsetY) * blend;
-
+            // Invert the current isometric projection so the hero remains centered on X
+            // and follows the animated vertical anchor without lateral drift during turns.
             float angle = -cameraStep * ((float) Math.PI / 4f);
             float cos = (float) Math.cos(angle);
             float sin = (float) Math.sin(angle);
@@ -479,14 +487,11 @@ public class MainActivity extends Activity {
             float d = (cos - sin) * tileH * 0.5f;
             float determinant = a * d - b * c;
             if (Math.abs(determinant) < 0.0001f) return;
-
-            // Invert the isometric projection for a screen-space offset of (0, anchorY).
             float worldOffsetX = (-b * cameraAnchorOffsetY) / determinant;
             float worldOffsetZ = ( a * cameraAnchorOffsetY) / determinant;
             cameraWorldX = px - worldOffsetX;
             cameraWorldZ = pz - worldOffsetZ;
         }
-
 
         private void toggleFacingDirection() {
             boolean toBackward = !facingBackward;
@@ -525,11 +530,13 @@ public class MainActivity extends Activity {
             cameraFrom = cameraStep;
             cameraTarget += headingDirection;
             cameraAnim = 0f;
-            cameraAnimDuration = rotationDuration(Math.abs(cameraTarget - cameraFrom));
+            float turnDuration = rotationDuration(Math.abs(headingTargetStep + headingDirection - headingStep));
+            boolean turningWhileMoving = walkHeld || runHeld;
+            cameraAnimDuration = turnDuration + (turningWhileMoving ? 0f : 0.14f);
             headingFromStep = headingStep;
             headingTargetStep += headingDirection;
             headingAnim = 0f;
-            headingAnimDuration = rotationDuration(Math.abs(headingTargetStep - headingFromStep));
+            headingAnimDuration = turnDuration;
             sideTurnDirection = direction;
             sideTurnElapsed = 0f;
             sideTurnFrame = 0;
@@ -587,11 +594,13 @@ public class MainActivity extends Activity {
             cameraFrom = cameraStep;
             cameraTarget += 4f;
             cameraAnim = 0f;
-            cameraAnimDuration = rotationDuration(Math.abs(cameraTarget - cameraFrom));
+            float turnDuration = rotationDuration(4f);
+            boolean turningWhileMoving = walkHeld || runHeld;
+            cameraAnimDuration = turnDuration + (turningWhileMoving ? 0f : 0.14f);
             headingFromStep = headingStep;
             headingTargetStep += 4f;
             headingAnim = 0f;
-            headingAnimDuration = cameraAnimDuration;
+            headingAnimDuration = turnDuration;
             if (turnAroundActive) turnAroundDuration = cameraAnimDuration;
             faceTurnActive = false;
             faceTurnChangesDirection = false;

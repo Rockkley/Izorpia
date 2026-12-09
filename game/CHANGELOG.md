@@ -1,3 +1,14 @@
+## 2026-12-09 — Frame pacing, render profiling, varied houses and scene-based lighting
+- Removed the fixed 24 ms delay after each frame and switched to Android vsync scheduling with `postInvalidateOnAnimation()`; the previous delay limited throughput to about 41.7 FPS before render time was added.
+- Added a lightweight two-second frame sampler to Logcat (`IzorpiaPerf`) reporting observed FPS and CPU-side time spent in update, world drawing, lighting and HUD, plus visible tile/entity counts. These are UI-thread/Canvas submission timings, not GPU execution timings.
+- Removed the secondary outline draw from grass tiles while retaining road outlines; cached UI typefaces and clock text; removed per-label text blur; replaced roof point arrays and per-wall color arrays with reusable/static data.
+- Replaced the flashlight's full-screen offscreen `saveLayer` + `DST_OUT` cutout with a warm gradient cone using Screen blending, plus a soft projected ground bounce. This lights the rendered scene without allocating/compositing a full-screen mask layer every frame.
+- Added eight street lamps at the main junction and residential connectors. They switch on gradually with nightfall and cast warm elliptical light pools onto the ground; nearby house windows glow at night.
+- Added four explicit house styles with different facade palettes, window treatments, roof colors/pitches, a porch awning variant and a chimney silhouette.
+- Widened the illustrated front doors from 17% to 36% of the facade width and increased their height to better match the player sprite.
+- Added a reusable directional gradient for building cast shadows and solar-direction offsets for tree and rock contact shadows.
+- Preserved the existing 3-minute day cycle, movement controls, collision model and sprite animation system.
+
 ## 2026-12-09 — Corrected cast shadows, smooth twilight, flashlight falloff and renderer workload
 - Replaced the self-intersecting building-shadow extrusion polygon with the convex hull of the footprint and its sun-translated footprint. This produces a valid closed shadow silhouette for all sun directions.
 - Moved building cast shadows to the ground pass before depth-sorted geometry, so walls, roofs, vegetation and the player render above them instead of being crossed by shadow polygons.

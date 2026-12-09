@@ -1089,8 +1089,8 @@ public class MainActivity extends Activity {
             // seams so the wall fill cannot cover any visible part of the roof.
             float ridgeMidX = (rax + rbx) * 0.5f;
             float ridgeMidY = (ray + rby) * 0.5f;
-            drawRoofGable(c, x[0], y[0], x[3], y[3], ridgeMidX, ridgeMidY);
-            drawRoofGable(c, x[1], y[1], x[2], y[2], ridgeMidX, ridgeMidY);
+            drawRoofGable(c, x[0], y[0], x[3], y[3], rax, ray);
+            drawRoofGable(c, x[1], y[1], x[2], y[2], rbx, rby);
             drawRoofFace(c, x[0], y[0], x[1], y[1], rbx, rby, rax, ray,
                     Color.rgb(104, 55, 42));
             drawRoofFace(c, rax, ray, rbx, rby, x[2], y[2], x[3], y[3],

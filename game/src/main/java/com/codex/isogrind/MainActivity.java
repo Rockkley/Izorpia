@@ -63,11 +63,13 @@ public class MainActivity extends Activity {
         private static final int BACK = 5;
         private static final int TURN_AROUND = 6;
         private static final int FLASHLIGHT = 7;
-        // A small closed four-wall building placed beside the starting path.
-        private static final float BUILDING_MIN_X = 3.5f;
-        private static final float BUILDING_MAX_X = 7.5f;
-        private static final float BUILDING_MIN_Z = 7.5f;
-        private static final float BUILDING_MAX_Z = 11.5f;
+        // Buildings stay in the original 2D isometric renderer; no engine or control changes.
+        private static final Building[] BUILDINGS = {
+                new Building(5.5f, 9.5f, 4.0f, 4.0f, 0.00f, 1.00f),
+                new Building(-6.5f, 3.5f, 4.4f, 3.3f, 0.34f, 1.08f),
+                new Building(8.5f, -5.5f, 3.8f, 4.6f, -0.42f, 0.92f),
+                new Building(-8.0f, -7.0f, 5.0f, 3.5f, 0.62f, 1.16f)
+        };
         private static final int SIDE_TURN_LAST_FRAME = 2;
         private static final int DARK = Color.rgb(24, 40, 34);
         private static final int CREAM = Color.rgb(244, 238, 215);
@@ -89,6 +91,10 @@ public class MainActivity extends Activity {
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         private final Paint spritePaint = new Paint();
         private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Shader softShadowShader = new RadialGradient(0f, 0f, 1f,
+                new int[] { Color.argb(72, 17, 25, 18), Color.argb(34, 17, 25, 18), Color.TRANSPARENT },
+                new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP);
         private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
         private final Path shape = new Path();
         private final Path lightCone = new Path();
@@ -738,8 +744,7 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            // Each wall is a separate depth-sorted entity so the player can pass
-            // in front of or behind individual sides as the camera rotates.
+            // Every wall and roof is independently depth-sorted against the original sprite.
             addBuildingWalls();
             entities.add(new Entity(px, pz, centerY, 2, 0));
             Collections.sort(entities, DEPTH_ORDER);
@@ -747,43 +752,54 @@ public class MainActivity extends Activity {
                 if (entity.kind == 0) drawTree(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
                 else if (entity.kind == 1) drawRock(c, projectX(entity.x, entity.z), entity.depth, entity.seed);
                 else if (entity.kind == 3) drawBuildingWall(c, entity.seed);
+                else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
                 else drawPlayer(c);
             }
         }
 
-
         private void addBuildingWalls() {
-            float x0 = BUILDING_MIN_X, x1 = BUILDING_MAX_X;
-            float z0 = BUILDING_MIN_Z, z1 = BUILDING_MAX_Z;
-            addWallEntity((x0 + x1) * 0.5f, z0, 0);
-            addWallEntity(x1, (z0 + z1) * 0.5f, 1);
-            addWallEntity((x0 + x1) * 0.5f, z1, 2);
-            addWallEntity(x0, (z0 + z1) * 0.5f, 3);
+            for (int index = 0; index < BUILDINGS.length; index++) {
+                Building b = BUILDINGS[index];
+                for (int side = 0; side < 4; side++) {
+                    int next = (side + 1) & 3;
+                    float ax = buildingCornerX(b, side), az = buildingCornerZ(b, side);
+                    float bx = buildingCornerX(b, next), bz = buildingCornerZ(b, next);
+                    float mx = (ax + bx) * 0.5f, mz = (az + bz) * 0.5f;
+                    entities.add(new Entity(mx, mz, projectY(mx, mz), 3, index * 4 + side));
+                }
+                entities.add(new Entity(b.x, b.z, projectY(b.x, b.z), 4, index));
+            }
         }
 
-        private void addWallEntity(float x, float z, int side) {
-            entities.add(new Entity(x, z, projectY(x, z), 3, side));
+        private float buildingCornerX(Building b, int corner) {
+            float lx = (corner == 1 || corner == 2) ? b.width * 0.5f : -b.width * 0.5f;
+            float lz = corner >= 2 ? b.depth * 0.5f : -b.depth * 0.5f;
+            return b.x + lx * (float)Math.cos(b.rotation) - lz * (float)Math.sin(b.rotation);
         }
 
-        private void drawBuildingWall(Canvas c, int side) {
-            float x0 = BUILDING_MIN_X, x1 = BUILDING_MAX_X;
-            float z0 = BUILDING_MIN_Z, z1 = BUILDING_MAX_Z;
-            float ax, az, bx, bz;
-            if (side == 0) { ax = x0; az = z0; bx = x1; bz = z0; }
-            else if (side == 1) { ax = x1; az = z0; bx = x1; bz = z1; }
-            else if (side == 2) { ax = x1; az = z1; bx = x0; bz = z1; }
-            else { ax = x0; az = z1; bx = x0; bz = z0; }
+        private float buildingCornerZ(Building b, int corner) {
+            float lx = (corner == 1 || corner == 2) ? b.width * 0.5f : -b.width * 0.5f;
+            float lz = corner >= 2 ? b.depth * 0.5f : -b.depth * 0.5f;
+            return b.z + lx * (float)Math.sin(b.rotation) + lz * (float)Math.cos(b.rotation);
+        }
 
-            float wallHeight = tileW * 1.42f;
+        private void drawBuildingWall(Canvas c, int encodedSide) {
+            int buildingIndex = encodedSide / 4;
+            int side = encodedSide % 4;
+            Building b = BUILDINGS[buildingIndex];
+            int next = (side + 1) & 3;
+            float ax = buildingCornerX(b, side), az = buildingCornerZ(b, side);
+            float bx = buildingCornerX(b, next), bz = buildingCornerZ(b, next);
+            float wallHeight = tileW * 1.42f * b.height;
             float axp = projectX(ax, az), ayp = projectY(ax, az);
             float bxp = projectX(bx, bz), byp = projectY(bx, bz);
+
             shape.reset();
             shape.moveTo(axp, ayp);
             shape.lineTo(bxp, byp);
             shape.lineTo(bxp, byp - wallHeight);
             shape.lineTo(axp, ayp - wallHeight);
             shape.close();
-
             int[] wallColors = {
                     Color.rgb(177, 151, 112), Color.rgb(145, 119, 88),
                     Color.rgb(111, 91, 70), Color.rgb(157, 132, 99)
@@ -797,22 +813,137 @@ public class MainActivity extends Activity {
             c.drawPath(shape, paint);
             paint.setStyle(Paint.Style.FILL);
 
-            // Subtle horizontal masonry courses keep the wall readable at distance.
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(0.6f, density * 0.55f));
-            paint.setColor(Color.argb(75, 55, 43, 34));
+            paint.setColor(Color.argb(72, 55, 43, 34));
             for (int row = 1; row <= 3; row++) {
                 c.drawLine(axp, ayp - wallHeight * row / 4f,
                         bxp, byp - wallHeight * row / 4f, paint);
             }
             paint.setStyle(Paint.Style.FILL);
+            drawWallDetails(c, axp, ayp, bxp, byp, wallHeight, side);
+        }
+
+        private void drawWallDetails(Canvas c, float ax, float ay, float bx, float by,
+                                     float wallHeight, int side) {
+            if (side == 0) {
+                drawWallPanel(c, ax, ay, bx, by, 0.12f, 0.28f, 0.43f, 0.72f, wallHeight,
+                        Color.rgb(91, 111, 105), Color.rgb(61, 49, 37));
+                drawWallPanel(c, ax, ay, bx, by, 0.72f, 0.88f, 0.43f, 0.72f, wallHeight,
+                        Color.rgb(91, 111, 105), Color.rgb(61, 49, 37));
+                drawWallPanel(c, ax, ay, bx, by, 0.42f, 0.59f, 0f, 0.70f, wallHeight,
+                        Color.rgb(91, 58, 37), Color.rgb(48, 36, 27));
+            } else {
+                drawWallPanel(c, ax, ay, bx, by, 0.22f, 0.43f, 0.46f, 0.72f, wallHeight,
+                        Color.rgb(88, 133, 143), Color.rgb(57, 47, 36));
+                drawWallPanel(c, ax, ay, bx, by, 0.62f, 0.83f, 0.46f, 0.72f, wallHeight,
+                        Color.rgb(88, 133, 143), Color.rgb(57, 47, 36));
+            }
+        }
+
+        private void drawWallPanel(Canvas c, float ax, float ay, float bx, float by,
+                                   float t0, float t1, float bottom, float top, float wallHeight,
+                                   int fill, int border) {
+            float x0 = ax + (bx - ax) * t0, x1 = ax + (bx - ax) * t1;
+            float y0 = ay + (by - ay) * t0, y1 = ay + (by - ay) * t1;
+            shape.reset();
+            shape.moveTo(x0, y0 - wallHeight * bottom);
+            shape.lineTo(x1, y1 - wallHeight * bottom);
+            shape.lineTo(x1, y1 - wallHeight * top);
+            shape.lineTo(x0, y0 - wallHeight * top);
+            shape.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(fill);
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, density));
+            paint.setColor(border);
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.FILL);
+            if (top - bottom > 0.2f) {
+                paint.setColor(Color.argb(62, 218, 230, 208));
+                c.drawLine(x0 + (x1 - x0) * 0.12f, y0 - wallHeight * (bottom + 0.06f),
+                        x0 + (x1 - x0) * 0.88f, y0 + (y1 - y0) * 0.88f - wallHeight * (bottom + 0.06f), paint);
+            }
+        }
+
+        private void drawBuildingRoof(Canvas c, int index) {
+            Building b = BUILDINGS[index];
+            float wallHeight = tileW * 1.42f * b.height;
+            float ridgeHeight = wallHeight + tileW * 0.42f * b.height;
+            float[] x = new float[4], y = new float[4];
+            for (int i = 0; i < 4; i++) {
+                x[i] = projectX(buildingCornerX(b, i), buildingCornerZ(b, i));
+                y[i] = projectY(buildingCornerX(b, i), buildingCornerZ(b, i)) - wallHeight;
+            }
+            float ridgeAx = b.x - (float)Math.cos(b.rotation) * b.width * 0.5f;
+            float ridgeAz = b.z - (float)Math.sin(b.rotation) * b.width * 0.5f;
+            float ridgeBx = b.x + (float)Math.cos(b.rotation) * b.width * 0.5f;
+            float ridgeBz = b.z + (float)Math.sin(b.rotation) * b.width * 0.5f;
+            float rax = projectX(ridgeAx, ridgeAz), ray = projectY(ridgeAx, ridgeAz) - ridgeHeight;
+            float rbx = projectX(ridgeBx, ridgeBz), rby = projectY(ridgeBx, ridgeBz) - ridgeHeight;
+            drawRoofFace(c, x[0], y[0], x[1], y[1], rbx, rby, rax, ray,
+                    Color.rgb(104, 55, 42));
+            drawRoofFace(c, rax, ray, rbx, rby, x[2], y[2], x[3], y[3],
+                    Color.rgb(139, 70, 49));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1.2f, density * 1.4f));
+            paint.setColor(Color.rgb(68, 43, 34));
+            c.drawLine(rax, ray, rbx, rby, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawRoofFace(Canvas c, float x1, float y1, float x2, float y2,
+                                  float x3, float y3, float x4, float y4, int color) {
+            shape.reset();
+            shape.moveTo(x1, y1); shape.lineTo(x2, y2);
+            shape.lineTo(x3, y3); shape.lineTo(x4, y4); shape.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(color);
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, density));
+            paint.setColor(Color.rgb(69, 43, 34));
+            c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawBuildingShadows(Canvas c) {
+            for (Building b : BUILDINGS) {
+                float sx = projectX(b.x, b.z) + tileW * 0.38f;
+                float sy = projectY(b.x, b.z) + tileH * 0.62f;
+                float rx = (b.width + b.depth) * tileW * 0.42f;
+                float ry = (b.width + b.depth) * tileH * 0.42f;
+                drawSoftShadow(c, sx, sy, rx, ry, 255);
+
+                shape.reset();
+                for (int i = 0; i < 4; i++) {
+                    float x = projectX(buildingCornerX(b, i), buildingCornerZ(b, i)) + tileW * 0.38f;
+                    float y = projectY(buildingCornerX(b, i), buildingCornerZ(b, i)) + tileH * 0.62f;
+                    if (i == 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+                }
+                shape.close();
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.argb(24, 15, 22, 17));
+                c.drawPath(shape, paint);
+            }
+        }
+
+        private void drawSoftShadow(Canvas c, float x, float y, float radiusX, float radiusY, int alpha) {
+            c.save();
+            c.translate(x, y);
+            c.scale(Math.max(1f, radiusX), Math.max(1f, radiusY));
+            shadowPaint.setShader(softShadowShader);
+            shadowPaint.setAlpha(alpha);
+            shadowPaint.setStyle(Paint.Style.FILL);
+            c.drawCircle(0f, 0f, 1f, shadowPaint);
+            c.restore();
+            shadowPaint.setShader(null);
         }
 
         private void drawTree(Canvas c, float x, float base, int seed) {
             float d = density, unit = tileW;
-            paint.setColor(Color.argb(58, 20, 35, 24));
-            c.drawOval(x - unit * 0.30f, base - unit * 0.07f,
-                    x + unit * 0.32f, base + unit * 0.10f, paint);
+            drawSoftShadow(c, x, base + unit * 0.02f, unit * 0.38f, unit * 0.16f, 210);
 
             paint.setColor((seed & 1) == 0 ? Color.rgb(102, 75, 47) : Color.rgb(115, 81, 48));
             rounded.set(x - unit * 0.075f, base - unit * 0.56f, x + unit * 0.075f, base);
@@ -847,8 +978,7 @@ public class MainActivity extends Activity {
 
         private void drawRock(Canvas c, float x, float base, int seed) {
             float r = tileW * (0.16f + Math.floorMod(seed, 6) * 0.012f);
-            paint.setColor(Color.argb(48, 18, 27, 22));
-            c.drawOval(x - r * 1.1f, base - r * 0.15f, x + r, base + r * 0.3f, paint);
+            drawSoftShadow(c, x, base + r * 0.08f, r * 1.25f, r * 0.45f, 205);
             shape.reset();
             shape.moveTo(x - r, base);
             shape.lineTo(x - r * 0.62f, base - r * 0.68f);
@@ -882,9 +1012,7 @@ public class MainActivity extends Activity {
             boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
             hasFlashlightHandPoint = false;
             if (drawShadow) {
-                paint.setColor(Color.argb(72, 22, 31, 26));
-                c.drawOval(centerX - tileW * 0.34f, base - tileH * 0.11f,
-                        centerX + tileW * 0.34f, base + tileH * 0.16f, paint);
+                drawSoftShadow(c, centerX, base + tileH * 0.02f, tileW * 0.36f, tileH * 0.20f, 220);
             }
 
             if (faceTurnActive && turnSheet != null && turnFrames != null) {
@@ -1189,8 +1317,14 @@ public class MainActivity extends Activity {
         }
 
         private boolean insideBuilding(float x, float z) {
-            return x > BUILDING_MIN_X && x < BUILDING_MAX_X &&
-                    z > BUILDING_MIN_Z && z < BUILDING_MAX_Z;
+            for (Building b : BUILDINGS) {
+                float dx = x - b.x, dz = z - b.z;
+                float localX = dx * (float)Math.cos(b.rotation) + dz * (float)Math.sin(b.rotation);
+                float localZ = -dx * (float)Math.sin(b.rotation) + dz * (float)Math.cos(b.rotation);
+                if (Math.abs(localX) < b.width * 0.5f + 0.25f &&
+                        Math.abs(localZ) < b.depth * 0.5f + 0.25f) return true;
+            }
+            return false;
         }
 
         private boolean hasTree(int x, int z) {
@@ -1204,12 +1338,18 @@ public class MainActivity extends Activity {
         }
 
         private boolean blocked(float x, float z) {
-            // Solid collision along all four outer walls of the building.
+            // Collision is calculated in each building's rotated local coordinates.
             float wallRadius = 0.24f;
-            if (z >= BUILDING_MIN_Z - wallRadius && z <= BUILDING_MAX_Z + wallRadius &&
-                    (Math.abs(x - BUILDING_MIN_X) < wallRadius || Math.abs(x - BUILDING_MAX_X) < wallRadius)) return true;
-            if (x >= BUILDING_MIN_X - wallRadius && x <= BUILDING_MAX_X + wallRadius &&
-                    (Math.abs(z - BUILDING_MIN_Z) < wallRadius || Math.abs(z - BUILDING_MAX_Z) < wallRadius)) return true;
+            for (Building b : BUILDINGS) {
+                float dx = x - b.x, dz = z - b.z;
+                float localX = dx * (float)Math.cos(b.rotation) + dz * (float)Math.sin(b.rotation);
+                float localZ = -dx * (float)Math.sin(b.rotation) + dz * (float)Math.cos(b.rotation);
+                boolean withinX = Math.abs(localX) <= b.width * 0.5f + wallRadius;
+                boolean withinZ = Math.abs(localZ) <= b.depth * 0.5f + wallRadius;
+                boolean nearXWall = Math.abs(Math.abs(localX) - b.width * 0.5f) < wallRadius;
+                boolean nearZWall = Math.abs(Math.abs(localZ) - b.depth * 0.5f) < wallRadius;
+                if (withinX && withinZ && (nearXWall || nearZWall)) return true;
+            }
             int cx = Math.round(x), cz = Math.round(z);
             for (int gx = cx - 1; gx <= cx + 1; gx++) {
                 for (int gz = cz - 1; gz <= cz + 1; gz++) {
@@ -1296,6 +1436,14 @@ public class MainActivity extends Activity {
         @Override public boolean performClick() {
             super.performClick();
             return true;
+        }
+    }
+
+    private static final class Building {
+        final float x, z, width, depth, rotation, height;
+        Building(float x, float z, float width, float depth, float rotation, float height) {
+            this.x = x; this.z = z; this.width = width; this.depth = depth;
+            this.rotation = rotation; this.height = height;
         }
     }
 

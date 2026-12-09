@@ -8,3 +8,6 @@
 
 ## 0.8.0
 - Baseline project supplied by the user.
+
+## Build pipeline
+- Updated GitHub Actions to build the checked-in Android project directly, without requiring the removed source archive.

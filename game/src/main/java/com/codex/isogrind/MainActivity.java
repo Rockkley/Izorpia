@@ -454,7 +454,7 @@ public class MainActivity extends Activity {
             }
             flashlightAimStep = headingStep + aimOffset;
             // A complete in-game day lasts 24 real minutes.
-            gameTimeHours = (gameTimeHours + dt / 60f) % 24f;
+            gameTimeHours = (gameTimeHours + dt / 15f) % 24f;
             float sunAngle = (gameTimeHours - 6f) * ((float)Math.PI / 12f);
             sunScreenDx = (float)Math.cos(sunAngle);
             sunScreenDy = (float)Math.sin(sunAngle);

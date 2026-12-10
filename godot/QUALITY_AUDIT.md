@@ -49,3 +49,14 @@ The legacy `MainActivity.RpgView` remains a large combined UI/game-loop/renderin
 ## Quality gates added
 
 CI validates the project with Godot's editor, launches the main scene headlessly to catch runtime script errors during scene setup, then exports the ARM64 Android APK.
+
+
+## 0.2.4 revision — lighting, grounding and sprite-frame audit
+
+22. **Night visibility:** sky colors and sky energy, sky-derived ambient energy, exposure and color saturation now follow the same solar-elevation curve as direct sunlight. Street-light energy and bulb emission follow the inverse daylight curve; the previous implementation changed only the direct sun and left a bright constant ambient sky.
+23. **Player grounding:** the vertical billboard sprite no longer casts a long displaced shadow. A small, feathered ground-plane contact shadow tracks the character base and stays independent of the sun direction.
+24. **Mobile shadow detail:** directional shadow coverage is restricted to 26 world units around the camera/player instead of 48, while the mobile soft-shadow filter is raised from hard filtering to its low quality level. The sun uses a small angular size and moderate shadow bias.
+25. **Reverse-run animation:** only the default forward-facing ("away") atlases use per-frame torso centroid correction. Reverse-facing ("toward") atlases use a constant shared center to avoid frame-to-frame horizontal shifts. Both still use one shared alpha-bounds rectangle per sheet.
+26. **Illustrated world shading:** cached 3D materials use Godot's toon diffuse mode, no specular blob and a restrained rim accent. Pixel-art sprite textures remain unshaded and nearest-filtered.
+
+The five-minute world clock is a tuning choice for rapid prototype feedback, not a realistic time scale. CI can validate script parsing and scene startup, but cannot confirm whether the contact shadow visually meets the feet, whether the revised reverse run is smooth on device, or whether mobile shadow filtering is acceptable at the target frame rate.

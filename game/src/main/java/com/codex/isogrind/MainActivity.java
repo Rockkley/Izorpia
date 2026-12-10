@@ -883,9 +883,8 @@ public class MainActivity extends Activity {
             lightPaint.setColor(Color.argb(darknessAlpha, 4, 7, 11));
             c.drawRect(0f, 0f, w, h, lightPaint);
 
-            // Draw world-space ground and facade bounce first. Buildings are
-            // then re-rendered with their original opaque textures so light
-            // overlays can never wash out or tint the whole structure.
+            // Re-light the world after the ambient mask. Geometry is not
+            // repainted here, so the light pass cannot erase night darkness.
             drawStreetLampIllumination(c);
             drawBuildingLocalLightOverlay(c);
             // Buildings stay beneath the ambient night mask; never repaint their
@@ -1243,7 +1242,9 @@ public class MainActivity extends Activity {
                 // The footprint belongs behind actors; the roof is sorted by
                 // the nearest ground edge so it cannot swallow a hero beside it.
                 addEntity(b.x, b.z, farDepth - 0.02f, 6, index);
-                addEntity(b.x, b.z, nearDepth + 0.01f, 4, index);
+                // The roof is a broad upper silhouette. Use the footprint's
+                // center depth; the individual wall faces handle near-edge occlusion.
+                addEntity(b.x, b.z, projectY(b.x, b.z), 4, index);
             }
         }
 

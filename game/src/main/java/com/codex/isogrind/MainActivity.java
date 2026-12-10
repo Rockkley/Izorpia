@@ -68,18 +68,18 @@ public class MainActivity extends Activity {
         private static final int FLASHLIGHT = 7;
         // A compact village arranged around a broad north-south lane and a central east-west street.
         private static final Building[] BUILDINGS = {
-                new Building(-10.0f, -8.0f, 4.4f, 4.8f, 0.08f, 1.50f, 0),
-                new Building(-4.2f, -8.0f, 4.2f, 4.6f, -0.10f, 1.42f, 1),
-                new Building(4.2f, -8.0f, 4.2f, 4.6f, 0.12f, 1.48f, 2),
-                new Building(10.0f, -8.0f, 4.4f, 4.8f, -0.08f, 1.58f, 3),
-                new Building(-10.0f, 8.0f, 4.4f, 4.8f, -0.10f, 1.54f, 2),
-                new Building(-4.2f, 8.0f, 4.2f, 4.6f, 0.08f, 1.44f, 3),
-                new Building(4.2f, 8.0f, 4.2f, 4.6f, -0.12f, 1.50f, 0),
-                new Building(10.0f, 8.0f, 4.4f, 4.8f, 0.10f, 1.62f, 1),
-                new Building(-15.0f, 0.0f, 4.6f, 4.8f, 0.12f, 1.52f, 3),
-                new Building(15.0f, 0.0f, 4.6f, 4.8f, -0.12f, 1.56f, 2),
-                new Building(-10.0f, -16.0f, 4.2f, 4.6f, 0.06f, 1.42f, 1),
-                new Building(10.0f, 16.0f, 4.2f, 4.6f, -0.06f, 1.48f, 0)
+                new Building(-10.0f, -8.0f, 4.85f, 4.25f, 0.02f, 1.62f, 0),
+                new Building(-4.2f, -8.0f, 3.65f, 4.05f, -0.06f, 1.22f, 1),
+                new Building(4.2f, -8.0f, 4.55f, 4.15f, 0.15f, 1.43f, 2),
+                new Building(10.0f, -8.0f, 3.85f, 5.05f, -0.03f, 1.76f, 3),
+                new Building(-10.0f, 8.0f, 4.25f, 5.10f, -0.16f, 1.48f, 2),
+                new Building(-4.2f, 8.0f, 4.75f, 3.80f, 0.04f, 1.30f, 3),
+                new Building(4.2f, 8.0f, 3.75f, 4.65f, -0.20f, 1.58f, 0),
+                new Building(10.0f, 8.0f, 4.90f, 4.10f, 0.08f, 1.38f, 1),
+                new Building(-15.0f, 0.0f, 4.95f, 4.35f, 0.24f, 1.56f, 3),
+                new Building(15.0f, 0.0f, 3.95f, 5.15f, -0.18f, 1.66f, 2),
+                new Building(-10.0f, -16.0f, 3.55f, 4.50f, -0.08f, 1.24f, 1),
+                new Building(10.0f, 16.0f, 4.65f, 3.75f, 0.19f, 1.50f, 0)
         };
         private static final int SIDE_TURN_LAST_FRAME = 2;
         private static final int DARK = Color.rgb(24, 40, 34);
@@ -183,6 +183,7 @@ public class MainActivity extends Activity {
         private float px, pz, cameraWorldX, cameraWorldZ, cameraIdleTime;
         private float cameraAnchorOffsetX, cameraAnchorVelocityX;
         private float cameraAnchorOffsetY, cameraAnchorVelocity;
+        private float cameraSwayPhase, cameraSwayX, cameraSwayY;
         private boolean cameraWorldInitialized, cameraWasMoving;
         private float cameraStep, cameraFrom, cameraTarget, cameraAnim = 1f, cameraAnimDuration = 0.30f;
         private float cameraAnimDelayRemaining;
@@ -563,6 +564,14 @@ public class MainActivity extends Activity {
                 lastAnimationFront = visibleFront;
             }
             flashlightSwayPhase += dt * (moving ? (runHeld ? 10f : 6f) : 0f);
+            // A restrained screen-space camera sway adds weight without making the
+            // isometric scene drift away from the character or the touch controls.
+            cameraSwayPhase += dt * (moving ? (runHeld ? 7.2f : 5.0f) : 0.72f);
+            float swayUnit = tileW > 0f ? tileW : 56f * density;
+            cameraSwayX = (float) Math.sin(cameraSwayPhase) * swayUnit *
+                    (moving ? 0.024f : 0.008f);
+            cameraSwayY = (float) Math.sin(cameraSwayPhase * 2f + 0.55f) * swayUnit *
+                    (moving ? 0.016f : 0.005f);
             float aimOffset = facingBackward ? 4f : 0f;
             if (faceTurnActive && faceTurnChangesDirection) {
                 float progress = Math.min(1f, faceTurnElapsed / faceTurnDuration);
@@ -831,6 +840,11 @@ public class MainActivity extends Activity {
                         paint.setStyle(Paint.Style.STROKE);
                         c.drawPath(shape, paint);
                         paint.setStyle(Paint.Style.FILL);
+                        if (Math.floorMod(seed, 7) == 2) {
+                            drawGroundDetail(c, centerTileX, centerTileY, seed, true);
+                        }
+                    } else if (Math.floorMod(seed, 9) == 3) {
+                        drawGroundDetail(c, centerTileX, centerTileY, seed, false);
                     }
 
                     if (!pathTile && Math.floorMod(hash(gx + 103, gz - 71), 57) == 4) {
@@ -874,7 +888,8 @@ public class MainActivity extends Activity {
             // overlays can never wash out or tint the whole structure.
             drawStreetLampIllumination(c);
             drawBuildingLocalLightOverlay(c);
-            drawOpaqueBuildingPass(c);
+            // Buildings stay beneath the ambient night mask; never repaint their
+            // day-lit textures after darkness has been composited.
             if (!flashlightOn) return;
 
             float length = Math.min(h * 0.70f, tileW * 8.0f);
@@ -1118,22 +1133,6 @@ public class MainActivity extends Activity {
             lightPaint.setXfermode(null);
         }
 
-        /**
-         * Repaint the visible opaque building faces after the additive light pass.
-         * Reuses the same depth order and pre-baked wall textures as the world pass.
-         */
-        private void drawOpaqueBuildingPass(Canvas c) {
-            entities.clear();
-            entityPoolCursor = 0;
-            addBuildingWalls();
-            Collections.sort(entities, DEPTH_ORDER);
-            for (Entity entity : entities) {
-                if (entity.kind == 3) drawBuildingWall(c, entity.seed);
-                else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
-                else if (entity.kind == 6) drawBuildingFoundation(c, entity.seed);
-            }
-        }
-
         private float sunSurfaceBrightness(float nx, float nz, float normalUp) {
             float solarPhase = (gameTimeHours - 6f) * ((float) Math.PI / 12f);
             float elevation = Math.max(0f, (float) Math.sin(solarPhase));
@@ -1205,7 +1204,7 @@ public class MainActivity extends Activity {
             }
             addBuildingWalls();
             addStreetLamps();
-            addEntity(px, pz, playerScreenY, 2, 0);
+            addEntity(px, pz, playerScreenY + tileH * 0.05f, 2, 0);
             Collections.sort(entities, DEPTH_ORDER);
             visibleEntityCount = entities.size();
             for (Entity entity : entities) {
@@ -1228,10 +1227,23 @@ public class MainActivity extends Activity {
                     float ax = buildingCornerX(b, side), az = buildingCornerZ(b, side);
                     float bx = buildingCornerX(b, next), bz = buildingCornerZ(b, next);
                     float mx = (ax + bx) * 0.5f, mz = (az + bz) * 0.5f;
-                    addEntity(mx, mz, projectY(mx, mz), 3, index * 4 + side);
+                    // A wall spans a depth interval. Sort it by its closest
+                    // ground edge rather than its midpoint, otherwise a nearby
+                    // hero can be painted behind the whole facade.
+                    float wallDepth = Math.max(projectY(ax, az), projectY(bx, bz));
+                    addEntity(mx, mz, wallDepth + 0.005f, 3, index * 4 + side);
                 }
-                addEntity(b.x, b.z, projectY(b.x, b.z) - 0.02f, 6, index);
-                addEntity(b.x, b.z, projectY(b.x, b.z), 4, index);
+                float farDepth = Float.POSITIVE_INFINITY;
+                float nearDepth = Float.NEGATIVE_INFINITY;
+                for (int corner = 0; corner < 4; corner++) {
+                    float cornerDepth = projectY(buildingCornerX(b, corner), buildingCornerZ(b, corner));
+                    farDepth = Math.min(farDepth, cornerDepth);
+                    nearDepth = Math.max(nearDepth, cornerDepth);
+                }
+                // The footprint belongs behind actors; the roof is sorted by
+                // the nearest ground edge so it cannot swallow a hero beside it.
+                addEntity(b.x, b.z, farDepth - 0.02f, 6, index);
+                addEntity(b.x, b.z, nearDepth + 0.01f, 4, index);
             }
         }
 
@@ -1353,11 +1365,65 @@ public class MainActivity extends Activity {
             p.setStrokeWidth(3f);
             p.setColor(Color.rgb(75, 61, 48));
             c.drawRect(1.5f, 1.5f, width - 1.5f, height - 1.5f, p);
-            p.setStrokeWidth(1.4f);
-            p.setColor(Color.argb(58, 55, 43, 34));
-            for (int row = 1; row <= 3; row++) {
-                float y = height * row / 4f;
-                c.drawLine(2f, y, width - 2f, y, p);
+            p.setStrokeWidth(1.35f);
+            if (style == 0) {
+                // Painted timber boards with slightly irregular seams.
+                p.setColor(Color.argb(52, 55, 43, 34));
+                for (int row = 1; row < 11; row++) {
+                    float y = row * height / 11f;
+                    c.drawLine(2f, y, width - 2f, y, p);
+                }
+                p.setStrokeWidth(2f);
+                p.setColor(Color.argb(34, 240, 219, 183));
+                for (int x = 24; x < width; x += 44) c.drawLine(x, 3f, x, height - 3f, p);
+            } else if (style == 1) {
+                // Offset brick courses and mortar joints.
+                p.setColor(Color.argb(66, 55, 43, 34));
+                for (int row = 1; row < 8; row++) {
+                    float y = row * height / 8f;
+                    c.drawLine(2f, y, width - 2f, y, p);
+                    float offset = (row & 1) == 0 ? 0f : 25f;
+                    for (float x = offset + 20f; x < width; x += 48f) {
+                        c.drawLine(x, y - height / 16f, x, y + height / 16f, p);
+                    }
+                }
+            } else if (style == 2) {
+                // Weathered stucco: low-contrast patches baked into the bitmap.
+                p.setStyle(Paint.Style.FILL);
+                for (int row = 0; row < 7; row++) {
+                    for (int col = 0; col < 5; col++) {
+                        int tone = Math.floorMod(row * 37 + col * 19 + side * 11, 5);
+                        if (tone == 0 || tone == 3) {
+                            p.setColor(Color.argb(13 + tone * 2, 67, 51, 38));
+                            float x = 8f + col * 31f + (row % 2) * 9f;
+                            float y = 8f + row * 29f;
+                            c.drawRoundRect(x, y, x + 16f + tone, y + 7f + tone,
+                                    3f, 3f, p);
+                        }
+                    }
+                }
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.2f);
+                p.setColor(Color.argb(42, 62, 49, 38));
+                for (int row = 1; row <= 3; row++) {
+                    float y = height * row / 4f;
+                    c.drawLine(2f, y, width - 2f, y, p);
+                }
+            } else {
+                // Dark half-timber framing over a lighter plaster face.
+                p.setColor(Color.argb(92, 62, 43, 31));
+                p.setStrokeWidth(7f);
+                c.drawLine(8f, 4f, 8f, height - 4f, p);
+                c.drawLine(width - 8f, 4f, width - 8f, height - 4f, p);
+                c.drawLine(width * 0.5f, 4f, width * 0.5f, height - 4f, p);
+                c.drawLine(4f, height * 0.32f, width - 4f, height * 0.32f, p);
+                c.drawLine(4f, height * 0.68f, width - 4f, height * 0.68f, p);
+                p.setStrokeWidth(1.2f);
+                p.setColor(Color.argb(35, 255, 238, 207));
+                for (int row = 1; row <= 4; row++) {
+                    float y = height * row / 5f;
+                    c.drawLine(12f, y, width - 12f, y, p);
+                }
             }
             p.setStyle(Paint.Style.FILL);
 
@@ -1486,13 +1552,17 @@ public class MainActivity extends Activity {
         private void drawBuildingRoof(Canvas c, int index) {
             Building b = BUILDINGS[index];
             float wallHeight = tileW * 1.55f * b.height;
+            int roofForm = Math.floorMod(index, 4);
+            float profile = roofForm == 0 ? 1.18f : roofForm == 1 ? 0.78f :
+                    roofForm == 2 ? 1.02f : 0.58f;
             float ridgeRise = b.height * (b.style == 1 ? 0.70f : b.style == 2 ? 0.74f :
-                    b.style == 3 ? 0.34f : 0.56f);
+                    b.style == 3 ? 0.34f : 0.56f) * profile;
             float ridgeHeight = wallHeight + tileW * ridgeRise;
-            // Small overhangs overlap the wall tops and meet at the ridge, avoiding
-            // hairline gaps caused by independently rasterized roof and wall edges.
-            float roofWidth = b.width * 0.5f + 0.16f;
-            float roofDepth = b.depth * 0.5f + 0.16f;
+            // Different roof overhangs and ridge lengths give the village varied
+            // silhouettes instead of repeating the same square gable on every lot.
+            float roofWidth = b.width * 0.5f + (roofForm == 1 ? 0.28f : 0.16f);
+            float roofDepth = b.depth * 0.5f + (roofForm == 3 ? 0.30f : 0.16f);
+            float ridgeSpan = roofForm == 2 ? roofWidth * 0.58f : roofWidth;
             for (int i = 0; i < 4; i++) {
                 float lx = (i == 1 || i == 2) ? roofWidth : -roofWidth;
                 float lz = i >= 2 ? roofDepth : -roofDepth;
@@ -1501,10 +1571,10 @@ public class MainActivity extends Activity {
                 roofPointX[i] = projectX(wx, wz);
                 roofPointY[i] = projectY(wx, wz) - wallHeight;
             }
-            float ridgeAx = b.x - b.cosRotation * roofWidth;
-            float ridgeAz = b.z - b.sinRotation * roofWidth;
-            float ridgeBx = b.x + b.cosRotation * roofWidth;
-            float ridgeBz = b.z + b.sinRotation * roofWidth;
+            float ridgeAx = b.x - b.cosRotation * ridgeSpan;
+            float ridgeAz = b.z - b.sinRotation * ridgeSpan;
+            float ridgeBx = b.x + b.cosRotation * ridgeSpan;
+            float ridgeBz = b.z + b.sinRotation * ridgeSpan;
             float rax = projectX(ridgeAx, ridgeAz), ray = projectY(ridgeAx, ridgeAz) - ridgeHeight;
             float rbx = projectX(ridgeBx, ridgeBz), rby = projectY(ridgeBx, ridgeBz) - ridgeHeight;
             // Close both gable ends first; roof slopes are then drawn over their
@@ -1788,6 +1858,28 @@ public class MainActivity extends Activity {
             paint.setColor(Color.argb(115, 209, 211, 172));
             paint.setStrokeWidth(Math.max(1f, density));
             c.drawLine(x - r * 0.55f, base - r * 0.56f, x + r * 0.14f, base - r * 0.82f, paint);
+        }
+
+        private void drawGroundDetail(Canvas c, float x, float y, int seed, boolean pathTile) {
+            float d = density;
+            if (pathTile) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(0.7f, d * 0.8f));
+                paint.setColor(Color.argb(44, 78, 57, 37));
+                float shift = (Math.floorMod(seed, 5) - 2) * d * 2f;
+                c.drawLine(x - d * 8f, y + shift, x + d * 5f, y + shift - d, paint);
+                c.drawLine(x + d * 2f, y + d * 4f, x + d * 10f, y + d * 3f, paint);
+            } else {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(Math.max(0.8f, d));
+                paint.setColor(Color.argb(75, 43, 78, 40));
+                float spread = (Math.floorMod(seed, 4) + 3f) * d;
+                c.drawLine(x - spread, y + d * 3f, x - spread - d * 2f, y - d * 3f, paint);
+                c.drawLine(x, y + d * 3f, x + d, y - d * 4f, paint);
+                c.drawLine(x + spread, y + d * 3f, x + spread + d * 2f, y - d * 2f, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
         }
 
         private void drawFlower(Canvas c, float x, float y, int seed) {
@@ -2152,11 +2244,11 @@ public class MainActivity extends Activity {
         }
 
         private float projectX(float x, float z) {
-            return centerX + (x - cameraWorldX) * projXX + (z - cameraWorldZ) * projXZ;
+            return centerX + (x - cameraWorldX) * projXX + (z - cameraWorldZ) * projXZ + cameraSwayX;
         }
 
         private float projectY(float x, float z) {
-            return centerY + (x - cameraWorldX) * projYX + (z - cameraWorldZ) * projYZ;
+            return centerY + (x - cameraWorldX) * projYX + (z - cameraWorldZ) * projYZ + cameraSwayY;
         }
 
         private boolean isPath(int x, int z) {

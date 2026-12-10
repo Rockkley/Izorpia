@@ -1,3 +1,13 @@
+## 0.2.3-prototype — Closer camera, stable forward gait and complete street dressing
+
+- Tightened the orthographic camera from 9.5 to 8.2 and shortened its orbit offset proportionally, preserving the existing isometric angle and follow behavior.
+- Widened the sidewalks from narrow 0.42-unit strips to 1.55-unit pedestrian walkways and made the curbs more substantial.
+- Added four street benches, four raised flower planters, four public waste bins and four direction signs around the central streets. Added shopfront signboards to selected house facades.
+- Added static collision volumes to the new street furniture so the player cannot walk through benches, planters, bins or signposts.
+- Improved sprite alignment beyond a shared atlas crop: each walk/run pose now calculates a torso-band alpha centroid and offsets the sprite to keep the body center stable while arms and legs swing. This specifically targets residual horizontal jitter in the forward/back movement atlases.
+- Increased Android prototype version to 0.2.3 (version code 5).
+- Validation: Godot editor parse, headless scene-start smoke test and ARM64 Android export are required in CI. Device-level visual/FPS validation remains separate.
+
 ## 0.2.2-prototype — Camera, scale, animation stability and controls
 
 - Brought the orthographic camera closer (size 12.0 → 9.5) and shortened its orbit offset proportionally.

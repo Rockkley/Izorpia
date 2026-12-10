@@ -1,9 +1,9 @@
 extends CanvasLayer
 
-var player: CharacterBody3D
-var world: Node3D
+var player: Variant
+var world: Variant
 
-func setup(target_player: CharacterBody3D, target_world: Node3D) -> void:
+func setup(target_player: Variant, target_world: Variant) -> void:
     player = target_player
     world = target_world
     _build_ui()

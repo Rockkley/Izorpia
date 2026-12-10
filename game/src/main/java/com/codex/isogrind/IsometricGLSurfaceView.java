@@ -155,7 +155,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         @Override public void onDrawFrame(GL10 ignored) {
-            if (!ready) return;
+            if (!ready || failed) return;
+            try {
             long now = System.nanoTime();
             float dt = lastFrameNs == 0L ? 0.016f :
                     Math.min(0.05f, (now - lastFrameNs) / 1_000_000_000f);

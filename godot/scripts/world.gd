@@ -6,8 +6,8 @@ const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 # Match the old renderer's lower camera elevation while reducing physical distance.
-const CAMERA_OFFSET := Vector3(8.5, 8.7, 8.5)
-const CAMERA_SIZE := 9.5
+const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
+const CAMERA_SIZE := 8.2
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
@@ -43,6 +43,7 @@ func _ready() -> void:
     _make_village()
     _make_trees()
     _make_lamps()
+    _make_street_furniture()
     _combine_static_geometry()
     _make_camera()
     var hud: CanvasLayer = (load("res://scripts/hud.gd") as Script).new()
@@ -161,10 +162,11 @@ func _make_terrain() -> void:
         _box(self, Vector3(lane, 0.005, 0), Vector3(6.8, 0.05, 132), road, "NorthSouthRoad")
         _box(self, Vector3(0, 0.008, lane), Vector3(132, 0.05, 6.8), road, "EastWestRoad")
         for side in [-1.0, 1.0]:
-            _box(self, Vector3(lane + side * 3.65, 0.025, 0), Vector3(0.42, 0.10, 132), sidewalk, "Sidewalk")
-            _box(self, Vector3(0, 0.025, lane + side * 3.65), Vector3(132, 0.10, 0.42), sidewalk, "Sidewalk")
-            _box(self, Vector3(lane + side * 3.42, 0.055, 0), Vector3(0.12, 0.13, 132), curb, "Curb")
-            _box(self, Vector3(0, 0.055, lane + side * 3.42), Vector3(132, 0.13, 0.12), curb, "Curb")
+            # A full pedestrian strip, not the narrow decorative sliver used before.
+            _box(self, Vector3(lane + side * 4.35, 0.025, 0), Vector3(1.55, 0.12, 132), sidewalk, "Sidewalk")
+            _box(self, Vector3(0, 0.025, lane + side * 4.35), Vector3(132, 0.12, 1.55), sidewalk, "Sidewalk")
+            _box(self, Vector3(lane + side * 3.48, 0.065, 0), Vector3(0.18, 0.16, 132), curb, "Curb")
+            _box(self, Vector3(0, 0.065, lane + side * 3.48), Vector3(132, 0.16, 0.18), curb, "Curb")
 
     var marking := _mat(Color("#d8d0b5"), 0.8)
     for offset in range(-60, 61, 12):
@@ -350,6 +352,17 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     _box(root, Vector3(width * 0.28, height + width * 0.28, depth * 0.2),
         Vector3(0.38, 0.9, 0.42), chimney, "Chimney")
 
+    # Every third facade becomes a small shopfront with a projecting signboard.
+    if index % 3 == 1:
+        var sign_frame := _mat(Color("#493d32"), 0.8)
+        var sign_face := _mat(Color("#d8c49a"), 0.82)
+        _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.12),
+            Vector3(width * 0.62, 0.48, 0.14), sign_frame, "ShopSignFrame")
+        _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.205),
+            Vector3(width * 0.53, 0.31, 0.035), sign_face, "ShopSignFace")
+        _box(root, Vector3(0, height * 0.76 + 0.13, -depth * 0.5 - 0.23),
+            Vector3(width * 0.40, 0.035, 0.025), roof, "ShopSignStripe")
+
 func _make_trees() -> void:
     var trunk_mat := _mat(Color("#604630"), 1.0)
     var leaf_mats := [_mat(Color("#34583a"), 1.0), _mat(Color("#496e43"), 1.0), _mat(Color("#627b48"), 1.0)]
@@ -415,6 +428,112 @@ func _make_lamps() -> void:
             light.shadow_enabled = false
             post.add_child(light)
             lamps.append(light)
+
+func _make_street_furniture() -> void:
+    var wood := _mat(Color("#765238"), 0.86)
+    var dark_wood := _mat(Color("#503b2d"), 0.9)
+    var metal := _mat(Color("#394746"), 0.48, 0.55)
+    var stone := _mat(Color("#888477"), 0.95)
+    var soil := _mat(Color("#493d30"), 1.0)
+    var leaves := [_mat(Color("#476c3c")), _mat(Color("#5c8045")), _mat(Color("#718d4d"))]
+    var sign_face := _mat(Color("#d8c49a"), 0.82)
+    var sign_color := _mat(Color("#41665f"), 0.78)
+
+    # Benches are placed along the widened sidewalks, clear of lamp posts.
+    _make_bench(Vector3(-4.35, 0, -15), PI * 0.5, wood, dark_wood, metal)
+    _make_bench(Vector3(4.35, 0, 15), PI * 0.5, wood, dark_wood, metal)
+    _make_bench(Vector3(-15, 0, 4.35), 0.0, wood, dark_wood, metal)
+    _make_bench(Vector3(15, 0, -4.35), 0.0, wood, dark_wood, metal)
+
+    # Raised flower beds add color at the corners of the central blocks.
+    _make_planter(Vector3(4.35, 0, -13), stone, soil, leaves)
+    _make_planter(Vector3(-4.35, 0, 13), stone, soil, leaves)
+    _make_planter(Vector3(-13, 0, -4.35), stone, soil, leaves)
+    _make_planter(Vector3(13, 0, 4.35), stone, soil, leaves)
+
+    # Waste bins are near crossings, but not on the road's clear walking line.
+    _make_trash_bin(Vector3(-4.35, 0, -7.0), metal, stone)
+    _make_trash_bin(Vector3(4.35, 0, 7.0), metal, stone)
+    _make_trash_bin(Vector3(-7.0, 0, 4.35), metal, stone)
+    _make_trash_bin(Vector3(7.0, 0, -4.35), metal, stone)
+
+    # Direction boards mark the approaches to the town center.
+    _make_wayfinding_sign(Vector3(-4.35, 0, -29), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(4.35, 0, 29), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(-29, 0, 4.35), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(29, 0, -4.35), sign_color, sign_face, metal)
+
+func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3) -> void:
+    var body := StaticBody3D.new()
+    body.name = "PropCollision"
+    var shape := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = size
+    shape.shape = box
+    shape.position = local_position
+    body.add_child(shape)
+    parent.add_child(body)
+
+func _make_bench(position: Vector3, rotation_y: float, wood: Material,
+        dark_wood: Material, metal: Material) -> void:
+    var root := Node3D.new()
+    root.name = "StreetBench"
+    root.position = position
+    root.rotation.y = rotation_y
+    add_child(root)
+    _box(root, Vector3(0, 0.48, 0), Vector3(1.85, 0.14, 0.52), wood, "Seat")
+    _box(root, Vector3(0, 0.91, 0.20), Vector3(1.85, 0.62, 0.12), dark_wood, "Backrest")
+    for x in [-0.68, 0.68]:
+        _box(root, Vector3(x, 0.22, 0), Vector3(0.12, 0.46, 0.42), metal, "Leg")
+        _box(root, Vector3(x, 0.69, 0.18), Vector3(0.12, 0.48, 0.10), metal, "BackSupport")
+    _add_prop_collision(root, Vector3(0, 0.50, 0), Vector3(1.95, 1.10, 0.72))
+
+func _make_planter(position: Vector3, stone: Material, soil: Material,
+        leaves: Array) -> void:
+    var root := Node3D.new()
+    root.name = "FlowerPlanter"
+    root.position = position
+    add_child(root)
+    _box(root, Vector3(0, 0.36, 0), Vector3(1.20, 0.72, 0.92), stone, "PlanterBody")
+    _box(root, Vector3(0, 0.75, 0), Vector3(1.08, 0.08, 0.80), soil, "PlanterSoil")
+    for i in range(5):
+        var x := -0.40 + float(i) * 0.20
+        var flower := SphereMesh.new()
+        flower.radius = 0.20
+        flower.height = 0.38
+        _mesh(root, flower, Vector3(x, 0.96 + float(i % 2) * 0.08, 0.0), leaves[i % leaves.size()], "PlanterPlant")
+        var bloom := SphereMesh.new()
+        bloom.radius = 0.075
+        bloom.height = 0.12
+        _mesh(root, bloom, Vector3(x, 1.15 + float(i % 2) * 0.08, 0.0), _mat(Color("#d49b83") if i % 2 == 0 else Color("#e2c27b")), "Flower")
+    _add_prop_collision(root, Vector3(0, 0.42, 0), Vector3(1.30, 0.90, 1.02))
+
+func _make_trash_bin(position: Vector3, metal: Material, stone: Material) -> void:
+    var root := Node3D.new()
+    root.name = "StreetWasteBin"
+    root.position = position
+    add_child(root)
+    _box(root, Vector3(0, 0.48, 0), Vector3(0.52, 0.92, 0.52), metal, "BinBody")
+    _box(root, Vector3(0, 0.97, 0), Vector3(0.62, 0.12, 0.62), stone, "BinLid")
+    _box(root, Vector3(0, 0.78, -0.267), Vector3(0.22, 0.08, 0.025), stone, "BinSlot")
+    _add_prop_collision(root, Vector3(0, 0.50, 0), Vector3(0.68, 1.08, 0.68))
+
+func _make_wayfinding_sign(position: Vector3, board_material: Material,
+        face_material: Material, metal: Material) -> void:
+    var root := Node3D.new()
+    root.name = "StreetDirectionSign"
+    root.position = position
+    add_child(root)
+    var post := CylinderMesh.new()
+    post.top_radius = 0.055
+    post.bottom_radius = 0.075
+    post.height = 2.10
+    _mesh(root, post, Vector3(0, 1.05, 0), metal, "SignPost")
+    _box(root, Vector3(0, 1.63, 0), Vector3(1.05, 0.72, 0.14), board_material, "SignBoard")
+    _box(root, Vector3(0, 1.63, -0.085), Vector3(0.90, 0.56, 0.035), face_material, "SignFace")
+    _box(root, Vector3(0, 1.80, -0.11), Vector3(0.54, 0.045, 0.02), board_material, "SignLine")
+    _box(root, Vector3(-0.12, 1.65, -0.11), Vector3(0.42, 0.035, 0.02), board_material, "SignLine")
+    _add_prop_collision(root, Vector3(0, 0.92, 0), Vector3(1.12, 1.92, 0.28))
 
 func _make_camera() -> void:
     camera = Camera3D.new()

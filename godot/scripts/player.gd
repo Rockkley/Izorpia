@@ -172,8 +172,8 @@ func _update_sprite(running: bool) -> void:
         var t := clampf(side_turn_elapsed / side_turn_duration, 0.0, 1.0)
         if turn_around_active:
             var cycle_position := minf(3.999, t * 4.0)
-            var cycle_progress := cycle_position - floor(cycle_position)
-            var phase := cycle_progress * 2.0 if cycle_progress < 0.5 else (1.0 - cycle_progress) * 2.0
+            var cycle_progress: float = cycle_position - floor(cycle_position)
+            var phase: float = cycle_progress * 2.0 if cycle_progress < 0.5 else (1.0 - cycle_progress) * 2.0
             var start_frame := 11.0 if camera_front else 0.0
             var middle_frame := 9.0 if camera_front else 2.0
             _set_frame(turn_frames, roundi(lerpf(start_frame, middle_frame, phase)))

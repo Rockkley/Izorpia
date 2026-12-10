@@ -84,7 +84,7 @@ func _build_character() -> void:
     right_leg = _limb(Vector3(0.17, 0.52, 0), 0.19, 0.75, pants, pants)
     flashlight = SpotLight3D.new()
     flashlight.position = Vector3(0, 1.4, 0.35)
-    flashlight.rotation.x = -0.18
+    flashlight.rotation = Vector3(-0.18, PI, 0)
     flashlight.light_energy = 3.0
     flashlight.spot_range = 13.0
     flashlight.spot_angle = 34.0

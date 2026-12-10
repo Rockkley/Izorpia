@@ -1,4 +1,14 @@
 ## 2026-12-09 — Cached village rendering, world-space light and sprite order correction
+
+## 2026-12-10 — Night rendering, depth sorting, camera sway and village materials
+- Fixed the night-lighting order: removed the post-lighting opaque house redraw that was repainting roofs and walls at daytime brightness above the night mask. Houses now receive the same ambient darkness as the terrain, player and vegetation; street-lamp and flashlight bounce remain additive.
+- Improved wall occlusion depth. Each facade is sorted using the nearer of its two ground-edge endpoints instead of only its midpoint, reducing cases where the player sprite is incorrectly drawn behind a nearby wall. The player depth anchor now includes the sprite's ground-contact offset.
+- Added a subtle camera sway: very small continuous idle movement and a slightly stronger, movement-speed-dependent sway while walking or running. The sway is applied to world projection, so the scene layers remain aligned.
+- Reworked the village footprint proportions: houses now have more varied widths, depths, heights and rotations. Roof silhouettes use several ridge-height, overhang and ridge-span profiles rather than one repeated shape.
+- Expanded the pre-baked facade materials with distinct painted-board, brick-course, weathered-stucco and half-timber patterns. Added deterministic grass tufts and worn path marks to break up the flat ground tiles.
+- Lighting and shadows still use the existing Android Canvas/isometric renderer: world-space sun direction, projected cast shadows, ambient night compositing, projected lamp pools and facing-aware facade bounce. This is improved 2.5D rendering, not a true 3D scene with a depth buffer, physically based materials or shadow maps; a real 3D migration remains a separate engine project.
+- Validation pending: Android CI package build is required; in-device visual checks are still needed for camera feel, night brightness, facade/player occlusion, and performance in dense areas.
+
 - Cached all 16 wall variants (four architectural styles × four facade sides) as small bitmaps. A visible wall is now rendered as a single affine bitmap draw instead of rebuilding its masonry lines, doors, window frames and panel outlines on every frame. This directly targets the extra Canvas workload inside the village.
 - Pre-rendered the eight deterministic tree-art variants once; per-frame tree rendering now draws one cached sprite while keeping its directional ground shadow dynamic.
 - Precomputed each building's rotation sine/cosine and four rotated footprint corners. Collision checks, culling, wall geometry and shadow projection reuse those values instead of repeatedly evaluating trigonometric functions.

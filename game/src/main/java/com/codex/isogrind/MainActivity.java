@@ -462,7 +462,7 @@ public class MainActivity extends Activity {
 
             playerScreenX = projectX(px, pz);
             playerScreenY = projectY(px, pz);
-            if (glWorld != null) {
+            if (glWorld != null && !glWorld.hasFailed()) {
                 boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
                 glWorld.setGameState(px, pz, cameraWorldX, cameraWorldZ, cameraStep,
                         headingStep + (facingBackward ? 4f : 0f), flashlightAimStep,

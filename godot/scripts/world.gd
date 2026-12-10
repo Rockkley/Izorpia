@@ -6,8 +6,8 @@ const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 # Match the old renderer's lower camera elevation while reducing physical distance.
-const CAMERA_OFFSET := Vector3(10.18, 10.4, 10.18)
-const CAMERA_SIZE := 12.0
+const CAMERA_OFFSET := Vector3(8.5, 8.7, 8.5)
+const CAMERA_SIZE := 9.5
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
@@ -194,9 +194,9 @@ func _make_village() -> void:
                 index += 1
 
 func _add_city_house(position_2d: Vector2, index: int) -> void:
-    var widths := [4.6, 5.2, 4.1, 5.8, 4.8]
-    var depths := [4.8, 5.5, 4.4, 6.0, 5.0]
-    var heights := [1.45, 1.65, 1.35, 1.8, 1.55]
+    var widths := [5.8, 6.4, 5.4, 6.8, 6.0]
+    var depths := [6.0, 6.8, 5.8, 7.0, 6.2]
+    var heights := [2.55, 2.85, 2.4, 3.1, 2.65]
     var house := Node3D.new()
     house.name = "House_%02d" % index
     house.position = Vector3(position_2d.x, 0, position_2d.y)
@@ -278,14 +278,14 @@ func _build_park(center: Vector2) -> void:
             tree.position = Vector3(x, 0, z)
             root.add_child(tree)
             var trunk := CylinderMesh.new()
-            trunk.top_radius = 0.12
-            trunk.bottom_radius = 0.18
-            trunk.height = 1.8
-            _mesh(tree, trunk, Vector3(0, 0.9, 0), _mat(Color("#604630")), "ParkTreeTrunk")
+            trunk.top_radius = 0.14
+            trunk.bottom_radius = 0.21
+            trunk.height = 2.2
+            _mesh(tree, trunk, Vector3(0, 1.1, 0), _mat(Color("#604630")), "ParkTreeTrunk")
             var crown := SphereMesh.new()
-            crown.radius = 1.25
-            crown.height = 2.5
-            _mesh(tree, crown, Vector3(0, 2.2, 0), _mat(Color("#3e663e")), "ParkTreeCrown")
+            crown.radius = 1.45
+            crown.height = 2.9
+            _mesh(tree, crown, Vector3(0, 2.85, 0), _mat(Color("#3e663e")), "ParkTreeCrown")
 
 func _build_market(center: Vector2) -> void:
     var root := Node3D.new()
@@ -337,13 +337,13 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var right := _box(root, Vector3(width * 0.235, roof_y, 0), Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofRight")
     right.rotation.z = slope
     var door_mat := _mat(Color("#49372b"), 0.8)
-    _box(root, Vector3(0, 0.62, -depth * 0.5 - 0.025), Vector3(0.72, 1.18, 0.08), door_mat, "Door")
+    _box(root, Vector3(0, 0.98, -depth * 0.5 - 0.025), Vector3(0.92, 1.92, 0.08), door_mat, "Door")
     var glass := _mat(Color("#7fa6a5"), 0.2, 0.25)
     glass.emission_enabled = true
     glass.emission = Color("#243f48")
     for side in [-1.0, 1.0]:
         _box(root, Vector3(side * width * 0.27, height * 0.62, -depth * 0.5 - 0.035),
-            Vector3(0.78, 0.62, 0.06), glass, "Window")
+            Vector3(0.98, 0.88, 0.06), glass, "Window")
         _box(root, Vector3(side * width * 0.27, height * 0.62, depth * 0.5 + 0.035),
             Vector3(0.78, 0.62, 0.06), glass, "WindowBack")
     var chimney := _mat(Color("#76695c"), 1.0)
@@ -369,17 +369,17 @@ func _make_trees() -> void:
         tree.position = Vector3(p.x, 0, p.y)
         add_child(tree)
         var trunk := CylinderMesh.new()
-        trunk.top_radius = 0.12
-        trunk.bottom_radius = 0.19
-        trunk.height = 1.8
-        _mesh(tree, trunk, Vector3(0, 0.9, 0), trunk_mat, "Trunk")
+        trunk.top_radius = 0.14
+        trunk.bottom_radius = 0.21
+        trunk.height = 2.2
+        _mesh(tree, trunk, Vector3(0, 1.1, 0), trunk_mat, "Trunk")
         var crown := SphereMesh.new()
-        crown.radius = 1.0
-        crown.height = 2.0
-        var crown_node := _mesh(tree, crown, Vector3(0, 2.05, 0), leaf_mats[i % 3], "Crown")
+        crown.radius = 1.3
+        crown.height = 2.6
+        var crown_node := _mesh(tree, crown, Vector3(0, 2.8, 0), leaf_mats[i % 3], "Crown")
         crown_node.scale = Vector3(1.0, 1.1, 0.95)
-        var crown2 := _mesh(tree, crown, Vector3(0.55, 2.35, 0.2), leaf_mats[(i+1) % 3], "CrownDetail")
-        crown2.scale = Vector3(0.65, 0.7, 0.7)
+        var crown2 := _mesh(tree, crown, Vector3(0.62, 3.05, 0.22), leaf_mats[(i+1) % 3], "CrownDetail")
+        crown2.scale = Vector3(0.70, 0.75, 0.75)
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#333b3a"), 0.45, 0.7)
@@ -396,19 +396,19 @@ func _make_lamps() -> void:
         post.position = Vector3(p.x, 0, p.y)
         add_child(post)
         var pole := CylinderMesh.new()
-        pole.top_radius = 0.045
-        pole.bottom_radius = 0.075
-        pole.height = 2.45
-        _mesh(post, pole, Vector3(0, 1.22, 0), metal, "Pole")
+        pole.top_radius = 0.055
+        pole.bottom_radius = 0.09
+        pole.height = 3.2
+        _mesh(post, pole, Vector3(0, 1.6, 0), metal, "Pole")
         var bulb := SphereMesh.new()
-        bulb.radius = 0.18
-        bulb.height = 0.36
-        _mesh(post, bulb, Vector3(0, 2.48, 0), glow, "Bulb")
+        bulb.radius = 0.23
+        bulb.height = 0.46
+        _mesh(post, bulb, Vector3(0, 3.24, 0), glow, "Bulb")
         # Six unshadowed point lights preserve the night-time look without
         # the cost of twelve per-pixel lights and two additional shadow maps.
         if i % 2 == 0:
             var light := OmniLight3D.new()
-            light.position.y = 2.45
+            light.position.y = 3.2
             light.light_color = Color("#ffd19a")
             light.light_energy = 1.0
             light.omni_range = 7.5

@@ -80,7 +80,7 @@ func _ready() -> void:
 
     flashlight = SpotLight3D.new()
     flashlight.position = Vector3(0.0, 1.35, 0.28)
-    flashlight.rotation = Vector3(-0.18, PI, 0.0)
+    flashlight.rotation = Vector3(-0.18, 0.0, 0.0)
     flashlight.light_energy = 3.0
     flashlight.spot_range = 13.0
     flashlight.spot_angle = 34.0
@@ -111,8 +111,13 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
     var image := texture.get_image()
     var width: int = image.get_width()
     var height: int = image.get_height()
-    var total_height: float = 0.0
+    var cells: Array[Dictionary] = []
+    var common_bounds := Rect2i()
+    var has_bounds := false
 
+    # Every pose in one atlas must share an identical canvas and anchor.
+    # Cropping each frame independently makes Sprite3D bounds and center jump
+    # as arms and legs move, which reads as visible shaking.
     for row in range(rows):
         var top: int = roundi(float(row * height) / float(rows))
         var bottom: int = roundi(float((row + 1) * height) / float(rows))
@@ -124,34 +129,31 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
             if used.size.x <= 0 or used.size.y <= 0:
                 used = Rect2i(0, 0, cell.get_width(), cell.get_height())
 
-            # Keep one GPU atlas per source sheet instead of creating a separate
-            # ImageTexture for every frame. This substantially reduces texture
-            # allocations and upload overhead on mobile devices.
-            var atlas_frame := AtlasTexture.new()
-            atlas_frame.atlas = texture
-            atlas_frame.region = Rect2(
-                float(left + used.position.x),
-                float(top + used.position.y),
-                float(used.size.x),
-                float(used.size.y)
-            )
-            atlas_frame.filter_clip = true
+            common_bounds = used if not has_bounds else common_bounds.merge(used)
+            has_bounds = true
+            cells.append({"left": left, "top": top})
 
-            var frame_height: int = used.size.y
-            var frame_width: int = used.size.x
-            total_height += float(frame_height)
-            result.append({
-                "texture": atlas_frame,
-                "height": frame_height,
-                "width": frame_width,
-                # Original SpriteFrame anchored each pose to the torso center.
-                # The crop center is a stable fallback for these centered atlases.
-                "anchor_x": float(frame_width) * 0.5
-            })
+    if not has_bounds:
+        return result
 
-    var reference_height: float = total_height / maxf(1.0, float(result.size()))
-    for index in range(result.size()):
-        result[index]["reference_height"] = reference_height
+    var reference_height: float = float(common_bounds.size.y)
+    for cell_info in cells:
+        var atlas_frame := AtlasTexture.new()
+        atlas_frame.atlas = texture
+        atlas_frame.region = Rect2(
+            float(cell_info["left"]) + float(common_bounds.position.x),
+            float(cell_info["top"]) + float(common_bounds.position.y),
+            float(common_bounds.size.x),
+            float(common_bounds.size.y)
+        )
+        atlas_frame.filter_clip = true
+        result.append({
+            "texture": atlas_frame,
+            "height": common_bounds.size.y,
+            "width": common_bounds.size.x,
+            "reference_height": reference_height,
+            "anchor_x": float(common_bounds.size.x) * 0.5
+        })
     return result
 
 func _alpha_bounds(image: Image) -> Rect2i:
@@ -197,7 +199,19 @@ func _physics_process(delta: float) -> void:
         animation_frame = 0
         animation_accumulator = 0.0
 
+    _update_flashlight_aim()
     _update_sprite(running)
+
+func _update_flashlight_aim() -> void:
+    if flashlight == null:
+        return
+    var facing_step: float = heading_steps + (4.0 if facing_backward else 0.0)
+    var facing_angle: float = (facing_step - 1.0) * PI / 4.0
+    var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
+    flashlight.position = Vector3(forward.x * 0.28, 1.35, forward.z * 0.28)
+    # SpotLight3D emits along local -Z; rotate that axis to the current
+    # world-space facing direction, including reverse-facing mode.
+    flashlight.rotation = Vector3(-0.18, -facing_angle, 0.0)
 
 func _update_heading_animation(delta: float) -> void:
     if not heading_anim_active:

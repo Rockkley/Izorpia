@@ -7,12 +7,12 @@ This is a separate Godot 4.4.1 Mobile-renderer prototype. Its Android package ID
 - Procedural 3D village, roads, houses, church, market, park, trees and street lamps.
 - Original player sprite atlases from the legacy project, including idle, walk, run, 45-degree turn, 180-degree turn and forward/back-facing animations.
 - Legacy touch controls: 45-degree camera turns, reverse-facing toggle, hold-to-walk, hold-to-run, 180-degree turn and flashlight. Multitouch is handled by dedicated TouchScreenButton hit areas so movement and rotation can be held simultaneously.
-- Camera framing calibrated to the legacy sprite height; smooth follow and the original forward/reverse screen anchors. Camera orbit counter-rotates against the player's heading so forward movement remains aligned with the back-facing walk/run atlases.
+- Camera framing calibrated to the legacy sprite height; closer orthographic framing, smooth follow and the original forward/reverse screen anchors. Camera orbit counter-rotates against the player's heading so forward movement remains aligned with the back-facing walk/run atlases.
 - CharacterBody3D movement and collision.
 
 ## Mobile performance
 
-- Sprite frames use AtlasTexture regions instead of allocating an independent GPU texture for every frame.
+- Sprite frames use AtlasTexture regions instead of allocating an independent GPU texture for every frame. Every pose in a sheet shares one alpha-bounds canvas and stable anchor to prevent frame-to-frame sprite shifts.
 - Static meshes are combined into material- and spatial-chunk batches, reducing scene draw calls while preserving coarse frustum culling.
 - Materials are cached and shared by matching color/roughness/metalness settings.
 - The directional light uses one orthogonal shadow map instead of four cascades. Street lights have no shadow maps; the flashlight does not cast shadows.

@@ -1,3 +1,12 @@
+## 0.2.2-prototype — Camera, scale, animation stability and controls
+
+- Brought the orthographic camera closer (size 12.0 → 9.5) and shortened its orbit offset proportionally.
+- Increased residential building footprints and wall heights, enlarged doors/windows, raised and widened trees, and made street lamps taller/thicker so the scene reads at a more believable scale beside the 1.85-unit player sprite.
+- Fixed sprite-frame jitter: all frames from each atlas now use one shared alpha-bounds rectangle and stable center/foot anchor. Previously each pose was cropped independently, changing Sprite3D dimensions and center as limbs moved.
+- Rotated the 3D flashlight and its emitter offset from the player's interpolated world-facing heading, including reverse-facing mode.
+- Rebuilt HUD placement around viewport width/height constraints. The left pair and right triple are edge-anchored, buttons scale down on narrow screens, and the 180°/flashlight controls remain inside the viewport with separate touch hit areas.
+- Bumped Android prototype version to 0.2.2 (version code 4).
+
 # Changelog
 
 ## 0.2.0-prototype — 2026-12-10

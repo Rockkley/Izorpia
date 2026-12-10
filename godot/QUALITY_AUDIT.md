@@ -19,6 +19,12 @@ Scope: all Godot project scripts/settings and the legacy player-control, sprite-
 12. **Simultaneous touch input:** visible UI buttons now have dedicated invisible TouchScreenButton hit areas. Emulated mouse-from-touch is disabled to avoid duplicate input; several TouchScreenButtons can be held at once, allowing walk/run and turn buttons to be pressed with different fingers.
 13. **Thumb ergonomics / zoom:** main controls increased from 84 to 110 reference pixels, with wider spacing. Orthographic camera size reduced from 15 to 12 (25% more screen-space character scale), and camera offset shortened proportionally.
 
+14. **Sprite frame stability:** every frame in a given atlas now uses the union of alpha bounds across that sheet. This keeps frame canvas dimensions and horizontal/vertical anchors identical; the prior per-pose crop changed Sprite3D bounds as limbs moved and could make the character visibly shake.
+15. **World scale:** residential house width/depth and wall height, door/window dimensions, tree crown/trunk dimensions and lamp pole/bulb dimensions were increased relative to the 1.85-unit player sprite. Collision volumes follow the enlarged house footprint.
+16. **Flashlight orientation:** the spotlight's local -Z axis and emitter offset are updated from the interpolated player heading each physics tick, with a 180° facing offset in reverse-facing mode.
+17. **Camera zoom:** orthographic size reduced from 12.0 to 9.5 and camera offset shortened while preserving the viewing angle.
+18. **Responsive HUD:** control diameter is constrained by viewport height and available width; left and right clusters are anchored to opposite edges, with explicit gaps and independent 180°/flashlight placement. Visible controls and touch hit circles share the same computed geometry.
+
 ## Architecture assessment
 
 - The player controller owns movement state, facing state, turn timing and sprite selection.

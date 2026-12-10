@@ -120,31 +120,49 @@ func _layout_controls() -> void:
     if root == null:
         return
     var viewport_size := get_viewport().get_visible_rect().size
-    var d: float = viewport_size.y / 720.0
     var h: float = viewport_size.y
     var w: float = viewport_size.x
-    var radius: float = minf(BUTTON_RADIUS_FACTOR * d, h * 0.16)
-    var diameter: float = radius * 2.0
-    var row_y: float = h - radius - 18.0 * d
+    var scale_factor: float = h / 720.0
+    var margin: float = maxf(10.0, 18.0 * scale_factor)
+    var gap: float = maxf(7.0, 12.0 * scale_factor)
+    var cluster_gap: float = maxf(12.0, 20.0 * scale_factor)
+    var available: float = w - margin * 2.0 - gap * 4.0 - cluster_gap
+    var diameter: float = minf(132.0 * scale_factor, h * 0.18)
+    diameter = maxf(40.0, minf(diameter, available / 5.0))
+    var radius: float = diameter * 0.5
+    var row_y: float = h - margin - radius
 
-    # Wider spacing keeps the three right-side action zones distinct even
-    # after increasing their hit areas for thumbs and simultaneous touches.
-    _place("left", Vector2(66.0 * d, row_y), diameter)
-    _place("right", Vector2(192.0 * d, row_y), diameter)
-    _place("back", Vector2(w - 340.0 * d, row_y), diameter)
-    _place("walk", Vector2(w - 210.0 * d, row_y), diameter)
-    _place("run", Vector2(w - 80.0 * d, row_y), diameter)
+    # Left pair and right triple are independently anchored to screen edges.
+    # Diameter is constrained by both viewport dimensions, preventing visual
+    # circles and multitouch hit areas from overlapping or leaving the screen.
+    var left_x: float = margin + radius
+    var left_right_x: float = left_x + diameter + gap
+    var right_run_x: float = w - margin - radius
+    var right_walk_x: float = right_run_x - diameter - gap
+    var right_back_x: float = right_walk_x - diameter - gap
+    _place("left", Vector2(left_x, row_y), diameter)
+    _place("right", Vector2(left_right_x, row_y), diameter)
+    _place("back", Vector2(right_back_x, row_y), diameter)
+    _place("walk", Vector2(right_walk_x, row_y), diameter)
+    _place("run", Vector2(right_run_x, row_y), diameter)
 
-    var small_radius: float = minf(42.0 * d, radius * 0.78)
-    var around_y: float = row_y - radius - small_radius - 14.0 * d
-    _place("around", Vector2(w - 80.0 * d, around_y), small_radius * 2.0)
-    _place("light", Vector2(w - 50.0 * d, 105.0 * d), 48.0 * d)
+    var around_diameter: float = diameter * 0.88
+    var around_y: float = row_y - radius - around_diameter * 0.5 - gap
+    _place("around", Vector2(right_run_x, around_y), around_diameter)
+    var light_diameter: float = diameter * 0.82
+    _place("light", Vector2(w - margin - light_diameter * 0.5,
+        margin + light_diameter * 0.5), light_diameter)
+
+    compass.position = Vector2(margin, h * 0.44)
 
 func _place(key: String, center: Vector2, diameter: float) -> void:
     var button: Button = buttons[key]
+    button.custom_minimum_size = Vector2(diameter, diameter)
     button.size = Vector2(diameter, diameter)
     button.position = center - Vector2.ONE * (diameter * 0.5)
-    button.add_theme_font_size_override("font_size", 16 if key in ["back", "around", "light"] else 19)
+    var compact_label: bool = key in ["back", "around", "light"]
+    button.add_theme_font_size_override("font_size",
+        maxi(11, roundi(diameter * (0.135 if compact_label else 0.16))))
 
     var touch_button: TouchScreenButton = touch_buttons[key]
     touch_button.position = center

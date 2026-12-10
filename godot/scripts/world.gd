@@ -1,13 +1,7 @@
 extends Node3D
 
-const HOUSE_DATA := [
-    Vector4(-10.0, -8.0, 4.8, 4.2), Vector4(-4.2, -8.0, 3.7, 4.0),
-    Vector4(4.2, -8.0, 4.5, 4.1), Vector4(10.0, -8.0, 3.8, 5.0),
-    Vector4(-10.0, 8.0, 4.2, 5.1), Vector4(-4.2, 8.0, 4.7, 3.8),
-    Vector4(4.2, 8.0, 3.7, 4.6), Vector4(10.0, 8.0, 4.9, 4.1),
-    Vector4(-15.0, 0.0, 4.9, 4.3), Vector4(15.0, 0.0, 3.9, 5.1),
-    Vector4(-10.0, -16.0, 3.5, 4.5), Vector4(10.0, 16.0, 4.6, 3.7)
-]
+const CITY_LIMIT := 66.0
+const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 const CAMERA_OFFSET := Vector3(16.0, 19.0, 16.0)
@@ -83,33 +77,175 @@ func _make_environment() -> void:
 
 func _make_terrain() -> void:
     var grass := _mat(Color("#536f42"), 1.0)
-    _box(self, Vector3(0, -0.22, 0), Vector3(90, 0.4, 90), grass, "Ground")
+    _box(self, Vector3(0, -0.22, 0), Vector3(138, 0.4, 138), grass, "Ground")
     var ground_body := StaticBody3D.new()
     ground_body.position.y = -0.22
     var ground_shape := CollisionShape3D.new()
     var ground_box := BoxShape3D.new()
-    ground_box.size = Vector3(90, 0.4, 90)
+    ground_box.size = Vector3(138, 0.4, 138)
     ground_shape.shape = ground_box
     ground_body.add_child(ground_shape)
     add_child(ground_body)
+
     var road := _mat(Color("#77746a"), 0.96)
-    _box(self, Vector3(0, 0.005, 0), Vector3(7.0, 0.04, 62.0), road, "MainRoad")
-    _box(self, Vector3(0, 0.01, 0), Vector3(42.0, 0.045, 5.6), road, "CrossRoad")
-    var verge := _mat(Color("#8c8a7b"), 1.0)
-    _box(self, Vector3(-4.0, 0.015, 0), Vector3(0.25, 0.06, 62), verge)
-    _box(self, Vector3(4.0, 0.015, 0), Vector3(0.25, 0.06, 62), verge)
-    _box(self, Vector3(0, 0.02, -3.0), Vector3(42, 0.06, 0.22), verge)
-    _box(self, Vector3(0, 0.02, 3.0), Vector3(42, 0.06, 0.22), verge)
+    var sidewalk := _mat(Color("#aaa697"), 0.92)
+    var curb := _mat(Color("#c2bcae"), 0.9)
+    for lane in [-36.0, 0.0, 36.0]:
+        _box(self, Vector3(lane, 0.005, 0), Vector3(6.8, 0.05, 132), road, "NorthSouthRoad")
+        _box(self, Vector3(0, 0.008, lane), Vector3(132, 0.05, 6.8), road, "EastWestRoad")
+        for side in [-1.0, 1.0]:
+            _box(self, Vector3(lane + side * 3.65, 0.025, 0), Vector3(0.42, 0.10, 132), sidewalk, "Sidewalk")
+            _box(self, Vector3(0, 0.025, lane + side * 3.65), Vector3(132, 0.10, 0.42), sidewalk, "Sidewalk")
+            _box(self, Vector3(lane + side * 3.42, 0.055, 0), Vector3(0.12, 0.13, 132), curb, "Curb")
+            _box(self, Vector3(0, 0.055, lane + side * 3.42), Vector3(132, 0.13, 0.12), curb, "Curb")
+
+    var marking := _mat(Color("#d8d0b5"), 0.8)
+    for offset in range(-60, 61, 12):
+        _box(self, Vector3(0, 0.039, float(offset)), Vector3(0.16, 0.015, 4.5), marking, "RoadMark")
+        _box(self, Vector3(float(offset), 0.039, 0), Vector3(4.5, 0.015, 0.16), marking, "RoadMark")
 
 func _make_village() -> void:
-    for i in HOUSE_DATA.size():
-        var data: Vector4 = HOUSE_DATA[i]
-        var house := Node3D.new()
-        house.name = "House_%02d" % i
-        house.position = Vector3(data.x, 0, data.y)
-        house.rotation.y = [0.02, -0.06, 0.15, -0.03, -0.16, 0.04, -0.20, 0.08, 0.24, -0.18, -0.08, 0.19][i]
-        add_child(house)
-        _build_house(house, data.z, data.w, [1.55, 1.25, 1.42, 1.7][i % 4], i)
+    var index := 0
+    for x_index in range(LOT_CENTERS.size()):
+        for z_index in range(LOT_CENTERS.size()):
+            var center := Vector2(LOT_CENTERS[x_index], LOT_CENTERS[z_index])
+            if x_index == 1 and z_index == 1:
+                _build_church(center)
+                continue
+            if x_index == 2 and z_index == 2:
+                _build_park(center)
+                continue
+            if x_index == 0 and z_index == 2:
+                _build_market(center)
+                continue
+            _add_city_house(center + Vector2(-7.2, -7.2), index)
+            index += 1
+            _add_city_house(center + Vector2(7.2, 7.2), index)
+            index += 1
+            if (x_index + z_index) % 2 == 0:
+                _add_city_house(center + Vector2(-7.2, 7.2), index)
+                index += 1
+
+func _add_city_house(position_2d: Vector2, index: int) -> void:
+    var widths := [4.6, 5.2, 4.1, 5.8, 4.8]
+    var depths := [4.8, 5.5, 4.4, 6.0, 5.0]
+    var heights := [1.45, 1.65, 1.35, 1.8, 1.55]
+    var house := Node3D.new()
+    house.name = "House_%02d" % index
+    house.position = Vector3(position_2d.x, 0, position_2d.y)
+    var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12]
+    house.rotation.y = rotations[index % rotations.size()]
+    add_child(house)
+    _build_house(house, widths[index % widths.size()], depths[index % depths.size()], heights[index % heights.size()], index)
+
+func _build_church(center: Vector2) -> void:
+    var root := Node3D.new()
+    root.name = "OldChurch"
+    root.position = Vector3(center.x, 0, center.y)
+    add_child(root)
+    var stone := _mat(Color("#c1b79f"), 0.9)
+    var roof := _mat(Color("#514d4a"), 0.84)
+    var dark := _mat(Color("#49382c"), 0.85)
+    var glass := _mat(Color("#668b91"), 0.25)
+    _box(root, Vector3(0, 2.6, 0), Vector3(9.5, 5.2, 12.0), stone, "ChurchHall")
+    var hall_collision := StaticBody3D.new()
+    var hall_shape := CollisionShape3D.new()
+    var hall_box := BoxShape3D.new()
+    hall_box.size = Vector3(9.5, 5.2, 12.0)
+    hall_shape.shape = hall_box
+    hall_shape.position.y = 2.6
+    hall_collision.add_child(hall_shape)
+    root.add_child(hall_collision)
+    var left := _box(root, Vector3(-2.25, 5.65, 0), Vector3(5.7, 0.2, 12.5), roof, "ChurchRoofLeft")
+    left.rotation.z = -0.55
+    var right := _box(root, Vector3(2.25, 5.65, 0), Vector3(5.7, 0.2, 12.5), roof, "ChurchRoofRight")
+    right.rotation.z = 0.55
+    _box(root, Vector3(0, 1.2, -6.08), Vector3(1.55, 2.4, 0.14), dark, "ChurchDoor")
+    for side in [-1.0, 1.0]:
+        _box(root, Vector3(side * 3.0, 3.2, -6.12), Vector3(1.0, 1.7, 0.12), glass, "ChurchWindow")
+    _box(root, Vector3(0, 7.2, -3.7), Vector3(3.1, 4.0, 3.1), stone, "BellTower")
+    var tower_roof := ConeMesh.new()
+    tower_roof.bottom_radius = 2.15
+    tower_roof.top_radius = 0.0
+    tower_roof.height = 3.0
+    _mesh(root, tower_roof, Vector3(0, 10.7, -3.7), roof, "BellTowerRoof")
+    _box(root, Vector3(0, 12.9, -3.7), Vector3(0.22, 1.4, 0.22), dark, "ChurchCrossVertical")
+    _box(root, Vector3(0, 13.15, -3.7), Vector3(0.85, 0.20, 0.22), dark, "ChurchCrossHorizontal")
+
+func _build_park(center: Vector2) -> void:
+    var root := Node3D.new()
+    root.name = "TownPark"
+    root.position = Vector3(center.x, 0, center.y)
+    add_child(root)
+    var grass := _mat(Color("#66804a"), 1.0)
+    var path := _mat(Color("#b4aa92"), 0.95)
+    var stone := _mat(Color("#827f75"), 0.9)
+    var water := _mat(Color("#5c9b9e"), 0.2)
+    water.metallic = 0.15
+    _box(root, Vector3(0, 0.05, 0), Vector3(20, 0.12, 20), grass, "ParkLawn")
+    _box(root, Vector3(0, 0.13, 0), Vector3(2.2, 0.08, 20), path, "ParkPathNorthSouth")
+    _box(root, Vector3(0, 0.14, 0), Vector3(20, 0.08, 2.2), path, "ParkPathEastWest")
+    _box(root, Vector3(0, 0.32, 0), Vector3(4.4, 0.45, 4.4), stone, "FountainBase")
+    var basin := CylinderMesh.new()
+    basin.top_radius = 1.85
+    basin.bottom_radius = 1.95
+    basin.height = 0.38
+    _mesh(root, basin, Vector3(0, 0.72, 0), stone, "FountainBasin")
+    var pool := CylinderMesh.new()
+    pool.top_radius = 1.62
+    pool.bottom_radius = 1.62
+    pool.height = 0.035
+    _mesh(root, pool, Vector3(0, 0.93, 0), water, "FountainWater")
+    var jet := CylinderMesh.new()
+    jet.top_radius = 0.06
+    jet.bottom_radius = 0.11
+    jet.height = 1.3
+    _mesh(root, jet, Vector3(0, 1.55, 0), water, "FountainJet")
+    for side in [-1.0, 1.0]:
+        for axis in [-1.0, 1.0]:
+            var bench := _box(root, Vector3(side * 6.8, 0.55, axis * 5.2), Vector3(2.5, 0.22, 0.65), _mat(Color("#70513a"), 0.8), "ParkBench")
+            bench.rotation.y = 0.4 if side == axis else -0.4
+    for x in [-8.0, 8.0]:
+        for z in [-8.0, 8.0]:
+            var tree := Node3D.new()
+            tree.position = Vector3(x, 0, z)
+            root.add_child(tree)
+            var trunk := CylinderMesh.new()
+            trunk.top_radius = 0.12
+            trunk.bottom_radius = 0.18
+            trunk.height = 1.8
+            _mesh(tree, trunk, Vector3(0, 0.9, 0), _mat(Color("#604630")), "ParkTreeTrunk")
+            var crown := SphereMesh.new()
+            crown.radius = 1.25
+            crown.height = 2.5
+            _mesh(tree, crown, Vector3(0, 2.2, 0), _mat(Color("#3e663e")), "ParkTreeCrown")
+
+func _build_market(center: Vector2) -> void:
+    var root := Node3D.new()
+    root.name = "MarketSquare"
+    root.position = Vector3(center.x, 0, center.y)
+    add_child(root)
+    var wall := _mat(Color("#bca27c"), 0.9)
+    var roof := _mat(Color("#6f4435"), 0.85)
+    var awning := _mat(Color("#b34f3c"), 0.8)
+    var wood := _mat(Color("#6a4d35"), 0.9)
+    _box(root, Vector3(0, 1.8, 0), Vector3(12, 3.6, 8), wall, "MarketHall")
+    _box(root, Vector3(0, 3.75, 0), Vector3(12.8, 0.35, 8.8), roof, "MarketRoof")
+    _box(root, Vector3(0, 2.65, -4.15), Vector3(13.0, 0.18, 1.2), awning, "MarketAwning")
+    _box(root, Vector3(0, 4.25, -4.0), Vector3(3.2, 0.6, 0.16), roof, "MarketSign")
+    for x in [-4.0, 0.0, 4.0]:
+        _box(root, Vector3(x, 0.8, -5.8), Vector3(2.7, 1.3, 1.1), wood, "MarketStall")
+        _box(root, Vector3(x, 1.55, -5.8), Vector3(3.0, 0.16, 1.4), awning, "MarketStallCanopy")
+        for item_x in [-0.55, 0.0, 0.55]:
+            var crate := _box(root, Vector3(x + item_x, 1.55, -5.78), Vector3(0.35, 0.28, 0.35), _mat(Color("#8c754c")), "ProduceCrate")
+    var collision := StaticBody3D.new()
+    var shape := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(12, 3.6, 8)
+    shape.shape = box
+    shape.position.y = 1.8
+    collision.add_child(shape)
+    root.add_child(collision)
 
 func _build_house(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
     var wall := _mat(WALL_COLORS[index % WALL_COLORS.size()], 0.9)
@@ -150,9 +286,16 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
 func _make_trees() -> void:
     var trunk_mat := _mat(Color("#604630"), 1.0)
     var leaf_mats := [_mat(Color("#34583a"), 1.0), _mat(Color("#496e43"), 1.0), _mat(Color("#627b48"), 1.0)]
-    var positions := [Vector2(-7,-18), Vector2(7,-18), Vector2(-18,-8), Vector2(18,8),
-        Vector2(-17,12), Vector2(17,-13), Vector2(-7,19), Vector2(7,19),
-        Vector2(-21,0), Vector2(21,0), Vector2(-13,-20), Vector2(14,20)]
+    var positions: Array[Vector2] = []
+    for x in range(-60, 61, 15):
+        positions.append(Vector2(float(x), -63.0))
+        positions.append(Vector2(float(x), 63.0))
+    for z in range(-48, 49, 16):
+        positions.append(Vector2(-63.0, float(z)))
+        positions.append(Vector2(63.0, float(z)))
+    for z in [-48.0, -16.0, 16.0, 48.0]:
+        positions.append(Vector2(-8.0, z))
+        positions.append(Vector2(8.0, z))
     for i in positions.size():
         var p: Vector2 = positions[i]
         var tree := Node3D.new()
@@ -176,8 +319,10 @@ func _make_lamps() -> void:
     var glow := _mat(Color("#ffe0a0"), 0.25)
     glow.emission_enabled = true
     glow.emission = Color("#ffbf70")
-    var coords := [Vector2(-2.8,0), Vector2(2.8,0), Vector2(0,-3.0), Vector2(0,3.0),
-        Vector2(-6.1,-13), Vector2(6.1,-13), Vector2(-6.1,13), Vector2(6.1,13)]
+    var coords := [Vector2(-4.2,-48), Vector2(4.2,-48), Vector2(-4.2,-24),
+        Vector2(4.2,-24), Vector2(-4.2,0), Vector2(4.2,0), Vector2(-4.2,24),
+        Vector2(4.2,24), Vector2(-4.2,48), Vector2(4.2,48),
+        Vector2(-40.0,4.2), Vector2(40.0,-4.2)]
     for i in coords.size():
         var p: Vector2 = coords[i]
         var post := Node3D.new()
@@ -205,7 +350,7 @@ func _make_camera() -> void:
     camera = Camera3D.new()
     camera.name = "WorldCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = 27.0
+    camera.size = 28.0
     camera.near = 0.1
     camera.far = 120.0
     add_child(camera)

@@ -82,6 +82,14 @@ func _make_environment() -> void:
 func _make_terrain() -> void:
     var grass := _mat(Color("#536f42"), 1.0)
     _box(self, Vector3(0, -0.22, 0), Vector3(90, 0.4, 90), grass, "Ground")
+    var ground_body := StaticBody3D.new()
+    ground_body.position.y = -0.22
+    var ground_shape := CollisionShape3D.new()
+    var ground_box := BoxShape3D.new()
+    ground_box.size = Vector3(90, 0.4, 90)
+    ground_shape.shape = ground_box
+    ground_body.add_child(ground_shape)
+    add_child(ground_body)
     var road := _mat(Color("#77746a"), 0.96)
     _box(self, Vector3(0, 0.005, 0), Vector3(7.0, 0.04, 62.0), road, "MainRoad")
     _box(self, Vector3(0, 0.01, 0), Vector3(42.0, 0.045, 5.6), road, "CrossRoad")
@@ -106,6 +114,15 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var roof := _mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.82)
     var trim := _mat(Color("#594b3d"), 0.9)
     _box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, depth), wall, "Walls")
+    var collision_body := StaticBody3D.new()
+    collision_body.name = "BuildingCollision"
+    root.add_child(collision_body)
+    var collision_shape := CollisionShape3D.new()
+    var building_box := BoxShape3D.new()
+    building_box.size = Vector3(width, height, depth)
+    collision_shape.shape = building_box
+    collision_shape.position.y = height * 0.5
+    collision_body.add_child(collision_shape)
     _box(root, Vector3(0, 0.08, 0), Vector3(width + 0.18, 0.16, depth + 0.18), trim, "Foundation")
     var panel_w := width * 0.61
     var slope := 0.58

@@ -89,7 +89,7 @@ func _make_terrain() -> void:
     _box(self, Vector3(-4.0, 0.015, 0), Vector3(0.25, 0.06, 62), verge)
     _box(self, Vector3(4.0, 0.015, 0), Vector3(0.25, 0.06, 62), verge)
     _box(self, Vector3(0, 0.02, -3.0), Vector3(42, 0.06, 0.22), verge)
-    _box(self, Vector3(0, 0.02, 3.0), Vector3(42, 0.06, 0.22), verge
+    _box(self, Vector3(0, 0.02, 3.0), Vector3(42, 0.06, 0.22), verge)
 
 func _make_village() -> void:
     for i in HOUSE_DATA.size():
@@ -204,7 +204,7 @@ func _update_camera(delta: float) -> void:
 func _update_sun() -> void:
     var angle := (world_time - 6.0) / 24.0 * TAU
     var elevation := sin(angle)
-    sun.rotation_degrees = Vector3(-maxf(12.0, 65.0 * elevation), -35.0 + cos(angle) * 70.0, 0)
+    sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
     sun.light_energy = lerpf(0.12, 1.35, clampf(elevation * 0.75 + 0.35, 0.08, 1.0))
     sun.shadow_enabled = elevation > -0.15
 

@@ -1,4 +1,5 @@
-## 2026-12-10 — OpenGL startup crash guard and Canvas fallback
+## 2026-12-10 — OpenGL startup crash guard and Canvas fallback (0.9.1)
+- Bumped the app version to 0.9.1 (versionCode 13) for the corrected install package.
 - Reduced the EGL config request to a broadly supported 16-bit depth buffer without a stencil-buffer requirement.
 - Wrapped GL renderer initialization and frame rendering in guarded error handling; shader/link/driver failures are logged and no longer escape the GL render callback.
 - Added a runtime failure flag so the existing Canvas world renderer resumes automatically if OpenGL initialization or a later frame fails.

@@ -25,6 +25,7 @@ var animation_accumulator: float = 0.0
 var moving: bool = false
 var flashlight: SpotLight3D
 var sprite: Sprite3D
+var contact_shadow: MeshInstance3D
 
 var direction_frames: Array = []
 var walk_away_frames: Array = []
@@ -74,7 +75,11 @@ func _ready() -> void:
     # The original Android renderer drew the sprites without 3D lighting.
     sprite.shaded = false
     sprite.centered = true
+    # The sprite's tall billboard shadow was visibly displaced by the sun.
+    # A small ground-plane shadow below the feet gives a stable contact cue.
+    sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(sprite)
+    _create_contact_shadow()
 
     _load_original_sheets()
 
@@ -89,19 +94,61 @@ func _ready() -> void:
     add_child(flashlight)
     _update_sprite(false)
 
+func _create_contact_shadow() -> void:
+    var quad := QuadMesh.new()
+    quad.size = Vector2(0.88, 0.52)
+
+    var shader := Shader.new()
+    shader.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
+
+void fragment() {
+    vec2 p = (UV - vec2(0.5)) * 2.0;
+    float radius = length(p);
+    float edge = 1.0 - smoothstep(0.28, 1.0, radius);
+    float core = 1.0 - smoothstep(0.0, 0.68, radius);
+    ALBEDO = vec3(0.035, 0.045, 0.055);
+    ALPHA = edge * (0.21 + core * 0.12);
+}
+"""
+    var shadow_material := ShaderMaterial.new()
+    shadow_material.shader = shader
+
+    contact_shadow = MeshInstance3D.new()
+    contact_shadow.name = "PlayerContactShadow"
+    contact_shadow.mesh = quad
+    contact_shadow.material_override = shadow_material
+    contact_shadow.rotation.x = -PI * 0.5
+    contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    contact_shadow.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    add_child(contact_shadow)
+    _update_contact_shadow()
+
+func _update_contact_shadow() -> void:
+    if contact_shadow == null:
+        return
+    # Capsule bottom is 0.025 units above the CharacterBody3D origin.
+    # A small extra offset avoids z-fighting while keeping the shadow under
+    # the sprite's feet, including on the slightly raised park surface.
+    contact_shadow.global_position = global_position + Vector3(0.0, 0.04, 0.0)
+
 func _load_original_sheets() -> void:
     direction_frames = _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
-    walk_away_frames = _load_sheet("res://assets/characters/walk_away_24.png", 6, 4)
-    walk_toward_frames = _load_sheet("res://assets/characters/walk_toward_24.png", 6, 4)
-    run_away_frames = _load_sheet("res://assets/characters/run_away_24.png", 6, 4)
-    run_toward_frames = _load_sheet("res://assets/characters/run_toward_24.png", 6, 4)
+    # The default forward view uses the "away" sheets. Their torso anchors
+    # need per-pose correction; the reverse-facing "toward" sheets must retain
+    # one fixed center or their gait visibly slides from side to side.
+    walk_away_frames = _load_sheet("res://assets/characters/walk_away_24.png", 6, 4, true)
+    walk_toward_frames = _load_sheet("res://assets/characters/walk_toward_24.png", 6, 4, false)
+    run_away_frames = _load_sheet("res://assets/characters/run_away_24.png", 6, 4, true)
+    run_toward_frames = _load_sheet("res://assets/characters/run_toward_24.png", 6, 4, false)
     turn_frames = _load_sheet("res://assets/characters/turn_180_12.png", 4, 3)
     walk_turn_frames = _load_sheet("res://assets/characters/turn_walk_12.png", 4, 3)
     run_turn_frames = _load_sheet("res://assets/characters/turn_run_12.png", 4, 3)
     walk_turn_front_frames = _load_sheet("res://assets/characters/turn_walk_toward_12.png", 4, 3)
     run_turn_front_frames = _load_sheet("res://assets/characters/turn_run_toward_12.png", 4, 3)
 
-func _load_sheet(path: String, columns: int, rows: int) -> Array:
+func _load_sheet(path: String, columns: int, rows: int, stabilize_torso: bool = false) -> Array:
     var result: Array = []
     var texture := load(path) as Texture2D
     if texture == null:
@@ -134,10 +181,11 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
             # Estimate the torso center independently of swinging hands/feet.
             # The shared atlas rectangle prevents size changes; this per-pose
             # anchor also prevents the visible body from sliding inside it.
+            var anchor_x: float = _torso_anchor_x(cell, used) if stabilize_torso else -1.0
             cells.append({
                 "left": left,
                 "top": top,
-                "anchor_x": _torso_anchor_x(cell, used)
+                "anchor_x": anchor_x
             })
 
     if not has_bounds:
@@ -159,7 +207,11 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
             "height": common_bounds.size.y,
             "width": common_bounds.size.x,
             "reference_height": reference_height,
-            "anchor_x": float(cell_info["anchor_x"]) - float(common_bounds.position.x)
+            "anchor_x": (
+                float(cell_info["anchor_x"]) - float(common_bounds.position.x)
+                if stabilize_torso
+                else float(common_bounds.size.x) * 0.5
+            )
         })
     return result
 
@@ -229,6 +281,7 @@ func _physics_process(delta: float) -> void:
         animation_accumulator = 0.0
 
     _update_flashlight_aim()
+    _update_contact_shadow()
     _update_sprite(running)
 
 func _update_flashlight_aim() -> void:

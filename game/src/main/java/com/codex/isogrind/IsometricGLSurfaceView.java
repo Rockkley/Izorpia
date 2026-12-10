@@ -32,7 +32,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
     IsometricGLSurfaceView(Context context) {
         super(context);
         setEGLContextClientVersion(3);
-        setEGLConfigChooser(8, 8, 8, 8, 24, 8);
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         setPreserveEGLContextOnPause(true);
         worldRenderer = new WorldRenderer(context);
         setRenderer(worldRenderer);
@@ -105,9 +105,13 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private int surfaceWidth = 1, surfaceHeight = 1;
         private long lastFrameNs;
         private float elapsedSeconds;
-        private boolean ready;
+        private volatile boolean ready;
+        private volatile boolean failed;
+        private boolean shadowAvailable;
 
         WorldRenderer(Context context) { this.context = context.getApplicationContext(); }
+
+        boolean hasFailed() { return failed; }
 
         void setState(float px, float pz, float cx, float cz, float cameraStep,
                       float headingStep, float aim, float hours, boolean flashlight,
@@ -117,19 +121,31 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         @Override public void onSurfaceCreated(GL10 ignored, EGLConfig config) {
-            GLES30.glClearColor(0.19f, 0.25f, 0.20f, 1f);
-            GLES30.glEnable(GLES30.GL_DEPTH_TEST);
-            GLES30.glDepthFunc(GLES30.GL_LEQUAL);
-            GLES30.glDisable(GLES30.GL_CULL_FACE);
-            GLES30.glEnable(GLES30.GL_BLEND);
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA);
-            litProgram = createProgram(LIT_VERTEX, LIT_FRAGMENT);
-            shadowProgram = createProgram(SHADOW_VERTEX, SHADOW_FRAGMENT);
-            buildWorld();
-            uploadTextures();
-            createShadowTarget();
-            ready = true;
-            Log.i(TAG, "OpenGL ES 3.0 world renderer initialized");
+            ready = false;
+            failed = false;
+            try {
+                GLES30.glClearColor(0.19f, 0.25f, 0.20f, 1f);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL);
+                GLES30.glDisable(GLES30.GL_CULL_FACE);
+                GLES30.glEnable(GLES30.GL_BLEND);
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+                litProgram = createProgram(LIT_VERTEX, LIT_FRAGMENT);
+                shadowProgram = createProgram(SHADOW_VERTEX, SHADOW_FRAGMENT);
+                buildWorld();
+                uploadTextures();
+                createShadowTarget();
+                int glError = GLES30.glGetError();
+                if (glError != GLES30.GL_NO_ERROR) {
+                    throw new IllegalStateException("OpenGL initialization error: 0x" + Integer.toHexString(glError));
+                }
+                ready = true;
+                Log.i(TAG, "OpenGL ES 3.0 world renderer initialized; shadows=" + shadowAvailable);
+            } catch (Throwable error) {
+                failed = true;
+                ready = false;
+                Log.e(TAG, "OpenGL initialization failed; Canvas fallback will be used", error);
+            }
         }
 
         @Override public void onSurfaceChanged(GL10 ignored, int width, int height) {
@@ -182,7 +198,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             Matrix.orthoM(lightProjection, 0, -34f, 34f, -34f, 34f, 1f, 85f);
             Matrix.multiplyMM(lightViewProjection, 0, lightProjection, 0, lightView, 0);
 
-            renderShadowMap(s);
+            if (shadowAvailable) renderShadowMap(s);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
             GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight);
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
@@ -190,6 +206,11 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             setLitUniforms(s, eyeX, eyeY, eyeZ);
             for (Mesh mesh : meshes) drawLitMesh(mesh);
             drawPlayer(s, false);
+            } catch (Throwable error) {
+                failed = true;
+                ready = false;
+                Log.e(TAG, "OpenGL frame failed; Canvas fallback will be used", error);
+            }
         }
 
         private void updateSun(float hours) {
@@ -263,6 +284,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                     s.flashlightOn && night > 0.05f ? 1 : 0);
             GLES30.glUniform1f(GLES30.glGetUniformLocation(litProgram,"uShadowTexel"),
                     1f / SHADOW_SIZE);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(litProgram,"uShadowEnabled"),
+                    shadowAvailable ? 1 : 0);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(litProgram,"uTexture"),0);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(litProgram,"uShadowMap"),1);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
@@ -777,7 +800,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             GLES30.glDrawBuffers(1,none,0);
             GLES30.glReadBuffer(GLES30.GL_NONE);
             int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER);
-            if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE) Log.e(TAG,"Shadow framebuffer incomplete: 0x"+Integer.toHexString(status));
+            shadowAvailable = status == GLES30.GL_FRAMEBUFFER_COMPLETE;
+            if(!shadowAvailable) Log.e(TAG,"Shadow framebuffer incomplete: 0x"+Integer.toHexString(status)+"; continuing without shadows");
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
         }
 
@@ -858,14 +882,14 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             "uniform vec3 uSunDirection; uniform vec3 uSunColor; uniform vec3 uAmbient; uniform vec3 uFogColor; uniform vec3 uCameraPosition;\n"+
             "uniform vec3 uLampPosition[8]; uniform vec3 uLampColor[8]; uniform float uLampRadius[8]; uniform int uLampCount;\n"+
             "uniform vec3 uFlashPosition; uniform vec3 uFlashDirection; uniform int uFlashEnabled;\n"+
-            "uniform float uShadowTexel; uniform float uDaylight; uniform float uNight;\n"+
+            "uniform float uShadowTexel; uniform float uDaylight; uniform float uNight; uniform int uShadowEnabled;\n"+
             "out vec4 fragColor;\n"+
             "float shadowFactor(vec3 N,vec3 L){ vec3 p=vShadowPosition.xyz/vShadowPosition.w; p=p*0.5+0.5;"+
             " if(p.z>1.0||p.x<0.0||p.x>1.0||p.y<0.0||p.y>1.0)return 1.0;"+
             " float bias=max(0.00055*(1.0-dot(N,L)),0.00018); float vis=0.0;"+
             " for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float d=texture(uShadowMap,p.xy+vec2(float(x),float(y))*uShadowTexel).r; vis+=(p.z-bias<=d)?1.0:0.0;} return vis/9.0; }\n"+
             "void main(){ vec3 N=normalize(vNormal); vec3 albedo=texture(uTexture,vUv).rgb*uTint;"+
-            " vec3 L=normalize(uSunDirection); float ndl=max(dot(N,L),0.0); float sh=shadowFactor(N,L);"+
+            " vec3 L=normalize(uSunDirection); float ndl=max(dot(N,L),0.0); float sh=uShadowEnabled==1?shadowFactor(N,L):1.0;"+
             " vec3 lighting=uAmbient+uSunColor*ndl*sh*(0.10+0.90*uDaylight);"+
             " for(int i=0;i<8;i++){if(i>=uLampCount)break; vec3 delta=uLampPosition[i]-vWorldPosition; float dist=length(delta);"+
             " if(dist<uLampRadius[i]){vec3 lp=delta/max(dist,0.001); float atten=1.0-dist/uLampRadius[i]; atten=atten*atten/(1.0+0.18*dist);"+

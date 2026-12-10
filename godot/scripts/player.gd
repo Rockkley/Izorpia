@@ -32,8 +32,6 @@ func _physics_process(delta: float) -> void:
     heading += turn * delta * 2.0
     var move_axis := float(forward) - float(backward)
     var direction := Vector3(sin(camera_yaw), 0, cos(camera_yaw))
-    if backward and not forward:
-        direction = -direction
     velocity.x = direction.x * move_axis * (run_speed if running else walk_speed)
     velocity.z = direction.z * move_axis * (run_speed if running else walk_speed)
     if not is_on_floor():
@@ -42,7 +40,7 @@ func _physics_process(delta: float) -> void:
         velocity.y = -0.1
     move_and_slide()
     if absf(move_axis) > 0.01:
-        var target_heading := atan2(direction.x, direction.z)
+        var target_heading := atan2(velocity.x, velocity.z)
         rotation.y = lerp_angle(rotation.y, target_heading, 1.0 - exp(-12.0 * delta))
     animation_time += delta * (9.0 if running else 6.0) if absf(move_axis) > 0.01 else delta * 1.2
     _animate(absf(move_axis) > 0.01, running)

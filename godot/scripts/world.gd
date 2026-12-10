@@ -28,7 +28,7 @@ func _ready() -> void:
     _make_trees()
     _make_lamps()
     _make_camera()
-    var hud := load("res://scripts/hud.gd").new()
+    var hud: CanvasLayer = (load("res://scripts/hud.gd") as Script).new()
     hud.name = "HUD"
     add_child(hud)
     hud.setup(player, self)
@@ -216,7 +216,7 @@ func _update_camera(delta: float) -> void:
     if camera == null or player == null:
         return
     var offset := CAMERA_OFFSET.rotated(Vector3.UP, camera_yaw)
-    var target := player.global_position + Vector3(0, 0.8, 0)
+    var target: Vector3 = player.global_position + Vector3(0, 0.8, 0)
     camera.global_position = camera.global_position.lerp(target + offset, 1.0 - exp(-5.5 * delta))
     camera.look_at(target, Vector3.UP)
 

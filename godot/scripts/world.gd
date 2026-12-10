@@ -40,7 +40,9 @@ func _process(delta: float) -> void:
     player.camera_yaw = camera_yaw
 
 func rotate_view(direction: int) -> void:
-    camera_yaw += float(direction) * PI / 4.0
+    var angle := float(direction) * PI / 4.0
+    camera_yaw += angle
+    player.rotate_heading(angle)
 
 func turn_around() -> void:
     camera_yaw += PI

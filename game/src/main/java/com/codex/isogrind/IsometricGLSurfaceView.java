@@ -363,7 +363,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                                     float localX,float y,float localZ,float yaw,float pitch,
                                     float sx,float sy,float sz,boolean shadowPass,
                                     float r,float g,float b) {
-            float c=(float)Math.cos(yaw), sn=(float)Math.sin(yaw);
+            float yawRadians=(float)Math.toRadians(yaw);
+            float c=(float)Math.cos(yawRadians), sn=(float)Math.sin(yawRadians);
             float worldX=rootX+localX*c+localZ*sn;
             float worldZ=rootZ-localX*sn+localZ*c;
             drawPart(mesh,material,worldX,y,worldZ,yaw,pitch,sx,sy,sz,shadowPass,r,g,b);

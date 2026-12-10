@@ -869,8 +869,12 @@ public class MainActivity extends Activity {
             lightPaint.setColor(Color.argb(darknessAlpha, 4, 7, 11));
             c.drawRect(0f, 0f, w, h, lightPaint);
 
+            // Draw world-space ground and facade bounce first. Buildings are
+            // then re-rendered with their original opaque textures so light
+            // overlays can never wash out or tint the whole structure.
             drawStreetLampIllumination(c);
             drawBuildingLocalLightOverlay(c);
+            drawOpaqueBuildingPass(c);
             if (!flashlightOn) return;
 
             float length = Math.min(h * 0.70f, tileW * 8.0f);
@@ -1112,6 +1116,22 @@ public class MainActivity extends Activity {
                 }
             }
             lightPaint.setXfermode(null);
+        }
+
+        /**
+         * Repaint the visible opaque building faces after the additive light pass.
+         * Reuses the same depth order and pre-baked wall textures as the world pass.
+         */
+        private void drawOpaqueBuildingPass(Canvas c) {
+            entities.clear();
+            entityPoolCursor = 0;
+            addBuildingWalls();
+            Collections.sort(entities, DEPTH_ORDER);
+            for (Entity entity : entities) {
+                if (entity.kind == 3) drawBuildingWall(c, entity.seed);
+                else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
+                else if (entity.kind == 6) drawBuildingFoundation(c, entity.seed);
+            }
         }
 
         private float sunSurfaceBrightness(float nx, float nz, float normalUp) {

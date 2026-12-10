@@ -1,3 +1,11 @@
+## 2026-12-10 — OpenGL startup crash guard and Canvas fallback
+- Reduced the EGL config request to a broadly supported 16-bit depth buffer without a stencil-buffer requirement.
+- Wrapped GL renderer initialization and frame rendering in guarded error handling; shader/link/driver failures are logged and no longer escape the GL render callback.
+- Added a runtime failure flag so the existing Canvas world renderer resumes automatically if OpenGL initialization or a later frame fails.
+- Made the GLES 3.0 feature optional at install time, allowing compatible Android devices to install the app and use its Canvas fallback when GLES 3.0 is unavailable.
+- Made the directional shadow framebuffer optional: if the depth-only target is incomplete, the scene continues with direct lighting and no shadow-map sampling.
+- Validation: CI build and packaging required; actual startup on TECNO Camon 50 remains unverified until installed and launched on the device.
+
 ## 2026-12-09 — Cached village rendering, world-space light and sprite order correction
 
 ## 2026-12-10 — OpenGL ES 3.0 3D renderer migration

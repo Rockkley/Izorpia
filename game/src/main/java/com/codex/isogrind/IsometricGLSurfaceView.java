@@ -50,6 +50,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 moving, running, animationFrame);
     }
 
+    boolean hasFailed() { return worldRenderer.hasFailed(); }
+
     private static final class GameState {
         final float playerX, playerZ, cameraX, cameraZ, cameraStep, headingStep;
         final float flashlightAimStep, gameHours;

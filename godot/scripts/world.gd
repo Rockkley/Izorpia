@@ -5,12 +5,18 @@ const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 const CAMERA_OFFSET := Vector3(16.0, 19.0, 16.0)
+const CAMERA_FOLLOW_TIME := 0.14
 
 var player: Variant
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var camera_yaw := 0.0
+var camera_yaw_steps := 0.0
+var camera_yaw_target_steps := 0.0
+var last_turn_direction := 1
+var camera_anchor_offset := 0.0
+var camera_idle_time := 0.0
 var world_time := 9.0
 var flashlight_on := false
 
@@ -30,17 +36,28 @@ func _ready() -> void:
 func _process(delta: float) -> void:
     world_time = fmod(world_time + delta * 0.025, 24.0)
     _update_sun()
+    camera_yaw_steps = lerpf(camera_yaw_steps, camera_yaw_target_steps, 1.0 - exp(-12.0 * delta))
+    camera_yaw = camera_yaw_steps * PI / 4.0
+    player.set_camera_yaw_steps(camera_yaw_steps)
     _update_camera(delta)
-    player.camera_yaw = camera_yaw
 
 func rotate_view(direction: int) -> void:
-    var angle := float(direction) * PI / 4.0
-    camera_yaw += angle
-    player.rotate_heading(angle)
+    var step := 1 if direction >= 0 else -1
+    last_turn_direction = step
+    camera_yaw_target_steps += float(step)
+    player.rotate_heading(float(step))
 
 func turn_around() -> void:
-    camera_yaw += PI
-    player.rotate_heading(PI)
+    var amount := float(last_turn_direction * 4)
+    camera_yaw_target_steps += amount
+    player.turn_around(amount)
+
+func toggle_facing_direction() -> void:
+    player.toggle_facing_direction()
+
+func set_flashlight_state(enabled: bool) -> void:
+    flashlight_on = enabled
+    player.set_flashlight(enabled)
 
 func toggle_flashlight() -> void:
     flashlight_on = not flashlight_on
@@ -350,7 +367,7 @@ func _make_camera() -> void:
     camera = Camera3D.new()
     camera.name = "WorldCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = 28.0
+    camera.size = 20.0
     camera.near = 0.1
     camera.far = 120.0
     add_child(camera)
@@ -360,9 +377,22 @@ func _make_camera() -> void:
 func _update_camera(delta: float) -> void:
     if camera == null or player == null:
         return
+    if player.moving:
+        camera_idle_time = 0.0
+        var desired_anchor := -0.30 if player.facing_backward else 0.40
+        camera_anchor_offset = lerpf(camera_anchor_offset, desired_anchor, 1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
+    else:
+        camera_idle_time += delta
+        if camera_idle_time >= 3.0:
+            camera_anchor_offset = lerpf(camera_anchor_offset, 0.0, 1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
+
     var offset := CAMERA_OFFSET.rotated(Vector3.UP, camera_yaw)
-    var target: Vector3 = player.global_position + Vector3(0, 0.8, 0)
-    camera.global_position = camera.global_position.lerp(target + offset, 1.0 - exp(-5.5 * delta))
+    var base_target: Vector3 = player.global_position + Vector3(0.0, 0.8, 0.0)
+    camera.look_at(base_target, Vector3.UP)
+    var screen_up := camera.global_transform.basis.y.normalized()
+    var target: Vector3 = base_target + screen_up * camera_anchor_offset * camera.size
+    var desired_position: Vector3 = target + offset
+    camera.global_position = camera.global_position.lerp(desired_position, 1.0 - exp(-5.5 * delta))
     camera.look_at(target, Vector3.UP)
 
 func _update_sun() -> void:

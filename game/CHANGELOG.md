@@ -1,3 +1,15 @@
+## 2026-12-10 — Closer camera, stable forward gait and urban streets (0.9.2)
+- Increased the OpenGL camera's view scale by bringing the eye closer while preserving the approximate isometric elevation; removed lateral camera shake that could look like character jitter.
+- Increased Canvas fallback tile scale to keep the same closer framing when OpenGL is unavailable, and removed horizontal screen-space camera sway.
+- Stabilized the per-frame horizontal torso anchor across front-facing walk and run sprite sheets so arm silhouettes no longer pull the character sideways from frame to frame.
+- Reworked the OpenGL character's arm and leg placement: limb offsets are now rotated from the player's local coordinate frame before rendering, so the gait remains aligned at every heading.
+- Added concrete sidewalks and raised curb strips along the central crossroad.
+- Added 3D benches, raised flower planters, public waste bins, wayfinding boards and selected shopfront fascia signs to the OpenGL scene.
+- Added matching Canvas fallback sidewalk tiles and depth-sorted street-furniture artwork.
+- Added collision footprints for benches, planters, waste bins and wayfinding signs in the shared player movement/collision model.
+- Preserved existing controls, backward-facing animation sheets, flashlight behavior, solar day/night cycle and building collision geometry.
+- Android build verification is run through the repository's GitHub Actions workflow after this commit.
+
 ## 2026-12-10 — OpenGL startup crash guard and Canvas fallback (0.9.1)
 - Bumped the app version to 0.9.1 (versionCode 13) for the corrected install package.
 - Reduced the EGL config request to a broadly supported 16-bit depth buffer without a stencil-buffer requirement.

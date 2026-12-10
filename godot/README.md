@@ -1,6 +1,6 @@
 # Izorpia RPG — Godot 4 migration prototype
 
-This directory is a separate Godot 4 mobile-renderer prototype. The original Android/Canvas project remains intact while the new engine is evaluated.
+This directory is a separate Godot 4 Vulkan/mobile-renderer prototype. The Android package ID is intentionally different so the prototype can be installed alongside the current APK. The original Android/Canvas project remains intact while the new engine is evaluated.
 
 ## Current prototype scope
 - Procedural 3D village, roads, buildings, trees and street lamps.

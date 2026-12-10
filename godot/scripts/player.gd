@@ -131,7 +131,14 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
 
             common_bounds = used if not has_bounds else common_bounds.merge(used)
             has_bounds = true
-            cells.append({"left": left, "top": top})
+            # Estimate the torso center independently of swinging hands/feet.
+            # The shared atlas rectangle prevents size changes; this per-pose
+            # anchor also prevents the visible body from sliding inside it.
+            cells.append({
+                "left": left,
+                "top": top,
+                "anchor_x": _torso_anchor_x(cell, used)
+            })
 
     if not has_bounds:
         return result
@@ -152,9 +159,31 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
             "height": common_bounds.size.y,
             "width": common_bounds.size.x,
             "reference_height": reference_height,
-            "anchor_x": float(common_bounds.size.x) * 0.5
+            "anchor_x": float(cell_info["anchor_x"]) - float(common_bounds.position.x)
         })
     return result
+
+func _torso_anchor_x(image: Image, bounds: Rect2i) -> float:
+    var top: int = bounds.position.y + roundi(float(bounds.size.y) * 0.32)
+    var bottom: int = bounds.position.y + roundi(float(bounds.size.y) * 0.76)
+    var center_x: float = float(bounds.position.x) + float(bounds.size.x) * 0.5
+    var half_width: float = maxf(3.0, float(bounds.size.x) * 0.24)
+    var left: int = maxi(bounds.position.x, floori(center_x - half_width))
+    var right: int = mini(bounds.position.x + bounds.size.x, ceili(center_x + half_width))
+    var weighted_x := 0.0
+    var total_weight := 0.0
+
+    # Sample the middle body band, excluding most of the arm swing and feet.
+    for y in range(top, bottom, 2):
+        for x in range(left, right, 2):
+            var alpha: float = image.get_pixel(x, y).a
+            if alpha > 0.12:
+                weighted_x += (float(x) + 0.5) * alpha
+                total_weight += alpha
+
+    if total_weight <= 0.001:
+        return center_x
+    return weighted_x / total_weight
 
 func _alpha_bounds(image: Image) -> Rect2i:
     # Image.get_used_rect() is native code and avoids a costly GDScript pixel scan.

@@ -1,24 +1,40 @@
+class_name WorldController
 extends Node3D
 
 const CITY_LIMIT := 66.0
 const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
-const CAMERA_OFFSET := Vector3(16.0, 19.0, 16.0)
+# Match the old renderer's lower camera elevation while reducing physical distance.
+const CAMERA_OFFSET := Vector3(12.73, 13.0, 12.73)
+const CAMERA_SIZE := 15.0
 const CAMERA_FOLLOW_TIME := 0.14
+const STATIC_CHUNK_SIZE := 36.0
+const ROTATION_BASE_TIME := 0.36
+const ROTATION_EXTRA_STEP_TIME := 0.05
 
-var player: Variant
+var player: PlayerController
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var camera_yaw := 0.0
 var camera_yaw_steps := 0.0
+var camera_yaw_from_steps := 0.0
 var camera_yaw_target_steps := 0.0
+var camera_yaw_elapsed := 0.0
+var camera_yaw_duration := ROTATION_BASE_TIME
+var camera_yaw_delay_remaining := 0.0
+var camera_yaw_animating := false
 var last_turn_direction := 1
 var camera_anchor_offset := 0.0
 var camera_idle_time := 0.0
 var world_time := 9.0
 var flashlight_on := false
+
+# Static environment meshes are combined into material- and location-based
+# batches after generation, limiting draw calls without losing coarse culling.
+var _static_mesh_instances: Array[MeshInstance3D] = []
+var _material_cache: Dictionary = {}
 
 func _ready() -> void:
     player = get_node("Player")
@@ -27,6 +43,7 @@ func _ready() -> void:
     _make_village()
     _make_trees()
     _make_lamps()
+    _combine_static_geometry()
     _make_camera()
     var hud: CanvasLayer = (load("res://scripts/hud.gd") as Script).new()
     hud.name = "HUD"
@@ -36,20 +53,52 @@ func _ready() -> void:
 func _process(delta: float) -> void:
     world_time = fmod(world_time + delta * 0.025, 24.0)
     _update_sun()
-    camera_yaw_steps = lerpf(camera_yaw_steps, camera_yaw_target_steps, 1.0 - exp(-12.0 * delta))
+    _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
     _update_camera(delta)
 
+func _update_camera_rotation(delta: float) -> void:
+    if not camera_yaw_animating:
+        return
+    if camera_yaw_delay_remaining > 0.0:
+        camera_yaw_delay_remaining = maxf(0.0, camera_yaw_delay_remaining - delta)
+        return
+
+    camera_yaw_elapsed = minf(camera_yaw_duration, camera_yaw_elapsed + delta)
+    var t: float = clampf(camera_yaw_elapsed / maxf(camera_yaw_duration, 0.001), 0.0, 1.0)
+    var eased: float = t * t * (3.0 - 2.0 * t)
+    camera_yaw_steps = lerpf(camera_yaw_from_steps, camera_yaw_target_steps, eased)
+    if camera_yaw_elapsed >= camera_yaw_duration:
+        camera_yaw_steps = camera_yaw_target_steps
+        camera_yaw_animating = false
+
+func _start_camera_turn(amount: float, while_moving: bool) -> void:
+    camera_yaw_from_steps = camera_yaw_steps
+    camera_yaw_target_steps += amount
+    camera_yaw_elapsed = 0.0
+    var requested_steps: float = absf(camera_yaw_target_steps - camera_yaw_steps)
+    camera_yaw_duration = ROTATION_BASE_TIME + ROTATION_EXTRA_STEP_TIME * maxf(0.0, requested_steps - 1.0)
+    camera_yaw_delay_remaining = 0.0 if while_moving else 0.10
+    camera_yaw_animating = true
+
 func rotate_view(direction: int) -> void:
-    var step := 1 if direction >= 0 else -1
+    if player.face_turn_blocks_movement:
+        return
+    var step: int = 1 if direction >= 0 else -1
+    # In reverse-facing mode, the same button rotates the character and camera
+    # in the opposite world-space direction, matching the original controls.
+    var heading_direction: int = -step if player.facing_backward else step
     last_turn_direction = step
-    camera_yaw_target_steps += float(step)
-    player.rotate_heading(float(step))
+    _start_camera_turn(float(heading_direction), player.moving)
+    player.rotate_heading(float(heading_direction), step)
 
 func turn_around() -> void:
-    var amount := float(last_turn_direction * 4)
-    camera_yaw_target_steps += amount
+    if player.face_turn_blocks_movement:
+        return
+    var heading_direction: int = -last_turn_direction if player.facing_backward else last_turn_direction
+    var amount: float = float(heading_direction * 4)
+    _start_camera_turn(amount, player.moving)
     player.turn_around(amount)
 
 func toggle_facing_direction() -> void:
@@ -86,8 +135,9 @@ func _make_environment() -> void:
     sun = DirectionalLight3D.new()
     sun.name = "Sun"
     sun.shadow_enabled = true
-    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-    sun.directional_shadow_max_distance = 65.0
+    # One orthogonal shadow pass is much cheaper than four cascades on mobile.
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+    sun.directional_shadow_max_distance = 48.0
     sun.light_energy = 1.3
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
@@ -354,20 +404,23 @@ func _make_lamps() -> void:
         bulb.radius = 0.18
         bulb.height = 0.36
         _mesh(post, bulb, Vector3(0, 2.48, 0), glow, "Bulb")
-        var light := OmniLight3D.new()
-        light.position.y = 2.45
-        light.light_color = Color("#ffd19a")
-        light.light_energy = 1.4
-        light.omni_range = 8.5
-        light.shadow_enabled = i < 2
-        post.add_child(light)
-        lamps.append(light)
+        # Six unshadowed point lights preserve the night-time look without
+        # the cost of twelve per-pixel lights and two additional shadow maps.
+        if i % 2 == 0:
+            var light := OmniLight3D.new()
+            light.position.y = 2.45
+            light.light_color = Color("#ffd19a")
+            light.light_energy = 1.0
+            light.omni_range = 7.5
+            light.shadow_enabled = false
+            post.add_child(light)
+            lamps.append(light)
 
 func _make_camera() -> void:
     camera = Camera3D.new()
     camera.name = "WorldCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = 20.0
+    camera.size = CAMERA_SIZE
     camera.near = 0.1
     camera.far = 120.0
     add_child(camera)
@@ -415,11 +468,72 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     parent.add_child(instance)
+    _static_mesh_instances.append(instance)
     return instance
 
 func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
+    var key: String = "%s|%.3f|%.3f" % [color.to_html(true), roughness, metallic]
+    if _material_cache.has(key):
+        return _material_cache[key] as StandardMaterial3D
+
     var material := StandardMaterial3D.new()
     material.albedo_color = color
     material.roughness = roughness
     material.metallic = metallic
+    _material_cache[key] = material
     return material
+
+func _combine_static_geometry() -> void:
+    var batches: Dictionary = {}
+    var batch_materials: Dictionary = {}
+    var batch_origins: Dictionary = {}
+
+    for instance in _static_mesh_instances:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+
+        var material: Material = instance.material_override
+        if material == null:
+            continue
+
+        var chunk_x: int = floori(instance.global_position.x / STATIC_CHUNK_SIZE)
+        var chunk_z: int = floori(instance.global_position.z / STATIC_CHUNK_SIZE)
+        var key: String = "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+
+        if not batches.has(key):
+            var surface_tool := SurfaceTool.new()
+            surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+            batches[key] = surface_tool
+            batch_materials[key] = material
+            batch_origins[key] = Vector3(
+                float(chunk_x) * STATIC_CHUNK_SIZE,
+                0.0,
+                float(chunk_z) * STATIC_CHUNK_SIZE
+            )
+
+        var source_mesh: Mesh = instance.mesh
+        var chunk_origin: Vector3 = batch_origins[key]
+        var chunk_transform := Transform3D(Basis(), chunk_origin)
+        var local_transform: Transform3D = chunk_transform.affine_inverse() * instance.global_transform
+        var surface_tool: SurfaceTool = batches[key]
+        for surface_index in range(source_mesh.get_surface_count()):
+            surface_tool.append_from(source_mesh, surface_index, local_transform)
+
+        instance.queue_free()
+
+    _static_mesh_instances.clear()
+
+    for key in batches.keys():
+        var surface_tool: SurfaceTool = batches[key]
+        surface_tool.set_material(batch_materials[key])
+        var combined_mesh: ArrayMesh = surface_tool.commit()
+        if combined_mesh == null or combined_mesh.get_surface_count() == 0:
+            continue
+
+        var batch := MeshInstance3D.new()
+        batch.name = "StaticBatch_%s" % key
+        batch.mesh = combined_mesh
+        batch.material_override = batch_materials[key]
+        batch.position = batch_origins[key]
+        batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        add_child(batch)

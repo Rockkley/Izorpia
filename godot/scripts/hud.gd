@@ -1,14 +1,23 @@
 extends CanvasLayer
 
-var player: Variant
-var world: Variant
+const COMPASS_DIRECTIONS: Array[String] = ["СЗ", "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З"]
+
+var player: PlayerController
+var world: WorldController
 var root: Control
+var compass: Label
 var buttons: Dictionary = {}
 
-func setup(target_player: Variant, target_world: Variant) -> void:
+func setup(target_player: PlayerController, target_world: WorldController) -> void:
     player = target_player
     world = target_world
     _build_ui()
+
+func _process(_delta: float) -> void:
+    if compass == null or player == null:
+        return
+    var facing_step: int = roundi(player.heading_steps) + (4 if player.facing_backward else 0)
+    compass.text = COMPASS_DIRECTIONS[posmod(facing_step, 8)] + "\n↑"
 
 func _build_ui() -> void:
     root = Control.new()
@@ -22,11 +31,9 @@ func _build_ui() -> void:
     _make_button("right", "↷\n45°", func(): world.rotate_view(1))
     _make_button("back", "НАЗАД", func(): world.toggle_facing_direction())
     _make_button("around", "↻\n180°", func(): world.turn_around())
-    var light_button := _make_button("light", "СВЕТ", func(): world.toggle_flashlight())
-    light_button.toggle_mode = true
-    light_button.toggled.connect(func(enabled: bool): world.set_flashlight_state(enabled))
+    _make_button("light", "СВЕТ", func(): world.toggle_flashlight())
 
-    var compass := Label.new()
+    compass = Label.new()
     compass.name = "Compass"
     compass.text = "N\n↑"
     compass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

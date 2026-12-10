@@ -1,15 +1,34 @@
 # Izorpia RPG — Godot 4 migration prototype
 
-This directory is a separate Godot 4 Vulkan/mobile-renderer prototype. The Android package ID is intentionally different so the prototype can be installed alongside the current APK. The original Android/Canvas project remains intact while the new engine is evaluated.
+This is a separate Godot 4.4.1 Mobile-renderer prototype. Its Android package ID is intentionally separate from the legacy application so both builds can be evaluated side by side. The legacy Android project remains unchanged.
 
 ## Current prototype scope
-- Procedural 3D village, roads, buildings, trees and street lamps.
-- Perspective-correct 3D depth, orthographic isometric camera and smooth follow.
-- Directional sunlight with cascaded shadows; point lights and a player flashlight.
-- CharacterBody3D movement, collision and procedural walk/run animation.
-- Touch controls for forward/back, run, camera rotation, 180-degree turn and flashlight.
 
-## Build
-Open this folder in Godot 4.4 or newer. The Android export preset is named **Android**. The renderer is the Godot Mobile renderer (Vulkan) rather than the previous custom GLES renderer.
+- Procedural 3D village, roads, houses, church, market, park, trees and street lamps.
+- Original player sprite atlases from the legacy project, including idle, walk, run, 45-degree turn, 180-degree turn and forward/back-facing animations.
+- Legacy touch controls: 45-degree camera turns, reverse-facing toggle, hold-to-walk, hold-to-run, 180-degree turn and flashlight.
+- Camera framing calibrated to the legacy sprite height; smooth follow and the original forward/reverse screen anchors.
+- CharacterBody3D movement and collision.
 
-This is a migration prototype, not a replacement of the existing production APK yet. Gameplay and visual parity must be checked on the target TECNO device before switching the main release workflow.
+## Mobile performance
+
+- Sprite frames use AtlasTexture regions instead of allocating an independent GPU texture for every frame.
+- Static meshes are combined into material- and spatial-chunk batches, reducing scene draw calls while preserving coarse frustum culling.
+- Materials are cached and shared by matching color/roughness/metalness settings.
+- The directional light uses one orthogonal shadow map instead of four cascades. Street lights have no shadow maps; the flashlight does not cast shadows.
+
+These changes are intended to reduce CPU submission overhead and GPU shadow work. Actual FPS and thermal behavior still need to be measured on the target Android device; a successful CI export does not prove a specific on-device frame rate.
+
+## Architecture
+
+- `player.gd`: player movement, facing state and animation selection.
+- `world.gd`: procedural scene assembly, static batching, camera and global lighting.
+- `hud.gd`: touch controls and compass display.
+
+The Godot scripts are separated by runtime responsibility. `world.gd` is still the largest orchestration module; splitting world generation, camera rig and lighting into separate components is a sensible next refactor after visual parity is verified. The existing legacy Android renderer remains unchanged.
+
+## Build and validation
+
+Open this directory in Godot 4.4.1 or newer. The Android export preset is named **Android** and targets ARM64. CI performs editor/script validation, a headless scene-start smoke test and an Android APK export.
+
+This is still a migration prototype, not a replacement for the production APK. Test controls, sprite orientation, collision and performance on-device before changing the main release workflow.

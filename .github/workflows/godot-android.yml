@@ -71,6 +71,15 @@ jobs:
             exit 1
           fi
 
+      - name: Headless scene-start smoke test
+        run: |
+          set -o pipefail
+          timeout 120s godot --headless --path godot --quit-after 2 2>&1 | tee /tmp/godot-smoke-test.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script|Invalid call|Invalid type' /tmp/godot-smoke-test.log; then
+            echo 'Godot scene-start smoke test failed.'
+            exit 1
+          fi
+
       - name: Generate Android debug signing key
         run: |
           mkdir -p "$HOME/.android"

@@ -1,0 +1,38 @@
+# Godot prototype — quality and architecture audit
+
+Date: 2026-12-10  
+Scope: all Godot project scripts/settings and the legacy player-control, sprite-rendering and camera paths used as the behavior reference. The legacy application and its release workflow are not modified.
+
+## Findings addressed in this revision
+
+1. **Idle sprite selection:** the port previously displayed a directional walk-atlas frame while idle. The legacy renderer uses the first or last frame of the 180-degree turn atlas for rear/front idle poses. The port now follows that behavior.
+2. **Movement animation mapping:** walk and run use the original 24-frame atlases in row-major order, with the correct front/back sheet selected from the facing state. Animation resets when movement starts or the selected action/view changes.
+3. **Facing toggle:** the reverse-facing control now plays the original 180-degree transition and blocks movement until the transition completes.
+4. **45-degree turns:** while reverse-facing, camera and heading turn in the opposite world-space direction while the sprite animation is mirrored according to the physical button direction.
+5. **180-degree turn:** the heading rotates four 45-degree steps in the last explicit turn direction (inverted while reverse-facing), using the original turn animation timing.
+6. **Camera framing:** orthographic size is reduced from 20 to 15 and sprite world height is normalized to 1.85 units. At the configured 720p reference viewport this targets roughly the legacy sprite height of 56 × 1.58 ≈ 88 pixels. This is a framing target; device density and aspect ratio can change the on-screen result.
+7. **HUD state:** removed a double-toggle path on the flashlight button and made the compass display the current facing direction.
+8. **Movement state:** walk/run animation and camera follow use actual post-collision velocity, not only the held input. Holding movement against a wall no longer forces an active walk cycle.
+9. **Texture allocation:** per-frame ImageTexture allocation was replaced with AtlasTexture regions referencing the original sprite sheets.
+10. **Scene submission / shadows:** static meshes are combined by material and 36-unit spatial chunk; materials are cached. Four-cascade directional shadows were replaced with one orthogonal shadow map, street-light shadows are disabled, and the flashlight has no shadow map.
+
+## Architecture assessment
+
+- The player controller owns movement state, facing state, turn timing and sprite selection.
+- The HUD owns touch input presentation and delegates commands to the world/player controllers.
+- The world controller owns scene composition, static geometry batching, camera follow and lighting.
+
+This is a meaningful separation from the legacy monolithic Android view, but `world.gd` still has too many responsibilities. The next clean refactor should extract at least `WorldBuilder`, `CameraRig` and `LightingController`, while keeping data/configuration separate from node creation. It is deliberately not mixed into this functional parity/performance fix to reduce regression risk.
+
+The legacy `MainActivity.RpgView` remains a large combined UI/game-loop/rendering class. It is retained untouched as the behavior reference and fallback, rather than changed as part of the Godot migration.
+
+## Remaining verification / known limitations
+
+- GitHub Actions can verify GDScript parsing, scene startup in headless mode and APK export; it cannot certify a target-device FPS.
+- No automated gameplay test currently asserts all eight directions, all touch combinations, animation frame order or collision behavior.
+- The FPS change must be measured on the actual phone in the same location and camera state before/after. Record average FPS and 1% low over a fixed 60-second route, plus thermal state. Do not treat reduced draw-call count as a measured FPS result.
+- On-device checks still required: all eight movement headings in both facing modes, walk/run sprite selection, repeated 45-degree turns, 180-degree turn in both modes, multi-touch hold controls, wall collision, initial/idle/moving camera framing and sustained frame pacing.
+
+## Quality gates added
+
+CI validates the project with Godot's editor, launches the main scene headlessly to catch runtime script errors during scene setup, then exports the ARM64 Android APK.

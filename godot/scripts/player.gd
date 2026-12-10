@@ -1,20 +1,28 @@
+class_name PlayerController
 extends CharacterBody3D
 
-@export var walk_speed := 2.05
-@export var run_speed := 4.25
-const SPRITE_HEIGHT := 1.85
-const WALK_FPS := 24.0
-const RUN_FPS := 30.0
+@export var walk_speed: float = 2.05
+@export var run_speed: float = 4.25
 
-var actions := {"walk": false, "run": false}
-var heading_steps := 0.0
-var heading_target_steps := 0.0
-var camera_yaw_steps := 0.0
-var facing_backward := false
-var camera_front := false
-var animation_frame := 0
-var animation_accumulator := 0.0
-var moving := false
+const SPRITE_HEIGHT: float = 1.85
+const WALK_FPS: float = 24.0
+const RUN_FPS: float = 30.0
+const ROTATION_BASE_TIME: float = 0.36
+const ROTATION_EXTRA_STEP_TIME: float = 0.05
+
+var actions: Dictionary = {"walk": false, "run": false}
+var heading_steps: float = 0.0
+var heading_from_steps: float = 0.0
+var heading_target_steps: float = 0.0
+var heading_elapsed: float = 0.0
+var heading_duration: float = ROTATION_BASE_TIME
+var heading_anim_active: bool = false
+var camera_yaw_steps: float = 0.0
+var facing_backward: bool = false
+var camera_front: bool = false
+var animation_frame: int = 0
+var animation_accumulator: float = 0.0
+var moving: bool = false
 var flashlight: SpotLight3D
 var sprite: Sprite3D
 
@@ -28,22 +36,26 @@ var walk_turn_frames: Array = []
 var run_turn_frames: Array = []
 var walk_turn_front_frames: Array = []
 var run_turn_front_frames: Array = []
-var turn_back_walk_frames: Array = []
-var turn_back_run_frames: Array = []
-var turn_forward_walk_frames: Array = []
-var turn_forward_run_frames: Array = []
 
-var face_turn_active := false
-var face_turn_elapsed := 0.0
-var face_turn_duration := 0.48
-var face_turn_frames: Array = []
-var side_turn_active := false
-var side_turn_elapsed := 0.0
-var side_turn_duration := 0.38
-var side_turn_direction := 1
-var side_turn_cycles := 1
-var turn_around_active := false
-var last_turn_direction := 1
+var face_turn_active: bool = false
+var face_turn_blocks_movement: bool = false
+var face_turn_elapsed: float = 0.0
+var face_turn_duration: float = 0.48
+var face_turn_from_frame: float = 0.0
+var face_turn_to_frame: float = 11.0
+
+var side_turn_active: bool = false
+var side_turn_elapsed: float = 0.0
+var side_turn_duration: float = 0.38
+var side_turn_direction: int = 1
+var side_turn_cycles: int = 1
+var side_turn_uses_front_sheet: bool = false
+var side_turn_uses_run_sheet: bool = false
+var side_turn_uses_movement_sheet: bool = false
+var last_turn_direction: int = 1
+
+var last_animation_running: bool = false
+var last_animation_front: bool = false
 
 func _ready() -> void:
     var collider := CollisionShape3D.new()
@@ -59,22 +71,23 @@ func _ready() -> void:
     sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-    sprite.shaded = true
+    # The original Android renderer drew the sprites without 3D lighting.
+    sprite.shaded = false
     sprite.centered = true
-    sprite.position.y = SPRITE_HEIGHT * 0.5
     add_child(sprite)
 
     _load_original_sheets()
 
     flashlight = SpotLight3D.new()
-    flashlight.position = Vector3(0, 1.35, 0.28)
-    flashlight.rotation = Vector3(-0.18, PI, 0)
+    flashlight.position = Vector3(0.0, 1.35, 0.28)
+    flashlight.rotation = Vector3(-0.18, PI, 0.0)
     flashlight.light_energy = 3.0
     flashlight.spot_range = 13.0
     flashlight.spot_angle = 34.0
     flashlight.visible = false
+    flashlight.shadow_enabled = false
     add_child(flashlight)
-    _set_frame(direction_frames, 0)
+    _update_sprite(false)
 
 func _load_original_sheets() -> void:
     direction_frames = _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
@@ -87,10 +100,6 @@ func _load_original_sheets() -> void:
     run_turn_frames = _load_sheet("res://assets/characters/turn_run_12.png", 4, 3)
     walk_turn_front_frames = _load_sheet("res://assets/characters/turn_walk_toward_12.png", 4, 3)
     run_turn_front_frames = _load_sheet("res://assets/characters/turn_run_toward_12.png", 4, 3)
-    turn_back_walk_frames = _load_sheet("res://assets/characters/turn_back_walk_12.png", 4, 3)
-    turn_back_run_frames = _load_sheet("res://assets/characters/turn_back_run_12.png", 4, 3)
-    turn_forward_walk_frames = _load_sheet("res://assets/characters/turn_forward_walk_12.png", 4, 3)
-    turn_forward_run_frames = _load_sheet("res://assets/characters/turn_forward_run_12_alpha.png", 4, 3)
 
 func _load_sheet(path: String, columns: int, rows: int) -> Array:
     var result: Array = []
@@ -98,156 +107,265 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
     if texture == null:
         push_error("Missing original sprite sheet: " + path)
         return result
+
     var image := texture.get_image()
-    var width := image.get_width()
-    var height := image.get_height()
+    var width: int = image.get_width()
+    var height: int = image.get_height()
+    var total_height: float = 0.0
+
     for row in range(rows):
-        var top := roundi(float(row * height) / float(rows))
-        var bottom := roundi(float((row + 1) * height) / float(rows))
+        var top: int = roundi(float(row * height) / float(rows))
+        var bottom: int = roundi(float((row + 1) * height) / float(rows))
         for column in range(columns):
-            var left := roundi(float(column * width) / float(columns))
-            var right := roundi(float((column + 1) * width) / float(columns))
+            var left: int = roundi(float(column * width) / float(columns))
+            var right: int = roundi(float((column + 1) * width) / float(columns))
             var cell := image.get_region(Rect2i(left, top, right - left, bottom - top))
-            var used := _alpha_bounds(cell)
+            var used: Rect2i = _alpha_bounds(cell)
             if used.size.x <= 0 or used.size.y <= 0:
                 used = Rect2i(0, 0, cell.get_width(), cell.get_height())
-            var cropped := cell.get_region(used)
-            var frame_texture := ImageTexture.create_from_image(cropped)
-            result.append({"texture": frame_texture, "height": cropped.get_height()})
+
+            # Keep one GPU atlas per source sheet instead of creating a separate
+            # ImageTexture for every frame. This substantially reduces texture
+            # allocations and upload overhead on mobile devices.
+            var atlas_frame := AtlasTexture.new()
+            atlas_frame.atlas = texture
+            atlas_frame.region = Rect2(
+                float(left + used.position.x),
+                float(top + used.position.y),
+                float(used.size.x),
+                float(used.size.y)
+            )
+            atlas_frame.filter_clip = true
+
+            var frame_height: int = used.size.y
+            var frame_width: int = used.size.x
+            total_height += float(frame_height)
+            result.append({
+                "texture": atlas_frame,
+                "height": frame_height,
+                "width": frame_width,
+                # Original SpriteFrame anchored each pose to the torso center.
+                # The crop center is a stable fallback for these centered atlases.
+                "anchor_x": float(frame_width) * 0.5
+            })
+
+    var reference_height: float = total_height / maxf(1.0, float(result.size()))
+    for index in range(result.size()):
+        result[index]["reference_height"] = reference_height
     return result
 
 func _alpha_bounds(image: Image) -> Rect2i:
-    # Image.get_used_rect() runs natively and avoids a costly per-pixel GDScript scan.
+    # Image.get_used_rect() is native code and avoids a costly GDScript pixel scan.
     return image.get_used_rect()
 
 func _physics_process(delta: float) -> void:
-    var running := bool(actions.get("run", false)) or Input.is_key_pressed(KEY_SHIFT)
-    var walking := bool(actions.get("walk", false)) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
-    var move_requested := walking or running
-    heading_steps = lerp_angle(heading_steps * PI / 4.0, heading_target_steps * PI / 4.0,
-        1.0 - exp(-12.0 * delta)) * 4.0 / PI
+    _update_heading_animation(delta)
+    _update_turn_animations(delta)
 
-    var speed := run_speed if running else walk_speed
-    var angle := (heading_steps + (4.0 if facing_backward else 0.0) - 1.0) * PI / 4.0
-    var direction := Vector3(sin(angle), 0.0, -cos(angle))
-    velocity.x = direction.x * (speed if move_requested else 0.0)
-    velocity.z = direction.z * (speed if move_requested else 0.0)
+    var running: bool = bool(actions.get("run", false)) or Input.is_key_pressed(KEY_SHIFT)
+    var walking: bool = bool(actions.get("walk", false)) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+    var movement_requested: bool = (walking or running) and not face_turn_blocks_movement
+    var speed: float = run_speed if running else walk_speed
+    var movement_angle: float = (heading_steps + (4.0 if facing_backward else 0.0) - 1.0) * PI / 4.0
+    var direction := Vector3(sin(movement_angle), 0.0, -cos(movement_angle))
+
+    velocity.x = direction.x * speed if movement_requested else 0.0
+    velocity.z = direction.z * speed if movement_requested else 0.0
     if not is_on_floor():
         velocity.y -= 9.8 * delta
     else:
         velocity.y = -0.1
+    var was_moving: bool = moving
     move_and_slide()
-
-    moving = Vector2(velocity.x, velocity.z).length() > 0.10
+    # Animate and follow only when the body actually translated. Holding a
+    # direction against a wall must not keep the walk cycle running.
+    var actual_velocity: Vector3 = get_real_velocity()
+    moving = Vector2(actual_velocity.x, actual_velocity.z).length() > 0.10
     if moving:
-        var fps := RUN_FPS if running else WALK_FPS
+        if not was_moving or last_animation_running != running or last_animation_front != camera_front:
+            animation_frame = 0
+            animation_accumulator = 0.0
+        var fps: float = RUN_FPS if running else WALK_FPS
         animation_accumulator += delta * fps
-        var advance := int(animation_accumulator)
+        var advance: int = int(animation_accumulator)
         if advance > 0:
             animation_accumulator -= float(advance)
             animation_frame = (animation_frame + advance) % 24
+        last_animation_running = running
+        last_animation_front = camera_front
     else:
         animation_frame = 0
         animation_accumulator = 0.0
 
+    _update_sprite(running)
+
+func _update_heading_animation(delta: float) -> void:
+    if not heading_anim_active:
+        return
+    heading_elapsed = minf(heading_duration, heading_elapsed + delta)
+    var t: float = clampf(heading_elapsed / maxf(heading_duration, 0.001), 0.0, 1.0)
+    var eased: float = t * t * (3.0 - 2.0 * t)
+    heading_steps = lerpf(heading_from_steps, heading_target_steps, eased)
+    if heading_elapsed >= heading_duration:
+        heading_steps = heading_target_steps
+        heading_anim_active = false
+
+func _update_turn_animations(delta: float) -> void:
     if face_turn_active:
         face_turn_elapsed = minf(face_turn_duration, face_turn_elapsed + delta)
         if face_turn_elapsed >= face_turn_duration:
             face_turn_active = false
+            face_turn_blocks_movement = false
+
     if side_turn_active:
         side_turn_elapsed = minf(side_turn_duration, side_turn_elapsed + delta)
         if side_turn_elapsed >= side_turn_duration:
             side_turn_active = false
-            turn_around_active = false
-
-    _update_sprite(running)
+            side_turn_uses_movement_sheet = false
 
 func _update_sprite(running: bool) -> void:
-    if face_turn_active and not face_turn_frames.is_empty():
-        var t := clampf(face_turn_elapsed / face_turn_duration, 0.0, 1.0)
-        _set_frame(face_turn_frames, roundi(t * float(face_turn_frames.size() - 1)))
+    if face_turn_active and not turn_frames.is_empty():
+        var face_t: float = clampf(face_turn_elapsed / face_turn_duration, 0.0, 1.0)
+        face_t = face_t * face_t * (3.0 - 2.0 * face_t)
+        var frame_position: float = lerpf(face_turn_from_frame, face_turn_to_frame, face_t)
+        _set_frame(turn_frames, roundi(frame_position))
         return
 
     if side_turn_active:
-        var t := clampf(side_turn_elapsed / side_turn_duration, 0.0, 1.0)
-        if turn_around_active:
-            var cycle_position := minf(3.999, t * 4.0)
-            var cycle_progress: float = cycle_position - floor(cycle_position)
-            var phase: float = cycle_progress * 2.0 if cycle_progress < 0.5 else (1.0 - cycle_progress) * 2.0
-            var start_frame := 11.0 if camera_front else 0.0
-            var middle_frame := 9.0 if camera_front else 2.0
-            _set_frame(turn_frames, roundi(lerpf(start_frame, middle_frame, phase)))
-        elif moving:
-            var frames: Array
-            if camera_front:
-                frames = run_turn_front_frames if running else walk_turn_front_frames
-            else:
-                frames = run_turn_frames if running else walk_turn_frames
-            _set_frame(frames, mini(2, roundi(t * 2.0)), side_turn_direction < 0)
-        else:
-            var start := 11.0 if camera_front else 0.0
-            var middle := 9.0 if camera_front else 2.0
-            var phase := t * 2.0 if t < 0.5 else (1.0 - t) * 2.0
-            _set_frame(turn_frames, roundi(lerpf(start, middle, phase)), side_turn_direction < 0)
+        var turn_t: float = clampf(side_turn_elapsed / side_turn_duration, 0.0, 1.0)
+        if side_turn_uses_movement_sheet:
+            var movement_turn_frames: Array = _get_movement_turn_frames()
+            if not movement_turn_frames.is_empty():
+                _set_frame(movement_turn_frames, mini(2, roundi(turn_t * 2.0)), side_turn_direction < 0)
+                return
+
+        # Match the legacy renderer: one smooth swing from the starting view
+        # to the intermediate pose and back. A 180-degree button turn changes
+        # the heading by four steps but does not repeat this pose four times.
+        var cycle_position: float = minf(float(side_turn_cycles) - 0.0001, turn_t * float(side_turn_cycles))
+        var cycle_progress: float = cycle_position - floor(cycle_position)
+        var phase: float = cycle_progress * 2.0 if cycle_progress < 0.5 else (1.0 - cycle_progress) * 2.0
+        var start_frame: float = 11.0 if side_turn_uses_front_sheet else 0.0
+        var middle_frame: float = 9.0 if side_turn_uses_front_sheet else 2.0
+        var stationary_frame: int = roundi(lerpf(start_frame, middle_frame, phase))
+        _set_frame(turn_frames, stationary_frame, side_turn_direction < 0)
         return
 
     if moving:
-        var frames: Array
+        var movement_frames: Array
         if camera_front:
-            frames = run_toward_frames if running else walk_toward_frames
+            movement_frames = run_toward_frames if running else walk_toward_frames
         else:
-            frames = run_away_frames if running else walk_away_frames
-        _set_frame(frames, animation_frame)
-    else:
-        var relative := roundi(heading_steps + (4.0 if facing_backward else 0.0) - camera_yaw_steps)
-        var column := posmod(relative, 8)
-        _set_frame(direction_frames, column)
+            movement_frames = run_away_frames if running else walk_away_frames
+        if not movement_frames.is_empty():
+            _set_frame(movement_frames, animation_frame)
+            return
 
-func _set_frame(frames: Array, index: int, mirror := false) -> void:
+        if not direction_frames.is_empty():
+            var direction_step: int = roundi(heading_steps + (4.0 if facing_backward else 0.0) - camera_yaw_steps)
+            var direction_row: int = floori(float(animation_frame) / 6.0)
+            _set_frame(direction_frames, direction_row * 8 + posmod(direction_step, 8))
+            return
+
+    # The previous version rendered a walking direction while the character
+    # was idle. The original app used the first/last pose of the 180-degree
+    # turn atlas for the two idle views.
+    if not turn_frames.is_empty():
+        _set_frame(turn_frames, 11 if camera_front else 0)
+        return
+
+    if not direction_frames.is_empty():
+        var relative_direction: int = roundi(heading_steps + (4.0 if facing_backward else 0.0) - camera_yaw_steps)
+        _set_frame(direction_frames, posmod(relative_direction, 8))
+
+func _get_movement_turn_frames() -> Array:
+    if side_turn_uses_front_sheet:
+        return run_turn_front_frames if side_turn_uses_run_sheet else walk_turn_front_frames
+    return run_turn_frames if side_turn_uses_run_sheet else walk_turn_frames
+
+func _set_frame(frames: Array, index: int, mirror: bool = false) -> void:
     if frames.is_empty():
         return
     var frame: Dictionary = frames[posmod(index, frames.size())]
-    sprite.texture = frame.texture
-    var frame_height: float = float(frame.height)
-    sprite.pixel_size = SPRITE_HEIGHT / maxf(1.0, frame_height)
-    sprite.position.y = SPRITE_HEIGHT * 0.5
+    var frame_height: float = float(frame.get("height", 1.0))
+    var frame_width: float = float(frame.get("width", 1.0))
+    var reference_height: float = float(frame.get("reference_height", frame_height))
+    var pixel_size: float = SPRITE_HEIGHT / maxf(1.0, reference_height)
+
+    sprite.texture = frame.get("texture") as Texture2D
+    sprite.pixel_size = pixel_size
+    sprite.position.y = frame_height * pixel_size * 0.5
+    sprite.offset = Vector2(frame_width * 0.5 - float(frame.get("anchor_x", frame_width * 0.5)), 0.0)
     sprite.flip_h = mirror
 
 func set_action(action: String, pressed: bool) -> void:
     if actions.has(action):
         actions[action] = pressed
 
-func rotate_heading(amount: float, around := false) -> void:
+func rotate_heading(amount: float, visual_direction: int = 0) -> void:
+    if face_turn_blocks_movement:
+        return
+
+    heading_from_steps = heading_steps
     heading_target_steps += amount
-    side_turn_direction = 1 if amount >= 0.0 else -1
-    last_turn_direction = side_turn_direction
-    side_turn_elapsed = 0.0
-    side_turn_duration = 0.36 + 0.05 * maxf(0.0, absf(amount) - 1.0)
-    side_turn_active = true
-    turn_around_active = around
-    side_turn_cycles = 1
+    heading_elapsed = 0.0
+    var requested_steps: float = absf(heading_target_steps - heading_steps)
+    heading_duration = ROTATION_BASE_TIME + ROTATION_EXTRA_STEP_TIME * maxf(0.0, requested_steps - 1.0)
+    heading_anim_active = true
+
+    var animation_direction: int = visual_direction
+    if animation_direction == 0:
+        animation_direction = 1 if amount >= 0.0 else -1
+    side_turn_direction = animation_direction
+    last_turn_direction = animation_direction
+    _begin_side_turn(absf(amount) > 1.0)
 
 func turn_around(amount: float) -> void:
+    if face_turn_blocks_movement:
+        return
+    heading_from_steps = heading_steps
     heading_target_steps += amount
+    heading_elapsed = 0.0
+    var requested_steps: float = absf(heading_target_steps - heading_steps)
+    heading_duration = ROTATION_BASE_TIME + ROTATION_EXTRA_STEP_TIME * maxf(0.0, requested_steps - 1.0)
+    heading_anim_active = true
+
     side_turn_direction = 1 if amount >= 0.0 else -1
-    last_turn_direction = side_turn_direction
+    # Preserve the user's last explicit 45-degree turn direction.
+    _begin_side_turn(true)
+
+func _begin_side_turn(long_turn: bool) -> void:
     side_turn_elapsed = 0.0
-    side_turn_duration = 0.56
-    side_turn_active = true
-    turn_around_active = true
+    side_turn_cycles = 1
+    side_turn_uses_front_sheet = camera_front
+    side_turn_uses_run_sheet = bool(actions.get("run", false)) or Input.is_key_pressed(KEY_SHIFT)
+    var is_moving: bool = bool(actions.get("walk", false)) or bool(actions.get("run", false))
+    var movement_frames: Array = _get_movement_turn_frames()
+    side_turn_uses_movement_sheet = is_moving and not movement_frames.is_empty()
+    if long_turn:
+        side_turn_duration = heading_duration
+    elif side_turn_uses_movement_sheet:
+        side_turn_duration = 0.34 if side_turn_uses_run_sheet else 0.38
+    else:
+        side_turn_duration = 0.38
+    side_turn_active = not turn_frames.is_empty() or side_turn_uses_movement_sheet
 
 func toggle_facing_direction() -> void:
+    var current_frame: float = 11.0 if camera_front else 0.0
+    if face_turn_active:
+        var progress: float = clampf(face_turn_elapsed / face_turn_duration, 0.0, 1.0)
+        progress = progress * progress * (3.0 - 2.0 * progress)
+        current_frame = lerpf(face_turn_from_frame, face_turn_to_frame, progress)
+
     facing_backward = not facing_backward
     camera_front = not camera_front
-    var use_run := bool(actions.get("run", false))
-    if camera_front:
-        face_turn_frames = turn_back_run_frames if use_run else turn_back_walk_frames
-    else:
-        face_turn_frames = turn_forward_run_frames if use_run else turn_forward_walk_frames
+    face_turn_from_frame = current_frame
+    face_turn_to_frame = 11.0 if camera_front else 0.0
     face_turn_elapsed = 0.0
-    face_turn_active = not face_turn_frames.is_empty()
+    face_turn_active = absf(face_turn_to_frame - face_turn_from_frame) > 0.25 and not turn_frames.is_empty()
+    face_turn_blocks_movement = face_turn_active
     side_turn_active = false
-    turn_around_active = false
+    side_turn_uses_movement_sheet = false
 
 func set_camera_yaw_steps(value: float) -> void:
     camera_yaw_steps = value

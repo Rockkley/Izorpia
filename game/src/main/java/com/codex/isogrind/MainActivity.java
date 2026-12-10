@@ -239,12 +239,6 @@ public class MainActivity extends Activity {
         private boolean sideTurnUsesMovementSheet, sideTurnUsesRunSheet;
         private Bitmap turnAroundSheet;
         private SpriteFrame[] turnAroundFrames;
-        private static final float[][] STREET_PROP_COLLIDERS = {
-                {-7.5f,-2.42f,0.62f}, {7.5f,2.42f,0.62f},
-                {-13.0f,-2.42f,0.66f}, {13.0f,2.42f,0.66f},
-                {-3.8f,-2.46f,0.30f}, {3.8f,2.46f,0.30f},
-                {-18.0f,-2.46f,0.22f}, {18.0f,2.46f,0.22f}
-        };
 
         RpgView(Context context) {
             super(context);
@@ -284,11 +278,9 @@ public class MainActivity extends Activity {
             turnToBackRunSheet = loadSprite(context, "characters/turn_forward_run_12_alpha.png");
             directionFrames = scanSpriteFrames(spriteSheet, 8, 4);
             backWalkFrames = scanSpriteFrames(backWalkSheet, 6, 4);
-            frontWalkFrames = stabilizeSpriteAnchors(frontWalkSheet,
-                    scanSpriteFrames(frontWalkSheet, 6, 4), 6);
+            frontWalkFrames = scanSpriteFrames(frontWalkSheet, 6, 4);
             runAwayFrames = scanSpriteFrames(runAwaySheet, 6, 4);
-            runTowardFrames = stabilizeSpriteAnchors(runTowardSheet,
-                    scanSpriteFrames(runTowardSheet, 6, 4), 6);
+            runTowardFrames = scanSpriteFrames(runTowardSheet, 6, 4);
             turnFrames = scanSpriteFrames(turnSheet, 4, 3);
             walkTurnFrames = scanSpriteFrames(walkTurnSheet, 4, 3);
             runTurnFrames = scanSpriteFrames(runTurnSheet, 4, 3);
@@ -433,38 +425,6 @@ public class MainActivity extends Activity {
             };
         }
 
-        /**
-         * Use one shared horizontal torso anchor for a whole front-facing animation.
-         * Per-frame silhouette bounds include swinging arms and can otherwise move the
-         * detected anchor a few pixels left/right, making the character visibly jitter.
-         */
-        private SpriteFrame[] stabilizeSpriteAnchors(Bitmap sheet, SpriteFrame[] frames, int columns) {
-            if (sheet == null || frames == null || frames.length == 0 || columns <= 0) return frames;
-            float anchorOffset = 0f;
-            int count = 0;
-            int width = sheet.getWidth();
-            for (int i = 0; i < frames.length; i++) {
-                SpriteFrame frame = frames[i];
-                if (frame == null) continue;
-                int cellLeft = Math.round((i % columns) * width / (float) columns);
-                anchorOffset += frame.anchorX - cellLeft;
-                count++;
-            }
-            if (count == 0) return frames;
-            anchorOffset /= count;
-
-            SpriteFrame[] stable = new SpriteFrame[frames.length];
-            for (int i = 0; i < frames.length; i++) {
-                SpriteFrame frame = frames[i];
-                if (frame == null) continue;
-                int cellLeft = Math.round((i % columns) * width / (float) columns);
-                stable[i] = new SpriteFrame(frame.left, frame.top, frame.right, frame.bottom,
-                        cellLeft + anchorOffset, frame.leftHandX, frame.leftHandY,
-                        frame.rightHandX, frame.rightHandY);
-            }
-            return stable;
-        }
-
         private float averageFrameHeight(SpriteFrame[] frames) {
             if (frames == null || frames.length == 0) return 1f;
             float total = 0f;
@@ -483,7 +443,7 @@ public class MainActivity extends Activity {
             lastFrame = now;
             w = getWidth();
             h = getHeight();
-            tileW = 68f * density;
+            tileW = 56f * density;
             tileH = tileW * 0.52f;
             centerX = w * 0.5f;
             centerY = h * 0.5f;
@@ -641,11 +601,10 @@ public class MainActivity extends Activity {
             // isometric scene drift away from the character or the touch controls.
             cameraSwayPhase += dt * (moving ? (runHeld ? 7.2f : 5.0f) : 0.72f);
             float swayUnit = tileW > 0f ? tileW : 56f * density;
-            // Keep the horizontal camera axis locked to the player; lateral sway looks
-            // like sprite animation jitter, especially while using the front-facing sheet.
-            cameraSwayX = 0f;
+            cameraSwayX = (float) Math.sin(cameraSwayPhase) * swayUnit *
+                    (moving ? 0.024f : 0.008f);
             cameraSwayY = (float) Math.sin(cameraSwayPhase * 2f + 0.55f) * swayUnit *
-                    (moving ? 0.004f : 0.0015f);
+                    (moving ? 0.016f : 0.005f);
             float aimOffset = facingBackward ? 4f : 0f;
             if (faceTurnActive && faceTurnChangesDirection) {
                 float progress = Math.min(1f, faceTurnElapsed / faceTurnDuration);
@@ -892,14 +851,8 @@ public class MainActivity extends Activity {
                     shape.close();
 
                     int seed = hash(gx, gz);
-                    boolean sidewalkTile = isSidewalk(gx, gz);
-                    boolean pathTile = isPath(gx, gz) || sidewalkTile;
-                    if (sidewalkTile) {
-                        int tone = Math.floorMod(seed, 4);
-                        paint.setColor(tone == 0 ? Color.rgb(151, 150, 140) :
-                                tone == 1 ? Color.rgb(163, 161, 151) :
-                                tone == 2 ? Color.rgb(143, 143, 136) : Color.rgb(157, 156, 146));
-                    } else if (pathTile) {
+                    boolean pathTile = isPath(gx, gz);
+                    if (pathTile) {
                         int tone = Math.floorMod(seed, 4);
                         paint.setColor(tone == 0 ? Color.rgb(154, 126, 83) :
                                 tone == 1 ? Color.rgb(165, 137, 91) :
@@ -916,11 +869,11 @@ public class MainActivity extends Activity {
                     // No visible benefit from outlining every grass diamond;
                     // keep the secondary stroked path only for road tiles.
                     if (pathTile) {
-                        paint.setColor(Color.argb(sidewalkTile ? 34 : 22, 24, 48, 31));
+                        paint.setColor(Color.argb(22, 24, 48, 31));
                         paint.setStyle(Paint.Style.STROKE);
                         c.drawPath(shape, paint);
                         paint.setStyle(Paint.Style.FILL);
-                        if (!sidewalkTile && Math.floorMod(seed, 7) == 2) {
+                        if (Math.floorMod(seed, 7) == 2) {
                             drawGroundDetail(c, centerTileX, centerTileY, seed, true);
                         }
                     } else if (Math.floorMod(seed, 9) == 3) {
@@ -1283,7 +1236,6 @@ public class MainActivity extends Activity {
             }
             addBuildingWalls();
             addStreetLamps();
-            addStreetFurniture();
             addEntity(px, pz, playerScreenY + tileH * 0.05f, 2, 0);
             Collections.sort(entities, DEPTH_ORDER);
             visibleEntityCount = entities.size();
@@ -1294,10 +1246,6 @@ public class MainActivity extends Activity {
                 else if (entity.kind == 4) drawBuildingRoof(c, entity.seed);
                 else if (entity.kind == 6) drawBuildingFoundation(c, entity.seed);
                 else if (entity.kind == 7) drawStreetLamp(c, entity.seed);
-                else if (entity.kind == 8) drawBench(c, entity.x, entity.z);
-                else if (entity.kind == 9) drawPlanter(c, entity.x, entity.z);
-                else if (entity.kind == 10) drawTrashBin(c, entity.x, entity.z);
-                else if (entity.kind == 11) drawWayfindingSign(c, entity.x, entity.z);
                 else drawPlayer(c);
             }
         }
@@ -1361,89 +1309,6 @@ public class MainActivity extends Activity {
                 if (sx < -tileW || sx > w + tileW || sy < -tileW * 2f || sy > h + tileH) continue;
                 addEntity(lamp.x, lamp.z, sy, 7, i);
             }
-        }
-
-        private void addStreetFurniture() {
-            addFurnitureEntity(-7.5f,-2.42f,8,0);
-            addFurnitureEntity(7.5f,2.42f,8,1);
-            addFurnitureEntity(-13.0f,-2.42f,9,0);
-            addFurnitureEntity(13.0f,2.42f,9,1);
-            addFurnitureEntity(-3.8f,-2.46f,10,0);
-            addFurnitureEntity(3.8f,2.46f,10,1);
-            addFurnitureEntity(-18.0f,-2.46f,11,0);
-            addFurnitureEntity(18.0f,2.46f,11,1);
-        }
-
-        private void addFurnitureEntity(float x,float z,int kind,int seed) {
-            float sx=projectX(x,z), sy=projectY(x,z);
-            if (sx < -tileW || sx > w + tileW || sy < -tileW*2f || sy > h + tileH) return;
-            addEntity(x,z,sy,kind,seed);
-        }
-
-        private void drawBench(Canvas c,float worldX,float worldZ) {
-            float x=projectX(worldX,worldZ), base=projectY(worldX,worldZ), u=tileW;
-            drawSoftShadow(c,x,base+tileH*0.03f,u*0.52f,tileH*0.17f,125);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.rgb(45,49,48));
-            float leg=Math.max(2f*density,u*0.055f);
-            c.drawRect(x-u*0.30f,base-u*0.34f,x-u*0.30f+leg,base-u*0.03f,paint);
-            c.drawRect(x+u*0.25f,base-u*0.34f,x+u*0.25f+leg,base-u*0.03f,paint);
-            paint.setColor(Color.rgb(126,78,44));
-            rounded.set(x-u*0.52f,base-u*0.43f,x+u*0.52f,base-u*0.29f);
-            c.drawRoundRect(rounded,u*0.04f,u*0.04f,paint);
-            paint.setColor(Color.rgb(105,64,38));
-            rounded.set(x-u*0.50f,base-u*0.83f,x+u*0.50f,base-u*0.47f);
-            c.drawRoundRect(rounded,u*0.04f,u*0.04f,paint);
-            paint.setColor(Color.argb(90,245,205,142));
-            c.drawLine(x-u*0.40f,base-u*0.75f,x+u*0.40f,base-u*0.75f,paint);
-        }
-
-        private void drawPlanter(Canvas c,float worldX,float worldZ) {
-            float x=projectX(worldX,worldZ), base=projectY(worldX,worldZ), u=tileW;
-            drawSoftShadow(c,x,base+tileH*0.03f,u*0.48f,tileH*0.16f,105);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.rgb(119,112,100));
-            rounded.set(x-u*0.48f,base-u*0.43f,x+u*0.48f,base-u*0.04f);
-            c.drawRoundRect(rounded,u*0.08f,u*0.08f,paint);
-            paint.setColor(Color.rgb(69,104,54));
-            c.drawCircle(x-u*0.20f,base-u*0.58f,u*0.22f,paint);
-            c.drawCircle(x+u*0.18f,base-u*0.60f,u*0.23f,paint);
-            c.drawCircle(x,base-u*0.73f,u*0.20f,paint);
-            paint.setColor(Color.rgb(221,177,135));
-            c.drawCircle(x-u*0.12f,base-u*0.78f,u*0.06f,paint);
-            paint.setColor(Color.rgb(207,147,177));
-            c.drawCircle(x+u*0.18f,base-u*0.75f,u*0.06f,paint);
-        }
-
-        private void drawTrashBin(Canvas c,float worldX,float worldZ) {
-            float x=projectX(worldX,worldZ), base=projectY(worldX,worldZ), u=tileW;
-            drawSoftShadow(c,x,base+tileH*0.03f,u*0.20f,tileH*0.10f,100);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.rgb(59,75,73));
-            rounded.set(x-u*0.16f,base-u*0.58f,x+u*0.16f,base-u*0.04f);
-            c.drawRoundRect(rounded,u*0.045f,u*0.045f,paint);
-            paint.setColor(Color.rgb(37,52,51));
-            rounded.set(x-u*0.19f,base-u*0.62f,x+u*0.19f,base-u*0.54f);
-            c.drawRoundRect(rounded,u*0.035f,u*0.035f,paint);
-            paint.setColor(Color.argb(125,188,199,181));
-            c.drawRect(x-u*0.08f,base-u*0.45f,x+u*0.08f,base-u*0.41f,paint);
-        }
-
-        private void drawWayfindingSign(Canvas c,float worldX,float worldZ) {
-            float x=projectX(worldX,worldZ), base=projectY(worldX,worldZ), u=tileW;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.rgb(52,59,55));
-            paint.setStrokeWidth(Math.max(2f*density,u*0.055f));
-            c.drawLine(x,base,x,base-u*1.18f,paint);
-            paint.setColor(Color.rgb(43,73,70));
-            rounded.set(x-u*0.40f,base-u*1.47f,x+u*0.40f,base-u*0.93f);
-            c.drawRoundRect(rounded,u*0.045f,u*0.045f,paint);
-            paint.setColor(Color.rgb(224,213,185));
-            rounded.set(x-u*0.34f,base-u*1.41f,x+u*0.34f,base-u*0.99f);
-            c.drawRoundRect(rounded,u*0.025f,u*0.025f,paint);
-            paint.setColor(Color.rgb(99,65,42));
-            c.drawRect(x-u*0.23f,base-u*1.30f,x+u*0.20f,base-u*1.25f,paint);
-            c.drawRect(x-u*0.23f,base-u*1.16f,x+u*0.10f,base-u*1.11f,paint);
         }
 
         private void drawStreetLamp(Canvas c, int index) {
@@ -2470,11 +2335,6 @@ public class MainActivity extends Activity {
             return mainStreet || northSouthLane || northResidentialLane || southResidentialLane;
         }
 
-        private boolean isSidewalk(int x,int z) {
-            return (Math.abs(z)==2 && Math.abs(x)<=40) ||
-                    (Math.abs(x)==2 && Math.abs(z)<=40);
-        }
-
         private boolean insideBuilding(float x, float z) {
             for (Building b : BUILDINGS) {
                 float dx = x - b.x, dz = z - b.z;
@@ -2492,7 +2352,7 @@ public class MainActivity extends Activity {
             if (cached >= 0) return cached;
 
             int kind = 0;
-            if (!isPath(x, z) && !isSidewalk(x, z) && !insideBuilding(x, z)) {
+            if (!isPath(x, z) && !insideBuilding(x, z)) {
                 if (Math.floorMod(hash(x * 7 + 41, z * 5 - 23), 13) == 0) {
                     kind = 1;
                 } else if (Math.floorMod(hash(x * 11 - 17, z * 3 + 53), 23) == 4) {
@@ -2549,10 +2409,6 @@ public class MainActivity extends Activity {
             }
             for (Lamp lamp : STREET_LAMPS) {
                 if (Math.hypot(x - lamp.x, z - lamp.z) < playerRadius + 0.13f) return true;
-            }
-            for (float[] obstacle : STREET_PROP_COLLIDERS) {
-                if (Math.hypot(x - obstacle[0], z - obstacle[1]) <
-                        playerRadius + obstacle[2]) return true;
             }
             return false;
         }

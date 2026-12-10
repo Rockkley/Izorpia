@@ -17,6 +17,9 @@ var player: PlayerController
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
+var world_environment: Environment
+var sky_material: ProceduralSkyMaterial
+var lamp_glow_material: StandardMaterial3D
 var camera_yaw := 0.0
 var camera_yaw_steps := 0.0
 var camera_yaw_from_steps := 0.0
@@ -52,7 +55,7 @@ func _ready() -> void:
     hud.setup(player, self)
 
 func _process(delta: float) -> void:
-    world_time = fmod(world_time + delta * 0.025, 24.0)
+    world_time = fmod(world_time + delta * 0.08, 24.0)
     _update_sun()
     _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
@@ -114,20 +117,24 @@ func toggle_flashlight() -> void:
     player.set_flashlight(flashlight_on)
 
 func _make_environment() -> void:
-    var env := Environment.new()
+    world_environment = Environment.new()
+    var env: Environment = world_environment
     env.background_mode = Environment.BG_SKY
     var sky := Sky.new()
-    var sky_mat := ProceduralSkyMaterial.new()
-    sky_mat.sky_top_color = Color("#35506b")
-    sky_mat.sky_horizon_color = Color("#e1b58b")
-    sky_mat.ground_bottom_color = Color("#20251e")
-    sky_mat.ground_horizon_color = Color("#82745f")
-    sky.sky_material = sky_mat
+    sky_material = ProceduralSkyMaterial.new()
+    sky_material.sky_top_color = Color("#466d8b")
+    sky_material.sky_horizon_color = Color("#c9a18a")
+    sky_material.ground_bottom_color = Color("#29362c")
+    sky_material.ground_horizon_color = Color("#6e7966")
+    sky.sky_material = sky_material
     env.sky = sky
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-    env.ambient_light_energy = 0.65
+    env.ambient_light_energy = 0.68
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     env.tonemap_exposure = 1.0
+    env.adjustment_enabled = true
+    env.adjustment_saturation = 1.08
+    env.adjustment_contrast = 1.04
     env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
     var we := WorldEnvironment.new()
     we.environment = env
@@ -138,7 +145,15 @@ func _make_environment() -> void:
     sun.shadow_enabled = true
     # One orthogonal shadow pass is much cheaper than four cascades on mobile.
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-    sun.directional_shadow_max_distance = 48.0
+    # Keep the shadow camera focused around the playable view. The previous
+    # 48-unit range spread the mobile shadow map too thinly across the town.
+    sun.directional_shadow_max_distance = 26.0
+    sun.directional_shadow_fade_start = 0.72
+    sun.shadow_blur = 1.0
+    sun.light_angular_distance = 0.45
+    sun.shadow_bias = 0.06
+    sun.shadow_normal_bias = 1.2
+    sun.shadow_opacity = 0.86
     sun.light_energy = 1.3
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
@@ -399,6 +414,7 @@ func _make_lamps() -> void:
     var glow := _mat(Color("#ffe0a0"), 0.25)
     glow.emission_enabled = true
     glow.emission = Color("#ffbf70")
+    lamp_glow_material = glow
     var coords := [Vector2(-4.2,-48), Vector2(4.2,-48), Vector2(-4.2,-24),
         Vector2(4.2,-24), Vector2(-4.2,0), Vector2(4.2,0), Vector2(-4.2,24),
         Vector2(4.2,24), Vector2(-4.2,48), Vector2(4.2,48),
@@ -569,10 +585,50 @@ func _update_camera(delta: float) -> void:
 
 func _update_sun() -> void:
     var angle := (world_time - 6.0) / 24.0 * TAU
-    var elevation := sin(angle)
+    var elevation: float = sin(angle)
+
+    # Fade daylight over the horizon instead of leaving a constant bright sky
+    # and ambient fill after the direct sun has disappeared.
+    var daylight: float = clampf((elevation + 0.12) / 0.52, 0.0, 1.0)
+    daylight = daylight * daylight * (3.0 - 2.0 * daylight)
+    var twilight: float = 1.0 - clampf(absf(elevation) / 0.48, 0.0, 1.0)
+    var night: float = 1.0 - daylight
+
+    var day_top := Color("#466d8b")
+    var dusk_top := Color("#263553")
+    var night_top := Color("#080f20")
+    var day_horizon := Color("#c9a18a")
+    var dusk_horizon := Color("#c17862")
+    var night_horizon := Color("#172137")
+    var day_ground := Color("#29362c")
+    var dusk_ground := Color("#2a1d25")
+    var night_ground := Color("#080d16")
+    var day_ground_horizon := Color("#6e7966")
+    var dusk_ground_horizon := Color("#624050")
+    var night_ground_horizon := Color("#111929")
+
+    sky_material.sky_top_color = night_top.lerp(dusk_top, twilight).lerp(day_top, daylight)
+    sky_material.sky_horizon_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
+    sky_material.ground_bottom_color = night_ground.lerp(dusk_ground, twilight).lerp(day_ground, daylight)
+    sky_material.ground_horizon_color = night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
+    sky_material.sky_energy_multiplier = lerpf(0.24, 1.0, daylight)
+    sky_material.ground_energy_multiplier = lerpf(0.16, 1.0, daylight)
+
+    world_environment.ambient_light_energy = lerpf(0.08, 0.68, daylight)
+    world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
+    world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)
+
     sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
-    sun.light_energy = lerpf(0.12, 1.35, clampf(elevation * 0.75 + 0.35, 0.08, 1.0))
-    sun.shadow_enabled = elevation > -0.15
+    sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
+    sun.light_energy = 1.35 * daylight
+    sun.shadow_enabled = daylight > 0.035
+
+    # Street lights are unshadowed to preserve mobile performance. They only
+    # illuminate the streets after daylight fades.
+    for lamp in lamps:
+        lamp.light_energy = 1.0 * night
+    if lamp_glow_material != null:
+        lamp_glow_material.emission_energy_multiplier = night * 1.35
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_name := "Box") -> MeshInstance3D:
     var mesh := BoxMesh.new()
@@ -599,6 +655,13 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
     material.albedo_color = color
     material.roughness = roughness
     material.metallic = metallic
+    # Toon diffuse shading and a restrained rim keep the 3D environment within
+    # the same illustrated visual language as the untouched pixel-art sprites.
+    material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+    material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    material.rim_enabled = true
+    material.rim = 0.10
+    material.rim_tint = 0.18
     _material_cache[key] = material
     return material
 

@@ -1,3 +1,13 @@
+## 0.2.4-prototype — Proper night cycle, grounded contact shadow and illustrated 3D shading
+
+- Reworked the day/night cycle so the sky palette, sky energy, ambient fill, exposure, saturation and sun intensity all fade together. Street lamps and their emissive bulbs now switch on as daylight falls. The full 24-hour cycle takes five real-time minutes; starting at 09:00, sunset begins after roughly 1 minute 53 seconds.
+- Reduced the directional shadow range from 48 to 26 world units, enabled the low mobile soft-shadow filter, and softened the sun's angular shadow edge. This concentrates the available mobile shadow-map detail around the playable camera.
+- Disabled the misleading long shadow cast by the upright billboard sprite and added a soft elliptical contact shadow directly under the character's feet.
+- Restricted per-frame torso-centroid correction to the default forward-facing ("away") walk/run atlases. Reverse-facing ("toward") atlases now use one constant center for every frame, preventing the new correction from shifting the character sideways during the reverse run.
+- Applied built-in toon diffuse shading, disabled glossy specular highlights and added a restrained rim-light accent to world materials. The original sprite sheets retain nearest-neighbor filtering and unshaded colors.
+- Increased Android prototype version to 0.2.4 (version code 6).
+- Validation: Godot editor parse, headless scene-start smoke test and ARM64 Android export are required in CI. Device-level shadow softness, frame pacing and animation playback still require an on-device check.
+
 ## 0.2.3-prototype — Closer camera, stable forward gait and complete street dressing
 
 - Tightened the orthographic camera from 9.5 to 8.2 and shortened its orbit offset proportionally, preserving the existing isometric angle and follow behavior.

@@ -7,6 +7,9 @@
 - Reworked the village footprint proportions: houses now have more varied widths, depths, heights and rotations. Roof silhouettes use several ridge-height, overhang and ridge-span profiles rather than one repeated shape.
 - Expanded the pre-baked facade materials with distinct painted-board, brick-course, weathered-stucco and half-timber patterns. Added deterministic grass tufts and worn path marks to break up the flat ground tiles.
 - Lighting and shadows still use the existing Android Canvas/isometric renderer: world-space sun direction, projected cast shadows, ambient night compositing, projected lamp pools and facing-aware facade bounce. This is improved 2.5D rendering, not a true 3D scene with a depth buffer, physically based materials or shadow maps; a real 3D migration remains a separate engine project.
+- Refined player-versus-wall ordering further: when the hero overlaps a facade's horizontal span, the renderer samples the wall depth at the hero's screen X coordinate rather than treating the entire wall as if it were at its closest endpoint.
+- Added subtle shingle-course and seam lines to the roof polygons to give roof surfaces visible material structure without introducing runtime bitmap allocations.
+
 - Validation pending: Android CI package build is required; in-device visual checks are still needed for camera feel, night brightness, facade/player occlusion, and performance in dense areas.
 
 - Cached all 16 wall variants (four architectural styles × four facade sides) as small bitmaps. A visible wall is now rendered as a single affine bitmap draw instead of rebuilding its masonry lines, doors, window frames and panel outlines on every frame. This directly targets the extra Canvas workload inside the village.

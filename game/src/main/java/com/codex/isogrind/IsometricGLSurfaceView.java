@@ -456,12 +456,14 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             P p110=wp(x,z,rotation,hw,baseY,hd), p010=wp(x,z,rotation,-hw,baseY,hd);
             P p001=wp(x,z,rotation,-hw,baseY+height,-hd), p101=wp(x,z,rotation,hw,baseY+height,-hd);
             P p111=wp(x,z,rotation,hw,baseY+height,hd), p011=wp(x,z,rotation,-hw,baseY+height,hd);
-            addQuadAuto(material,p000,p010,p110,p100,1f,1f);
-            addQuadAuto(material,p001,p101,p111,p011,1f,1f);
-            addQuadAuto(material,p000,p100,p101,p001,1f,height);
-            addQuadAuto(material,p100,p110,p111,p101,1f,height);
-            addQuadAuto(material,p110,p010,p011,p111,1f,height);
-            addQuadAuto(material,p010,p000,p001,p011,1f,height);
+            // Explicit outward normals prevent inward-lit box faces under the
+            // per-fragment lighting model, including rotated buildings and props.
+            addQuad(material,p000,p100,p110,p010,new float[]{0f,-1f,0f},1f,1f);
+            addQuad(material,p001,p011,p111,p101,new float[]{0f,1f,0f},1f,1f);
+            addQuad(material,p000,p001,p101,p100,normal(rotation,0f,-1f),1f,height);
+            addQuad(material,p100,p101,p111,p110,normal(rotation,1f,0f),1f,height);
+            addQuad(material,p110,p111,p011,p010,normal(rotation,0f,1f),1f,height);
+            addQuad(material,p010,p011,p001,p000,normal(rotation,-1f,0f),1f,height);
         }
 
         private void addStreetLamps() {

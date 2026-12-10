@@ -93,7 +93,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private final float[] view = new float[16], projection = new float[16],
                 viewProjection = new float[16], lightView = new float[16],
                 lightProjection = new float[16], lightViewProjection = new float[16],
-                model = new float[16], modelViewProjection = new float[16];
+                model = new float[16];
         private final float[] sunDirection = new float[3], lampPositions = new float[24],
                 lampColors = new float[24], lampRadii = new float[8];
         private final ArrayList<Mesh> meshes = new ArrayList<>();
@@ -168,10 +168,17 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
 
             float lightX = s.cameraX, lightZ = s.cameraZ;
             float sunY = Math.max(0.14f, sunDirection[1]);
+            float shadowY = Math.max(0.18f, sunY);
+            float shadowLength = (float)Math.sqrt(sunDirection[0]*sunDirection[0] +
+                    shadowY*shadowY + sunDirection[2]*sunDirection[2]);
+            float shadowX = sunDirection[0]/shadowLength;
+            float shadowZ = sunDirection[2]/shadowLength;
+            float upY = (Math.abs(shadowX) < 0.04f && Math.abs(shadowZ) < 0.04f) ? 0f : 1f;
+            float upZ = upY == 0f ? 1f : 0f;
             Matrix.setLookAtM(lightView, 0,
-                    lightX + sunDirection[0] * 35f, 28f + sunY * 9f,
-                    lightZ + sunDirection[2] * 35f,
-                    lightX, 0f, lightZ, 0f, 1f, 0f);
+                    lightX + shadowX * 48f, shadowY * 48f + 1.0f,
+                    lightZ + shadowZ * 48f,
+                    lightX, 0f, lightZ, 0f, upY, upZ);
             Matrix.orthoM(lightProjection, 0, -34f, 34f, -34f, 34f, 1f, 85f);
             Matrix.multiplyMM(lightViewProjection, 0, lightProjection, 0, lightView, 0);
 
@@ -335,9 +342,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,mesh.indexBuffer);
                 GLES30.glDrawElements(GLES30.GL_TRIANGLES,mesh.indexCount,GLES30.GL_UNSIGNED_INT,0);
             } else {
-                Matrix.multiplyMM(modelViewProjection,0,viewProjection,0,model,0);
                 GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(litProgram,"uModel"),1,false,model,0);
-                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,textures[material]);
                 GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram,"uTint"),r,g,b);
                 GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram,"uEmissive"),0f,0f,0f);
@@ -387,6 +393,12 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             addFrontPanel(index,0.34f,1.31f,0.25f,0.42f,h,rot,x,z,MAT_GLASS);
             addFrontPanel(index,-width*0.29f,1.31f,0.52f,0.48f,h,rot,x,z,MAT_GLASS);
             addFrontPanel(index,width*0.29f,1.31f,0.52f,0.48f,h,rot,x,z,MAT_GLASS);
+            addBackPanel(index,-width*0.27f,1.28f,0.58f,0.50f,rot,x,z,MAT_GLASS);
+            addBackPanel(index,width*0.27f,1.28f,0.58f,0.50f,rot,x,z,MAT_GLASS);
+            addSidePanel(index,-1,-depth*0.22f,1.27f,0.58f,0.50f,rot,x,z,MAT_GLASS);
+            addSidePanel(index,-1,depth*0.22f,1.27f,0.58f,0.50f,rot,x,z,MAT_GLASS);
+            addSidePanel(index,1,-depth*0.22f,1.27f,0.58f,0.50f,rot,x,z,MAT_GLASS);
+            addSidePanel(index,1,depth*0.22f,1.27f,0.58f,0.50f,rot,x,z,MAT_GLASS);
             // Gable triangles at both short ends.
             P f1=wp(x,z,rot,-hw,h,-hd), f2=wp(x,z,rot,hw,h,-hd), fr=wp(x,z,rot,0f,h+roofH,-hd);
             P b1=wp(x,z,rot,hw,h,hd), b2=wp(x,z,rot,-hw,h,hd), br=wp(x,z,rot,0f,h+roofH,hd);
@@ -447,6 +459,29 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             P c=wp(x,z,rot,centerX+panelW*0.5f,y1,-hd-0.035f);
             P d=wp(x,z,rot,centerX-panelW*0.5f,y1,-hd-0.035f);
             addQuad(material,a,b,c,d,normal(rot,0f,-1f),panelW,panelH);
+        }
+
+        private void addBackPanel(int index,float centerX,float centerY,float panelW,float panelH,
+                                  float rot,float x,float z,int material) {
+            float hd=HOUSE_D[index]*0.5f;
+            float y0=Math.max(0.03f,centerY-panelH*0.5f), y1=centerY+panelH*0.5f;
+            P a=wp(x,z,rot,centerX-panelW*0.5f,y0,hd+0.035f);
+            P b=wp(x,z,rot,centerX+panelW*0.5f,y0,hd+0.035f);
+            P c=wp(x,z,rot,centerX+panelW*0.5f,y1,hd+0.035f);
+            P d=wp(x,z,rot,centerX-panelW*0.5f,y1,hd+0.035f);
+            addQuad(material,a,b,c,d,normal(rot,0f,1f),panelW,panelH);
+        }
+
+        private void addSidePanel(int index,int side,float along,float centerY,
+                                  float panelW,float panelH,float rot,float x,float z,int material) {
+            float hw=HOUSE_W[index]*0.5f;
+            float xLocal=side<0?-hw-0.035f:hw+0.035f;
+            float y0=Math.max(0.03f,centerY-panelH*0.5f), y1=centerY+panelH*0.5f;
+            P a=wp(x,z,rot,xLocal,y0,along-panelW*0.5f);
+            P b=wp(x,z,rot,xLocal,y0,along+panelW*0.5f);
+            P c=wp(x,z,rot,xLocal,y1,along+panelW*0.5f);
+            P d=wp(x,z,rot,xLocal,y1,along-panelW*0.5f);
+            addQuad(material,a,b,c,d,normal(rot,side,0f),panelW,panelH);
         }
 
         private void addOrientedBox(int material,float x,float z,float rotation,

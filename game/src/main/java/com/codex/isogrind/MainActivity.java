@@ -1229,7 +1229,19 @@ public class MainActivity extends Activity {
                     // A wall spans a depth interval. Sort it by its closest
                     // ground edge rather than its midpoint, otherwise a nearby
                     // hero can be painted behind the whole facade.
-                    float wallDepth = Math.max(projectY(ax, az), projectY(bx, bz));
+                    float axScreen = projectX(ax, az), bxScreen = projectX(bx, bz);
+                    float ayScreen = projectY(ax, az), byScreen = projectY(bx, bz);
+                    float wallDepth = Math.max(ayScreen, byScreen);
+                    // When the hero overlaps this facade in screen X, compare
+                    // against the matching point along the wall instead of its
+                    // farthest endpoint. This prevents diagonal-edge pop-through.
+                    if (Math.abs(bxScreen - axScreen) > 0.001f &&
+                            playerScreenX >= Math.min(axScreen, bxScreen) &&
+                            playerScreenX <= Math.max(axScreen, bxScreen)) {
+                        float t = (playerScreenX - axScreen) / (bxScreen - axScreen);
+                        t = Math.max(0f, Math.min(1f, t));
+                        wallDepth = ayScreen + (byScreen - ayScreen) * t;
+                    }
                     addEntity(mx, mz, wallDepth + 0.005f, 3, index * 4 + side);
                 }
                 float farDepth = Float.POSITIVE_INFINITY;
@@ -1644,6 +1656,26 @@ public class MainActivity extends Activity {
             paint.setStrokeWidth(Math.max(1f, density));
             paint.setColor(Color.rgb(69, 43, 34));
             c.drawPath(shape, paint);
+            // Subtle shingle courses and seams make the roof read as a surface,
+            // not as a single flat polygon. Lines stay inside the roof quad.
+            paint.setStrokeWidth(Math.max(0.65f, density * 0.75f));
+            paint.setColor(Color.argb(48, 37, 26, 20));
+            for (int row = 1; row <= 5; row++) {
+                float t = row / 6f;
+                float sx = x1 + (x4 - x1) * t;
+                float sy = y1 + (y4 - y1) * t;
+                float ex = x2 + (x3 - x2) * t;
+                float ey = y2 + (y3 - y2) * t;
+                c.drawLine(sx, sy, ex, ey, paint);
+            }
+            for (int col = 1; col <= 8; col++) {
+                float t = col / 9f;
+                float sx = x1 + (x2 - x1) * t;
+                float sy = y1 + (y2 - y1) * t;
+                float ex = x4 + (x3 - x4) * t;
+                float ey = y4 + (y3 - y4) * t;
+                c.drawLine(sx, sy, ex, ey, paint);
+            }
             paint.setStyle(Paint.Style.FILL);
         }
 

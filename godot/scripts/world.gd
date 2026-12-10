@@ -12,7 +12,7 @@ const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Colo
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 const CAMERA_OFFSET := Vector3(16.0, 19.0, 16.0)
 
-var player: CharacterBody3D
+var player: Variant
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []

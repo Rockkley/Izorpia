@@ -1,5 +1,16 @@
 ## 2026-12-09 — Cached village rendering, world-space light and sprite order correction
 
+## 2026-12-10 — OpenGL ES 3.0 3D renderer migration
+- Added a native Android `GLSurfaceView` renderer using OpenGL ES 3.0 and made it the primary world surface. The existing Canvas view remains as a transparent HUD and touch-control overlay; the previous isometric Canvas world pass is only a fallback if no GL surface is attached.
+- Rebuilt the village as world-space 3D geometry: a continuous ground plane, physical road surfaces, rotated house volumes, gable ends, pitched roofs with overhangs, foundations, doors, multi-sided windows, porch awnings, chimneys, trees with trunks and layered crowns, low-poly rocks, and street lamps.
+- Added generated tiled material textures for grass, dirt/cobblestone roads, plaster, brick, wood, roof shingles, stone, foliage, metal and glowing glass.
+- Added a per-fragment Lambert lighting shader with interpolated surface normals, a time-of-day directional sun, eight attenuated warm lamp point lights, a directional flashlight cone, ambient night lighting, emissive windows/lanterns and distance fog.
+- Added a depth-texture shadow framebuffer and a PCF-filtered directional shadow pass. The shadow camera follows the player and rotates with the solar direction, with a stable up-vector fallback when the sun is near zenith.
+- Added a low-poly 3D player model with movement-frame-driven limb motion. Player position, heading, camera rotation, world-follow anchor, day clock and flashlight state are fed from the existing game update loop.
+- Required OpenGL ES 3.0 in the manifest and bumped the Android app to version 0.9.0 (versionCode 12).
+- Validation boundary: Android CI confirms Java/Android packaging only. Shader compilation on a device, depth-FBO completeness, actual GPU shadow quality, frame rate and touch/HUD composition still require on-device testing. This first migration uses a directional shadow map for sunlight; lamp and flashlight direct-light contributions do not yet have independent shadow maps.
+
+
 ## 2026-12-10 — Night rendering, depth sorting, camera sway and village materials
 - Fixed the night-lighting order: removed the post-lighting opaque house redraw that was repainting roofs and walls at daytime brightness above the night mask. Houses now receive the same ambient darkness as the terrain, player and vegetation; street-lamp and flashlight bounce remain additive.
 - Improved wall occlusion depth. Each facade is sorted using the nearer of its two ground-edge endpoints instead of only its midpoint, reducing cases where the player sprite is incorrectly drawn behind a nearby wall. The player depth anchor now includes the sprite's ground-contact offset.

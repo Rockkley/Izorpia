@@ -1241,6 +1241,14 @@ public class MainActivity extends Activity {
                         float t = (playerScreenX - axScreen) / (bxScreen - axScreen);
                         t = Math.max(0f, Math.min(1f, t));
                         wallDepth = ayScreen + (byScreen - ayScreen) * t;
+                    } else if (Math.abs(bxScreen - axScreen) <= 0.001f &&
+                            Math.abs(playerScreenX - axScreen) <= tileW * 0.18f &&
+                            playerScreenY >= Math.min(ayScreen, byScreen) - tileH * 0.25f &&
+                            playerScreenY <= Math.max(ayScreen, byScreen) + tileH * 0.25f) {
+                        // At camera angles where the wall edge projects to a
+                        // vertical line, screen-X interpolation is undefined.
+                        // Resolve the overlap at the hero's actual foot depth.
+                        wallDepth = playerScreenY - tileH * 0.01f;
                     }
                     addEntity(mx, mz, wallDepth + 0.005f, 3, index * 4 + side);
                 }

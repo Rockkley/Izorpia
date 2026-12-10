@@ -178,7 +178,11 @@ func _update_sprite(running: bool) -> void:
             var middle_frame := 9.0 if camera_front else 2.0
             _set_frame(turn_frames, roundi(lerpf(start_frame, middle_frame, phase)))
         elif moving:
-            var frames := run_turn_front_frames if camera_front and running else walk_turn_front_frames if camera_front else run_turn_frames if running else walk_turn_frames
+            var frames: Array
+            if camera_front:
+                frames = run_turn_front_frames if running else walk_turn_front_frames
+            else:
+                frames = run_turn_frames if running else walk_turn_frames
             _set_frame(frames, mini(2, roundi(t * 2.0)), side_turn_direction < 0)
         else:
             var start := 11.0 if camera_front else 0.0
@@ -188,7 +192,11 @@ func _update_sprite(running: bool) -> void:
         return
 
     if moving:
-        var frames := run_toward_frames if camera_front and running else walk_toward_frames if camera_front else run_away_frames if running else walk_away_frames
+        var frames: Array
+        if camera_front:
+            frames = run_toward_frames if running else walk_toward_frames
+        else:
+            frames = run_away_frames if running else walk_away_frames
         _set_frame(frames, animation_frame)
     else:
         var relative := roundi(heading_steps + (4.0 if facing_backward else 0.0) - camera_yaw_steps)

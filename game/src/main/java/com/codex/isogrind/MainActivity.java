@@ -25,6 +25,7 @@ import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,13 +35,32 @@ import java.util.Comparator;
 
 public class MainActivity extends Activity {
     private RpgView game;
+    private IsometricGLSurfaceView world;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemUi();
         game = new RpgView(this);
-        setContentView(game);
+        world = new IsometricGLSurfaceView(this);
+        game.attachWorld(world);
+        FrameLayout root = new FrameLayout(this);
+        root.setClipChildren(true);
+        root.addView(world, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(game, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (world != null) world.onResume();
+    }
+
+    @Override protected void onPause() {
+        if (world != null) world.onPause();
+        super.onPause();
     }
 
     private void hideSystemUi() {
@@ -169,6 +189,11 @@ public class MainActivity extends Activity {
         private String cachedClockText = "08:00";
         private float daylightFactor = 1f, nightFactor;
         private final float density;
+        private IsometricGLSurfaceView glWorld;
+
+        void attachWorld(IsometricGLSurfaceView renderer) {
+            glWorld = renderer;
+        }
 
         private Bitmap spriteSheet, backWalkSheet, frontWalkSheet, runAwaySheet, runTowardSheet;
         private Bitmap turnSheet, walkTurnSheet, runTurnSheet, walkTurnFrontSheet, runTurnFrontSheet;
@@ -437,10 +462,18 @@ public class MainActivity extends Activity {
 
             playerScreenX = projectX(px, pz);
             playerScreenY = projectY(px, pz);
-            drawWorld(canvas);
+            if (glWorld != null) {
+                boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
+                glWorld.setGameState(px, pz, cameraWorldX, cameraWorldZ, cameraStep,
+                        headingStep + (facingBackward ? 4f : 0f), flashlightAimStep,
+                        gameTimeHours, flashlightOn, moving, runHeld, animationFrame);
+            } else {
+                // Keep a safe Canvas fallback if the GL surface cannot be attached.
+                drawWorld(canvas);
+                drawDayNightLighting(canvas);
+            }
             long worldEnd = System.nanoTime();
-            drawDayNightLighting(canvas);
-            long lightingEnd = System.nanoTime();
+            long lightingEnd = worldEnd;
             drawHud(canvas);
             drawControls(canvas);
             long uiEnd = System.nanoTime();

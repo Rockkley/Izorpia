@@ -164,7 +164,7 @@ func _build_church(center: Vector2) -> void:
     for side in [-1.0, 1.0]:
         _box(root, Vector3(side * 3.0, 3.2, -6.12), Vector3(1.0, 1.7, 0.12), glass, "ChurchWindow")
     _box(root, Vector3(0, 7.2, -3.7), Vector3(3.1, 4.0, 3.1), stone, "BellTower")
-    var tower_roof := ConeMesh.new()
+    var tower_roof := CylinderMesh.new()
     tower_roof.bottom_radius = 2.15
     tower_roof.top_radius = 0.0
     tower_roof.height = 3.0

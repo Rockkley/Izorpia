@@ -50,8 +50,6 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 moving, running, animationFrame);
     }
 
-    boolean hasFailed() { return worldRenderer.hasFailed(); }
-
     private static final class GameState {
         final float playerX, playerZ, cameraX, cameraZ, cameraStep, headingStep;
         final float flashlightAimStep, gameHours;
@@ -173,13 +171,13 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             float diagonalZ = (float)Math.sin(yaw) + (float)Math.cos(yaw);
             float invSqrt2 = 0.70710678f;
             diagonalX *= invSqrt2; diagonalZ *= invSqrt2;
+            float sway = s.moving ? (float)Math.sin(elapsedSeconds * (s.running ? 7.0f : 4.8f)) * 0.09f :
+                    (float)Math.sin(elapsedSeconds * 0.75f) * 0.025f;
             float targetX = s.cameraX;
             float targetZ = s.cameraZ;
-            // Pull the camera in while keeping approximately the same isometric elevation.
-            // Avoid lateral camera sway: it reads as unwanted sideways character jitter.
-            float eyeX = targetX + diagonalX * 11.8f;
-            float eyeZ = targetZ + diagonalZ * 11.8f;
-            float eyeY = 12.2f + (s.moving ? 0.035f * (float)Math.sin(elapsedSeconds * 2f) : 0f);
+            float eyeX = targetX + diagonalX * 15.5f + (float)Math.cos(yaw) * sway;
+            float eyeZ = targetZ + diagonalZ * 15.5f + (float)Math.sin(yaw) * sway;
+            float eyeY = 15.8f + (s.moving ? 0.10f * (float)Math.sin(elapsedSeconds * 2f) : 0f);
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, targetX, 0.3f, targetZ, 0f, 1f, 0f);
             float aspect = (float)surfaceWidth / (float)surfaceHeight;
             Matrix.perspectiveM(projection, 0, 46f, aspect, 0.12f, 110f);
@@ -341,33 +339,14 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             float yaw = -((s.headingStep - 1f) * 45f);
             drawPart(cubeMesh, MAT_WOOD, s.playerX,0.92f,s.playerZ, yaw,0f,0.42f,0.82f,0.28f,shadowPass,0.86f,0.16f,0.10f);
             drawPart(sphereMesh, MAT_STONE, s.playerX,1.52f,s.playerZ, yaw,0f,0.19f,0.22f,0.19f,shadowPass,0.92f,0.70f,0.48f);
-            drawPlayerPart(cubeMesh,MAT_METAL,s.playerX,s.playerZ,-0.29f,
-                    1.02f+stride*0.16f,-stride*0.055f,yaw,stride*18f,
-                    0.11f,0.54f,0.13f,shadowPass,0.10f,0.20f,0.25f);
-            drawPlayerPart(cubeMesh,MAT_METAL,s.playerX,s.playerZ,0.29f,
-                    1.02f-stride*0.16f,stride*0.055f,yaw,-stride*18f,
-                    0.11f,0.54f,0.13f,shadowPass,0.10f,0.20f,0.25f);
-            drawPlayerPart(cubeMesh,MAT_WOOD,s.playerX,s.playerZ,-0.14f,
-                    0.30f,stride*0.16f,yaw,-stride*32f,
-                    0.12f,0.58f,0.16f,shadowPass,0.18f,0.16f,0.14f);
-            drawPlayerPart(cubeMesh,MAT_WOOD,s.playerX,s.playerZ,0.14f,
-                    0.30f,-stride*0.16f,yaw,stride*32f,
-                    0.12f,0.58f,0.16f,shadowPass,0.18f,0.16f,0.14f);
-        }
-
-        /**
-         * Place limbs in the character's local frame before rotating the whole rig.
-         * This prevents X-axis limb offsets from sliding sideways when the heading changes.
-         */
-        private void drawPlayerPart(Mesh mesh,int material,float rootX,float rootZ,
-                                    float localX,float y,float localZ,float yaw,float pitch,
-                                    float sx,float sy,float sz,boolean shadowPass,
-                                    float r,float g,float b) {
-            float yawRadians=(float)Math.toRadians(yaw);
-            float c=(float)Math.cos(yawRadians), sn=(float)Math.sin(yawRadians);
-            float worldX=rootX+localX*c+localZ*sn;
-            float worldZ=rootZ-localX*sn+localZ*c;
-            drawPart(mesh,material,worldX,y,worldZ,yaw,pitch,sx,sy,sz,shadowPass,r,g,b);
+            drawPart(cubeMesh, MAT_METAL, s.playerX-0.29f,1.02f+stride*0.16f,s.playerZ,
+                    yaw, stride*18f,0.11f,0.54f,0.13f,shadowPass,0.10f,0.20f,0.25f);
+            drawPart(cubeMesh, MAT_METAL, s.playerX+0.29f,1.02f-stride*0.16f,s.playerZ,
+                    yaw, -stride*18f,0.11f,0.54f,0.13f,shadowPass,0.10f,0.20f,0.25f);
+            drawPart(cubeMesh, MAT_WOOD, s.playerX-0.14f,0.30f,s.playerZ,
+                    yaw, -stride*32f,0.12f,0.58f,0.16f,shadowPass,0.18f,0.16f,0.14f);
+            drawPart(cubeMesh, MAT_WOOD, s.playerX+0.14f,0.30f,s.playerZ,
+                    yaw, stride*32f,0.12f,0.58f,0.16f,shadowPass,0.18f,0.16f,0.14f);
         }
 
         private void drawPart(Mesh mesh, int material, float x,float y,float z,
@@ -406,11 +385,9 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             addGroundRect(MAT_ROAD,-1.55f,-42f,1.55f,42f,3f,42f);
             addGroundRect(MAT_ROAD,-13.5f,-14.3f,13.5f,-11.7f,27f,2.6f);
             addGroundRect(MAT_ROAD,-13.5f,11.7f,13.5f,14.3f,27f,2.6f);
-            addSidewalks();
             for (int i=0;i<HOUSE_X.length;i++) addHouse(i);
             addVegetation();
             addStreetLamps();
-            addStreetFurniture();
             addRocks();
             for (int i=0;i<MAT_COUNT;i++) {
                 Mesh mesh=uploadMesh(i,builders[i]);
@@ -474,13 +451,6 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                     P p=wp(x,z,rot,post*width*0.22f,0.85f,-hd-0.90f);
                     addCylinder(MAT_WOOD,p.x,p.y,p.z,0.045f,0.85f,8);
                 }
-            }
-            // Small layered fascia boards turn selected facades into recognizable shops.
-            if (index==1 || index==3 || index==8 || index==9) {
-                float signY=Math.min(h*0.78f,h-0.28f);
-                addFrontPanel(index,0f,signY,width*0.66f,0.38f,h,rot,x,z,MAT_METAL);
-                addFrontPanel(index,0f,signY,width*0.52f,0.22f,h,rot,x,z,MAT_BRICK);
-                addFrontPanel(index,0f,signY+0.16f,width*0.58f,0.035f,h,rot,x,z,MAT_WOOD);
             }
         }
 
@@ -553,71 +523,6 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             addQuad(material,p100,p101,p111,p110,normal(rotation,1f,0f),1f,height);
             addQuad(material,p110,p111,p011,p010,normal(rotation,0f,1f),1f,height);
             addQuad(material,p010,p011,p001,p000,normal(rotation,-1f,0f),1f,height);
-        }
-
-        private void addSidewalks() {
-            // Concrete walkways run along both sides of the central crossroad.
-            addGroundRect(MAT_STONE,-42f,-3.20f,42f,-1.68f,84f,1.52f);
-            addGroundRect(MAT_STONE,-42f,1.68f,42f,3.20f,84f,1.52f);
-            addGroundRect(MAT_STONE,-3.20f,-42f,-1.68f,42f,1.52f,84f);
-            addGroundRect(MAT_STONE,1.68f,-42f,3.20f,42f,1.52f,84f);
-
-            // Slightly raised curb strips separate pavement from the road surface.
-            addOrientedBox(MAT_METAL,0f,-3.20f,0f,84f,0.11f,0.12f,0.02f);
-            addOrientedBox(MAT_METAL,0f,3.20f,0f,84f,0.11f,0.12f,0.02f);
-            addOrientedBox(MAT_METAL,-3.20f,0f,0f,0.12f,0.11f,84f,0.02f);
-            addOrientedBox(MAT_METAL,3.20f,0f,0f,0.12f,0.11f,84f,0.02f);
-        }
-
-        private void addStreetFurniture() {
-            // Benches face the street from the two opposing pavements.
-            addBench(-7.5f,-2.42f,0f);
-            addBench(7.5f,2.42f,(float)Math.PI);
-
-            // Raised planters and public bins occupy the outer edge of the walkways.
-            addPlanter(-13.0f,-2.42f);
-            addPlanter(13.0f,2.42f);
-            addTrashBin(-3.8f,-2.46f);
-            addTrashBin(3.8f,2.46f);
-
-            // Freestanding direction boards make the junction feel inhabited.
-            addWayfindingSign(-18.0f,-2.46f,0f);
-            addWayfindingSign(18.0f,2.46f,(float)Math.PI);
-        }
-
-        private void addBench(float x,float z,float rotation) {
-            addOrientedBox(MAT_WOOD,x,z,rotation,1.70f,0.13f,0.44f,0.47f);
-            P back=wp(x,z,rotation,0f,0.77f,-0.17f);
-            addOrientedBox(MAT_WOOD,back.x,back.z,rotation,1.70f,0.57f,0.11f,back.y);
-            for(int side=-1;side<=1;side+=2) {
-                P leg=wp(x,z,rotation,side*0.60f,0.02f,0f);
-                addOrientedBox(MAT_METAL,leg.x,leg.z,rotation,0.12f,0.49f,0.14f,leg.y);
-            }
-        }
-
-        private void addPlanter(float x,float z) {
-            addOrientedBox(MAT_STONE,x,z,0f,1.42f,0.52f,0.88f,0.02f);
-            addOrientedBox(MAT_ROOF,x,z,0f,1.22f,0.08f,0.68f,0.54f);
-            addCone(MAT_LEAVES,x-0.34f,0.58f,z,0.34f,0.60f,7);
-            addCone(MAT_LEAVES,x+0.30f,0.58f,z+0.06f,0.34f,0.64f,7);
-            addCone(MAT_LEAVES,x,0.58f,z-0.20f,0.30f,0.55f,7);
-            addCone(MAT_BRICK,x-0.12f,0.84f,z-0.12f,0.10f,0.12f,6);
-            addCone(MAT_ROOF,x+0.24f,0.87f,z+0.12f,0.10f,0.12f,6);
-        }
-
-        private void addTrashBin(float x,float z) {
-            addOrientedBox(MAT_METAL,x,z,0f,0.46f,0.78f,0.46f,0.02f);
-            addOrientedBox(MAT_STONE,x,z,0f,0.56f,0.10f,0.56f,0.80f);
-            addOrientedBox(MAT_ROOF,x,z-0.235f,0f,0.24f,0.12f,0.035f,0.48f);
-        }
-
-        private void addWayfindingSign(float x,float z,float rotation) {
-            addCylinder(MAT_METAL,x,0f,z,0.055f,1.78f,8);
-            addOrientedBox(MAT_METAL,x,z,rotation,1.10f,0.64f,0.13f,1.37f);
-            P face=wp(x,z,rotation,0f,1.40f,-0.075f);
-            addOrientedBox(MAT_ROAD,face.x,face.z,rotation,0.91f,0.44f,0.035f,face.y);
-            P stripe=wp(x,z,rotation,0f,1.64f,-0.098f);
-            addOrientedBox(MAT_BRICK,stripe.x,stripe.z,rotation,0.70f,0.045f,0.025f,stripe.y);
         }
 
         private void addStreetLamps() {

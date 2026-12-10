@@ -25,9 +25,9 @@ func _ready() -> void:
     _build_character()
 
 func _physics_process(delta: float) -> void:
-    var forward := actions.forward or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
-    var backward := actions.back or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
-    var running := actions.run or Input.is_key_pressed(KEY_SHIFT)
+    var forward: bool = bool(actions.get("forward", false)) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+    var backward: bool = bool(actions.get("back", false)) or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
+    var running: bool = bool(actions.get("run", false)) or Input.is_key_pressed(KEY_SHIFT)
     var turn := Input.get_axis("ui_left", "ui_right")
     heading += turn * delta * 2.0
     var move_axis := float(forward) - float(backward)

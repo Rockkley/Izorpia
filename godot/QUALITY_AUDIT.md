@@ -15,6 +15,9 @@ Scope: all Godot project scripts/settings and the legacy player-control, sprite-
 8. **Movement state:** walk/run animation and camera follow use actual post-collision velocity, not only the held input. Holding movement against a wall no longer forces an active walk cycle.
 9. **Texture allocation:** per-frame ImageTexture allocation was replaced with AtlasTexture regions referencing the original sprite sheets.
 10. **Scene submission / shadows:** static meshes are combined by material and 36-unit spatial chunk; materials are cached. Four-cascade directional shadows were replaced with one orthogonal shadow map, street-light shadows are disabled, and the flashlight has no shadow map.
+11. **Camera orbit direction:** the prior Godot port rotated the camera offset in the same world-space direction as the player heading, breaking the legacy camera-relative forward axis. The orbit now counter-rotates, keeping the player moving away from the camera when forward is held and selecting the correct back/front animation sheet.
+12. **Simultaneous touch input:** visible UI buttons now have dedicated invisible TouchScreenButton hit areas. Emulated mouse-from-touch is disabled to avoid duplicate input; several TouchScreenButtons can be held at once, allowing walk/run and turn buttons to be pressed with different fingers.
+13. **Thumb ergonomics / zoom:** main controls increased from 84 to 110 reference pixels, with wider spacing. Orthographic camera size reduced from 15 to 12 (25% more screen-space character scale), and camera offset shortened proportionally.
 
 ## Architecture assessment
 
@@ -31,7 +34,7 @@ The legacy `MainActivity.RpgView` remains a large combined UI/game-loop/renderin
 - GitHub Actions can verify GDScript parsing, scene startup in headless mode and APK export; it cannot certify a target-device FPS.
 - No automated gameplay test currently asserts all eight directions, all touch combinations, animation frame order or collision behavior.
 - The FPS change must be measured on the actual phone in the same location and camera state before/after. Record average FPS and 1% low over a fixed 60-second route, plus thermal state. Do not treat reduced draw-call count as a measured FPS result.
-- On-device checks still required: all eight movement headings in both facing modes, walk/run sprite selection, repeated 45-degree turns, 180-degree turn in both modes, multi-touch hold controls, wall collision, initial/idle/moving camera framing and sustained frame pacing.
+- On-device checks still required: all eight movement headings in both facing modes, walk/run sprite selection, repeated 45-degree turns while walking and running, 180-degree turn in both modes, three-finger simultaneous touch (walk + turn + optional reverse), wall collision, initial/idle/moving camera framing, thumb reach and sustained frame pacing.
 
 ## Quality gates added
 

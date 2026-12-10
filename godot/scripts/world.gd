@@ -6,8 +6,8 @@ const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 # Match the old renderer's lower camera elevation while reducing physical distance.
-const CAMERA_OFFSET := Vector3(12.73, 13.0, 12.73)
-const CAMERA_SIZE := 15.0
+const CAMERA_OFFSET := Vector3(10.18, 10.4, 10.18)
+const CAMERA_SIZE := 12.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
@@ -439,7 +439,7 @@ func _update_camera(delta: float) -> void:
         if camera_idle_time >= 3.0:
             camera_anchor_offset = lerpf(camera_anchor_offset, 0.0, 1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
 
-    var offset := CAMERA_OFFSET.rotated(Vector3.UP, camera_yaw)
+    var offset := CAMERA_OFFSET.rotated(Vector3.UP, -camera_yaw)
     var base_target: Vector3 = player.global_position + Vector3(0.0, 0.8, 0.0)
     camera.look_at(base_target, Vector3.UP)
     var screen_up := camera.global_transform.basis.y.normalized()

@@ -542,10 +542,7 @@ public class MainActivity extends Activity {
                 float angle = (facingStep - 1f) * ((float) Math.PI / 4f);
                 float nextX = px + (float) Math.sin(angle) * speed * dt;
                 float nextZ = pz - (float) Math.cos(angle) * speed * dt;
-                if (!blocked(nextX, nextZ)) {
-                    px = nextX;
-                    pz = nextZ;
-                }
+                moveWithCollision(nextX - px, nextZ - pz);
                 animationFrameAccumulator += dt * (runHeld ? 30f : 24f);
                 int framesToAdvance = (int) animationFrameAccumulator;
                 if (framesToAdvance > 0) {
@@ -2188,27 +2185,44 @@ public class MainActivity extends Activity {
             return cachedObjectKind(x, z) == 2;
         }
 
+        /**
+         * Swept movement against oriented building footprints. Resolve each axis
+         * independently so the player slides along walls instead of sticking.
+         */
+        private void moveWithCollision(float dx, float dz) {
+            float length = Math.max(Math.abs(dx), Math.abs(dz));
+            int steps = Math.max(1, (int) Math.ceil(length / 0.075f));
+            float sx = dx / steps;
+            float sz = dz / steps;
+            for (int i = 0; i < steps; i++) {
+                if (!blocked(px + sx, pz)) px += sx;
+                if (!blocked(px, pz + sz)) pz += sz;
+            }
+        }
+
         private boolean blocked(float x, float z) {
-            // Collision is calculated in each building's rotated local coordinates.
-            float wallRadius = 0.24f;
+            final float playerRadius = 0.24f;
             for (Building b : BUILDINGS) {
                 float dx = x - b.x, dz = z - b.z;
                 float localX = dx * b.cosRotation + dz * b.sinRotation;
                 float localZ = -dx * b.sinRotation + dz * b.cosRotation;
-                // Treat each building as a sealed solid footprint, not four thin walls.
-                // This blocks entry through door artwork, corners and diagonal approaches.
-                boolean insideSolidFootprint = Math.abs(localX) <= b.width * 0.5f + wallRadius &&
-                        Math.abs(localZ) <= b.depth * 0.5f + wallRadius;
-                if (insideSolidFootprint) return true;
+                float halfX = b.width * 0.5f + playerRadius;
+                float halfZ = b.depth * 0.5f + playerRadius;
+                if (Math.abs(localX) <= halfX && Math.abs(localZ) <= halfZ) return true;
             }
+
+            // Keep existing tree avoidance and add the actual lamp-post bases.
             int cx = Math.round(x), cz = Math.round(z);
             for (int gx = cx - 1; gx <= cx + 1; gx++) {
                 for (int gz = cz - 1; gz <= cz + 1; gz++) {
                     if (!hasTree(gx, gz)) continue;
                     float tx = gx + offset(gx, gz, 0) * 0.27f;
                     float tz = gz + offset(gx, gz, 1) * 0.27f;
-                    if (Math.hypot(x - tx, z - tz) < 0.44f) return true;
+                    if (Math.hypot(x - tx, z - tz) < playerRadius + 0.20f) return true;
                 }
+            }
+            for (Lamp lamp : STREET_LAMPS) {
+                if (Math.hypot(x - lamp.x, z - lamp.z) < playerRadius + 0.13f) return true;
             }
             return false;
         }

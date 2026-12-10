@@ -117,20 +117,8 @@ func _load_sheet(path: String, columns: int, rows: int) -> Array:
     return result
 
 func _alpha_bounds(image: Image) -> Rect2i:
-    var min_x := image.get_width()
-    var min_y := image.get_height()
-    var max_x := -1
-    var max_y := -1
-    for y in range(image.get_height()):
-        for x in range(image.get_width()):
-            if image.get_pixel(x, y).a > 0.095:
-                min_x = mini(min_x, x)
-                min_y = mini(min_y, y)
-                max_x = maxi(max_x, x)
-                max_y = maxi(max_y, y)
-    if max_x < min_x or max_y < min_y:
-        return Rect2i(0, 0, 0, 0)
-    return Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
+    # Image.get_used_rect() runs natively and avoids a costly per-pixel GDScript scan.
+    return image.get_used_rect()
 
 func _physics_process(delta: float) -> void:
     var running := bool(actions.get("run", false)) or Input.is_key_pressed(KEY_SHIFT)

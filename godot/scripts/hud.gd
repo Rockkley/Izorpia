@@ -51,7 +51,7 @@ func _tap_button(parent: Container, label: String, callback: Callable) -> void:
 func _button(label: String) -> Button:
     var button := Button.new()
     button.text = label
-    button.custom_minimum_size = Vector2(92, 76)
+    button.custom_minimum_size = Vector2(82, 70)
     button.add_theme_font_size_override("font_size", 22)
     button.add_theme_color_override("font_color", Color("#f6f1e5"))
     button.add_theme_color_override("font_hover_color", Color.WHITE)

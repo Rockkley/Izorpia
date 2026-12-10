@@ -2,6 +2,8 @@ extends CanvasLayer
 
 var player: Variant
 var world: Variant
+var root: Control
+var buttons: Dictionary = {}
 
 func setup(target_player: Variant, target_world: Variant) -> void:
     player = target_player
@@ -9,59 +11,95 @@ func setup(target_player: Variant, target_world: Variant) -> void:
     _build_ui()
 
 func _build_ui() -> void:
-    var root := Control.new()
+    root = Control.new()
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_PASS
     add_child(root)
 
-    var left := HBoxContainer.new()
-    left.anchor_left = 0.02
-    left.anchor_top = 0.78
-    left.anchor_bottom = 0.98
-    left.offset_right = 430
-    left.add_theme_constant_override("separation", 8)
-    root.add_child(left)
-    _hold_button(left, "◀", "back")
-    _hold_button(left, "▲", "forward")
-    _hold_button(left, "RUN", "run")
+    _make_hold_button("walk", "ШАГ")
+    _make_hold_button("run", "БЕГ")
+    _make_button("left", "↶\n45°", func(): world.rotate_view(-1))
+    _make_button("right", "↷\n45°", func(): world.rotate_view(1))
+    _make_button("back", "НАЗАД", func(): world.toggle_facing_direction())
+    _make_button("around", "↻\n180°", func(): world.turn_around())
+    var light_button := _make_button("light", "СВЕТ", func(): world.toggle_flashlight())
+    light_button.toggle_mode = true
+    light_button.toggled.connect(func(enabled: bool): world.set_flashlight_state(enabled))
 
-    var right := HBoxContainer.new()
-    right.anchor_left = 0.69
-    right.anchor_top = 0.78
-    right.anchor_right = 0.99
-    right.anchor_bottom = 0.98
-    right.alignment = BoxContainer.ALIGNMENT_END
-    right.add_theme_constant_override("separation", 8)
-    root.add_child(right)
-    _tap_button(right, "↶", func(): world.rotate_view(-1))
-    _tap_button(right, "↷", func(): world.rotate_view(1))
-    _tap_button(right, "180°", func(): world.turn_around())
-    _tap_button(right, "LIGHT", func(): world.toggle_flashlight())
+    var compass := Label.new()
+    compass.name = "Compass"
+    compass.text = "N\n↑"
+    compass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    compass.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    compass.add_theme_color_override("font_color", Color("#f4eed7"))
+    compass.add_theme_font_size_override("font_size", 15)
+    compass.position = Vector2(18, 290)
+    compass.size = Vector2(42, 54)
+    var panel := StyleBoxFlat.new()
+    panel.bg_color = Color(0.07, 0.14, 0.10, 0.78)
+    panel.set_corner_radius_all(22)
+    compass.add_theme_stylebox_override("normal", panel)
+    root.add_child(compass)
+    root.resized.connect(_layout_controls)
+    _layout_controls()
 
-func _hold_button(parent: Container, label: String, action: String) -> void:
-    var button := _button(label)
-    parent.add_child(button)
-    button.button_down.connect(func(): player.set_action(action, true))
-    button.button_up.connect(func(): player.set_action(action, false))
+func _make_hold_button(key: String, label: String) -> void:
+    var button := _make_button(key, label, func(): pass)
+    button.button_down.connect(func(): player.set_action(key, true))
+    button.button_up.connect(func(): player.set_action(key, false))
 
-func _tap_button(parent: Container, label: String, callback: Callable) -> void:
-    var button := _button(label)
-    parent.add_child(button)
-    button.pressed.connect(callback)
-
-func _button(label: String) -> Button:
+func _make_button(key: String, label: String, callback: Callable) -> Button:
     var button := Button.new()
+    button.name = key
     button.text = label
-    button.custom_minimum_size = Vector2(76, 64)
-    button.add_theme_font_size_override("font_size", 20)
-    button.add_theme_color_override("font_color", Color("#f6f1e5"))
+    button.focus_mode = Control.FOCUS_NONE
+    button.custom_minimum_size = Vector2(84, 84)
+    button.add_theme_font_size_override("font_size", 16 if label.length() > 4 else 20)
+    button.add_theme_color_override("font_color", Color("#f4eed7"))
     button.add_theme_color_override("font_hover_color", Color.WHITE)
+    button.add_theme_color_override("font_pressed_color", Color("#182822"))
+    button.add_theme_constant_override("outline_size", 0)
     var normal := StyleBoxFlat.new()
-    normal.bg_color = Color(0.08, 0.11, 0.10, 0.82)
-    normal.border_color = Color(0.72, 0.72, 0.63, 0.8)
+    normal.bg_color = Color(0.10, 0.22, 0.15, 0.90)
+    normal.border_color = Color(0.83, 0.88, 0.76, 0.72)
     normal.set_border_width_all(2)
-    normal.set_corner_radius_all(12)
+    normal.set_corner_radius_all(48)
     button.add_theme_stylebox_override("normal", normal)
+    var hover := normal.duplicate()
+    hover.bg_color = Color(0.16, 0.31, 0.20, 0.96)
+    button.add_theme_stylebox_override("hover", hover)
     var pressed := normal.duplicate()
-    pressed.bg_color = Color(0.22, 0.31, 0.24, 0.96)
+    pressed.bg_color = Color("#9fe597")
     button.add_theme_stylebox_override("pressed", pressed)
+    root.add_child(button)
+    buttons[key] = button
+    if callback.is_valid():
+        button.pressed.connect(callback)
     return button
+
+func _layout_controls() -> void:
+    if root == null:
+        return
+    var viewport_size := get_viewport().get_visible_rect().size
+    var d := viewport_size.y / 720.0
+    var h := viewport_size.y
+    var w := viewport_size.x
+    var radius := minf(42.0 * d, h * 0.15)
+    var diameter := radius * 2.0
+    var row_y := h - radius - 18.0 * d
+    _place("left", Vector2(58.0 * d, row_y), diameter)
+    _place("right", Vector2(151.0 * d, row_y), diameter)
+    _place("back", Vector2(w - 244.0 * d, row_y), diameter)
+    _place("walk", Vector2(w - 151.0 * d, row_y), diameter)
+    _place("run", Vector2(w - 58.0 * d, row_y), diameter)
+    var small_radius := minf(34.0 * d, radius * 0.82)
+    var around_y := row_y - radius - small_radius - 14.0 * d
+    _place("around", Vector2(w - 58.0 * d, around_y), small_radius * 2.0)
+    _place("light", Vector2(w - 50.0 * d, 105.0 * d), 40.0 * d)
+
+func _place(key: String, center: Vector2, diameter: float) -> void:
+    var button: Button = buttons[key]
+    button.size = Vector2(diameter, diameter)
+    button.position = center - Vector2.ONE * (diameter * 0.5)
+    button.add_theme_font_size_override("font_size", 14 if key in ["back", "around", "light"] else 17)
+

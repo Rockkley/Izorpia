@@ -56,10 +56,17 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-      - name: Validate Godot project
+      - name: Validate Godot project and scripts
         run: |
-          godot --headless --editor --path godot --quit
-          godot --headless --editor --path godot --install-android-build-template --quit
+          set -o pipefail
+          godot --headless --editor --path godot --quit 2>&1 | tee /tmp/godot-validation.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script' /tmp/godot-validation.log; then
+            echo 'Godot project contains script errors.'
+            exit 1
+          fi
+
+      - name: Install Android build template
+        run: godot --headless --editor --path godot --install-android-build-template --quit
 
       - name: Export Android APK
         run: |

@@ -18,6 +18,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Restore original player sprite sheets
+        run: |
+          mkdir -p godot/assets/characters
+          cp game/src/main/assets/characters/*.png godot/assets/characters/
+          test "$(find godot/assets/characters -name '*.png' | wc -l)" -eq 14
+
       - name: Set up Java 17
         uses: actions/setup-java@v5
         with:

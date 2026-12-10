@@ -25,6 +25,10 @@ Scope: all Godot project scripts/settings and the legacy player-control, sprite-
 17. **Camera zoom:** orthographic size reduced from 12.0 to 9.5 and camera offset shortened while preserving the viewing angle.
 18. **Responsive HUD:** control diameter is constrained by viewport height and available width; left and right clusters are anchored to opposite edges, with explicit gaps and independent 180°/flashlight placement. Visible controls and touch hit circles share the same computed geometry.
 
+19. **Closer Godot camera:** orthographic size reduced from 9.5 to 8.2 and camera orbit offset shortened proportionally, retaining the same isometric viewing direction.
+20. **Pedestrian environment:** widened street sidewalks to 1.55 units, strengthened curb geometry, and added benches, raised flower planters, waste bins, direction signs and selected shopfront signs. Each new street prop has a static collision volume.
+21. **Residual forward-animation jitter:** sprite sheets retain one shared atlas rectangle per animation, but each pose now computes an alpha-weighted torso center from the middle body band. The Sprite3D offset compensates for pose-to-pose shifts in the silhouette caused by arm/leg swing. This is intended to stabilize the visible torso rather than merely fixing frame dimensions.
+
 ## Architecture assessment
 
 - The player controller owns movement state, facing state, turn timing and sprite selection.

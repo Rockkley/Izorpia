@@ -337,9 +337,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             } else {
                 Matrix.multiplyMM(modelViewProjection,0,viewProjection,0,model,0);
                 GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(litProgram,"uModel"),1,false,model,0);
-                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(litProgram,"uViewProjectionModel"),
-                        1,false,modelViewProjection,0);
-                GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,textures[material]);
                 GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram,"uTint"),r,g,b);
                 GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram,"uEmissive"),0f,0f,0f);
@@ -378,9 +376,9 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             float hw=width*0.5f, hd=depth*0.5f, over=0.22f+(index%3)*0.05f;
             // Four vertical walls; each receives a correct world-space normal.
             addWall(index, -hw,hw,-hd,-hd, h, wallMat, rot, x,z);
-            addWall(index, hw,hw,hd,hd, h, wallMat, rot, x,z);
-            addWall(index, -hd,hd,-hw,-hw, h, wallMat, rot, x,z); // west
-            addWall(index, hd,-hd,hw,hw, h, wallMat, rot, x,z);  // east
+            addWall(index, -hw,hw,hd,hd, h, wallMat, rot, x,z);
+            addWall(index, -hw,-hw,-hd,hd, h, wallMat, rot, x,z);
+            addWall(index, hw,hw,hd,-hd, h, wallMat, rot, x,z);
             // Timber corner posts and foundations give each house real thickness.
             addOrientedBox(MAT_STONE,x,z,rot,width+0.18f,0.26f,depth+0.18f,0.02f);
             // Front entrance, door panels, frame and handle.
@@ -567,11 +565,11 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         private void addBeam(int material,P a,P b,float radius) {
-            float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-            float len=(float)Math.sqrt(dx*dx+dy*dy+dz*dz);
-            float yaw=(float)Math.atan2(dx,dz);
+            float dx=b.x-a.x,dz=b.z-a.z;
+            float len=(float)Math.sqrt(dx*dx+dz*dz);
+            float yaw=(float)Math.atan2(dz,dx);
             float x=(a.x+b.x)*0.5f,y=(a.y+b.y)*0.5f,z=(a.z+b.z)*0.5f;
-            addCylinder(material,x,y-len*0.5f,z,radius,len,8);
+            addOrientedBox(material,x,z,yaw,len,radius*2f,radius*2f,y-radius);
         }
 
         private void addQuadAuto(int material,P a,P b,P c,P d,float u,float v) {
@@ -809,11 +807,11 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             "layout(location=0) in vec3 aPosition;\n"+
             "layout(location=1) in vec3 aNormal;\n"+
             "layout(location=2) in vec2 aUv;\n"+
-            "uniform mat4 uViewProjection; uniform mat4 uViewProjectionModel; uniform mat4 uModel; uniform mat4 uLightVP;\n"+
+            "uniform mat4 uViewProjection; uniform mat4 uModel; uniform mat4 uLightVP;\n"+
             "out vec3 vWorldPosition; out vec3 vNormal; out vec2 vUv; out vec4 vShadowPosition;\n"+
             "void main(){ vec4 world=uModel*vec4(aPosition,1.0); vWorldPosition=world.xyz;"+
             " vNormal=normalize(mat3(transpose(inverse(uModel)))*aNormal); vUv=aUv;"+
-            " vShadowPosition=uLightVP*world; gl_Position=uViewProjectionModel[3][3]==-99.0?uViewProjection*world:uViewProjectionModel*vec4(aPosition,1.0); }\n";
+            " vShadowPosition=uLightVP*world; gl_Position=uViewProjection*world; }\n";
 
         private static final String LIT_FRAGMENT =
             "#version 300 es\n"+

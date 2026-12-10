@@ -349,7 +349,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private void buildWorld() {
             for (int i=0;i<MAT_COUNT;i++) builders[i]=new Builder();
             addQuad(MAT_GRASS,point(-55,0,-55),point(-55,0,55),point(55,0,55),point(55,0,-55),
-                    0,1,0,55,55);
+                    new float[]{0f,1f,0f},55f,55f);
             // Dirt/cobblestone roads are actual ground meshes, not screen-space tiles.
             addGroundRect(MAT_ROAD,-42f,-1.55f,42f,1.55f,42f,3f);
             addGroundRect(MAT_ROAD,-1.55f,-42f,1.55f,42f,3f,42f);

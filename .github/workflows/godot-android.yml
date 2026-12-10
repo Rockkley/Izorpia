@@ -68,7 +68,7 @@ jobs:
       - name: Export Android APK
         run: |
           mkdir -p build
-          godot --headless --path godot --install-android-build-template --export-debug Android build/Izorpia-Godot.apk
+          godot --headless --path godot --install-android-build-template --export-debug Android "$GITHUB_WORKSPACE/build/Izorpia-Godot.apk"
 
       - name: Upload Godot APK
         uses: actions/upload-artifact@v4

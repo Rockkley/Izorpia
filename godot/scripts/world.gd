@@ -20,6 +20,7 @@ var lamps: Array[OmniLight3D] = []
 var world_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var lamp_glow_material: StandardMaterial3D
+var sky_update_accumulator := 0.0
 var camera_yaw := 0.0
 var camera_yaw_steps := 0.0
 var camera_yaw_from_steps := 0.0
@@ -56,7 +57,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
     world_time = fmod(world_time + delta * 0.08, 24.0)
-    _update_sun()
+    _update_sun(delta)
     _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
@@ -127,8 +128,14 @@ func _make_environment() -> void:
     sky_material.ground_bottom_color = Color("#29362c")
     sky_material.ground_horizon_color = Color("#6e7966")
     sky.sky_material = sky_material
+    # The world clock changes slowly. Incremental low-resolution radiance
+    # updates avoid rebuilding the sky's lighting cubemap every rendered frame.
+    sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+    sky.radiance_size = Sky.RADIANCE_SIZE_64
     env.sky = sky
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color = Color("#b2c1ad")
+    env.ambient_light_sky_contribution = 0.0
     env.ambient_light_energy = 0.68
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     env.tonemap_exposure = 1.0
@@ -142,6 +149,8 @@ func _make_environment() -> void:
 
     sun = DirectionalLight3D.new()
     sun.name = "Sun"
+    # The sun lights geometry but does not invalidate the slowly changing sky.
+    sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
     sun.shadow_enabled = true
     # One orthogonal shadow pass is much cheaper than four cascades on mobile.
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -583,7 +592,7 @@ func _update_camera(delta: float) -> void:
     camera.global_position = camera.global_position.lerp(desired_position, 1.0 - exp(-5.5 * delta))
     camera.look_at(target, Vector3.UP)
 
-func _update_sun() -> void:
+func _update_sun(delta: float) -> void:
     var angle := (world_time - 6.0) / 24.0 * TAU
     var elevation: float = sin(angle)
 
@@ -607,14 +616,22 @@ func _update_sun() -> void:
     var dusk_ground_horizon := Color("#624050")
     var night_ground_horizon := Color("#111929")
 
-    sky_material.sky_top_color = night_top.lerp(dusk_top, twilight).lerp(day_top, daylight)
-    sky_material.sky_horizon_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
-    sky_material.ground_bottom_color = night_ground.lerp(dusk_ground, twilight).lerp(day_ground, daylight)
-    sky_material.ground_horizon_color = night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
-    sky_material.sky_energy_multiplier = lerpf(0.24, 1.0, daylight)
-    sky_material.ground_energy_multiplier = lerpf(0.16, 1.0, daylight)
-
+    # Ambient color and energy can change smoothly every frame without
+    # requiring the sky's reflection/radiance cubemap to be regenerated.
+    world_environment.ambient_light_color = Color("#182237").lerp(Color("#66504c"), twilight).lerp(Color("#b2c1ad"), daylight)
     world_environment.ambient_light_energy = lerpf(0.08, 0.68, daylight)
+
+    # Update the visible sky and its low-resolution radiance map once per
+    # second. The sun itself is excluded from sky rendering above.
+    sky_update_accumulator += delta
+    if sky_update_accumulator >= 1.0:
+        sky_update_accumulator = fmod(sky_update_accumulator, 1.0)
+        sky_material.sky_top_color = night_top.lerp(dusk_top, twilight).lerp(day_top, daylight)
+        sky_material.sky_horizon_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
+        sky_material.ground_bottom_color = night_ground.lerp(dusk_ground, twilight).lerp(day_ground, daylight)
+        sky_material.ground_horizon_color = night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
+        sky_material.sky_energy_multiplier = lerpf(0.24, 1.0, daylight)
+        sky_material.ground_energy_multiplier = lerpf(0.16, 1.0, daylight)
     world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
     world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)
 

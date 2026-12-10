@@ -31,6 +31,11 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: true
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Download Godot 4.4.1
         run: |
           wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
@@ -52,7 +57,9 @@ jobs:
           EOF
 
       - name: Validate Godot project
-        run: godot --headless --editor --path godot --quit
+        run: |
+          godot --headless --editor --path godot --quit
+          godot --headless --editor --path godot --install-android-build-template --quit
 
       - name: Export Android APK
         run: |

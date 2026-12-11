@@ -96,12 +96,16 @@ func _ready() -> void:
     _create_shadow_proxy()
 
     flashlight = SpotLight3D.new()
-    flashlight.position = Vector3(0.0, 0.92, 0.025)
-    flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
-    flashlight.light_energy = 1.25
-    flashlight.spot_range = 8.5
-    flashlight.spot_angle = 33.0
+    flashlight.position = Vector3(0.0, 1.00, 0.025)
+    flashlight.rotation = Vector3(-0.30, 0.0, 0.0)
+    flashlight.light_energy = 3.0
+    flashlight.spot_range = 11.0
+    flashlight.spot_angle = 46.0
+    flashlight.spot_angle_attenuation = 1.15
+    flashlight.light_specular = 0.70
     flashlight.visible = false
+    # Keep the flashlight dynamic and inexpensive; direct diffuse road lighting
+    # is enabled without adding a costly shadow map on the target handset.
     flashlight.shadow_enabled = false
     add_child(flashlight)
 
@@ -352,8 +356,8 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
         if moving else 0.0
     )
 
-    flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 0.92 + body_bob, 0.0)
-    flashlight.rotation = Vector3(-0.12 + sway_pitch, -facing_angle + sway_yaw, 0.0)
+    flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 1.00 + body_bob, 0.0)
+    flashlight.rotation = Vector3(-0.30 + sway_pitch, -facing_angle + sway_yaw, 0.0)
 
 func _update_flashlight_facing_animation(delta: float) -> void:
     if not flashlight_facing_anim_active:

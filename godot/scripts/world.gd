@@ -11,7 +11,7 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
-const MOBILE_VIEW_DISTANCE := 96.0
+const MOBILE_VIEW_DISTANCE := 104.0
 const INTERACTION_SCAN_INTERVAL := 0.12
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
@@ -439,11 +439,13 @@ func _make_environment() -> void:
     env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
     env.fog_enabled = true
     env.fog_light_color = Color("#9aa99a")
-    env.fog_sun_scatter = 0.04
+    env.fog_sun_scatter = 0.02
     env.fog_depth_enabled = true
-    env.fog_depth_begin = 42.0
-    env.fog_depth_end = 88.0
-    env.fog_depth_curve = 1.35
+    # Fog is reserved for the last part of the view distance. It should hide
+    # chunk transitions, not wash out streets and buildings near the player.
+    env.fog_depth_begin = 82.0
+    env.fog_depth_end = 100.0
+    env.fog_depth_curve = 1.05
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
@@ -493,7 +495,13 @@ func _make_terrain() -> void:
     ground_body.add_child(ground_shape)
     add_child(ground_body)
 
-    var road := _surface_mat(Color("#77746a"), 0.96, "asphalt")
+    var road := _surface_mat(Color("#807d73"), 0.88, "asphalt")
+    # Asphalt uses a continuous diffuse response instead of the global toon
+    # threshold. This lets the player's flashlight visibly light the road.
+    road.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+    road.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+    road.roughness = 0.88
+    road.normal_scale = 0.08
     var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
     var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
 
@@ -707,12 +715,18 @@ func _build_park(center: Vector2) -> void:
     fountain_jet.set_meta("preserve_runtime", true)
     _add_world_interactable(root, Vector3(2.5, 0.75, 0.0), "fountain",
         "Фонтан", "Фонтан работает.", fountain_jet)
+    var bench_wood := _mat(Color("#765238"), 0.86)
+    var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
+    var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     for side in [-1.0, 1.0]:
         for axis in [-1.0, 1.0]:
-            var bench_position := Vector3(side * 6.8, 0.55, axis * 5.2)
-            var bench := _box(root, bench_position, Vector3(2.5, 0.22, 0.65), _mat(Color("#70513a"), 0.8), "ParkBench")
-            bench.rotation.y = 0.4 if side == axis else -0.4
-            _add_world_interactable(root, Vector3(bench_position.x, 0.25, bench_position.z + 0.9),
+            var bench_offset := Vector3(side * 6.8, 0.0, axis * 5.2)
+            var bench_rotation: float = 0.4 if side == axis else -0.4
+            # Detailed seats stay on the park lawn, away from the crossing paths.
+            _make_bench(Vector3(center.x + bench_offset.x, 0.0,
+                center.y + bench_offset.z), bench_rotation,
+                bench_wood, bench_dark_wood, bench_metal)
+            _add_world_interactable(root, bench_offset + Vector3(0.0, 0.25, 0.9),
                 "bench", "Скамейка", "Вы присели и перевели дыхание.")
     var park_tree_index := 100
     for x in [-8.0, 8.0]:
@@ -1203,8 +1217,8 @@ func _make_lamps() -> void:
             for block_center in block_centers:
                 var yaw_x: float = 0.0 if side < 0.0 else PI
                 var yaw_z: float = -PI * 0.5 if side < 0.0 else PI * 0.5
-                lamp_specs.append({"position": Vector2(lane + side * 4.95, block_center), "yaw": yaw_x})
-                lamp_specs.append({"position": Vector2(block_center, lane + side * 4.95), "yaw": yaw_z})
+                lamp_specs.append({"position": Vector2(lane + side * 5.42, block_center), "yaw": yaw_x})
+                lamp_specs.append({"position": Vector2(block_center, lane + side * 5.42), "yaw": yaw_z})
 
     for i in lamp_specs.size():
         var spec: Dictionary = lamp_specs[i]
@@ -1435,40 +1449,54 @@ func _make_noticeboard(world_position: Vector3) -> void:
         "Доска объявлений", "Рынок до 18:00; вечером у церкви будет музыка.")
 
 
+func _is_near_road_or_sidewalk(position: Vector3, clearance: float = 1.0) -> bool:
+    # Keep large props outside the whole road + curb + sidewalk corridor.
+    var protected_half_width: float = 5.125 + clearance
+    for lane in CITY_LANES:
+        if absf(position.x - float(lane)) <= protected_half_width:
+            return true
+        if absf(position.z - float(lane)) <= protected_half_width:
+            return true
+    return false
+
+
 func _make_street_furniture() -> void:
-    var wood := _mat(Color("#765238"), 0.86)
-    var dark_wood := _mat(Color("#503b2d"), 0.9)
     var metal := _mat(Color("#394746"), 0.48, 0.55)
     var stone := _mat(Color("#888477"), 0.95)
     var soil := _mat(Color("#493d30"), 1.0)
     var leaves := [_mat(Color("#476c3c")), _mat(Color("#5c8045")), _mat(Color("#718d4d"))]
-    var sign_face := _mat(Color("#d8c49a"), 0.82)
-    var sign_color := _mat(Color("#41665f"), 0.78)
+    var park_center := Vector2(36.0, 36.0)
 
-    # Benches are placed along the widened sidewalks, clear of lamp posts.
-    _make_bench(Vector3(-4.86, 0, -15), PI * 0.5, wood, dark_wood, metal)
-    _make_bench(Vector3(4.86, 0, 15), PI * 0.5, wood, dark_wood, metal)
-    _make_bench(Vector3(-15, 0, 4.86), 0.0, wood, dark_wood, metal)
-    _make_bench(Vector3(15, 0, -4.86), 0.0, wood, dark_wood, metal)
+    # Bulky props are grouped on the park lawn. The cross-shaped park paths,
+    # every street sidewalk and all carriageways remain free of furniture.
+    var planter_positions: Array[Vector3] = [
+        Vector3(park_center.x + 8.2, 0.0, park_center.y + 3.0),
+        Vector3(park_center.x - 8.2, 0.0, park_center.y - 3.0),
+        Vector3(park_center.x - 3.0, 0.0, park_center.y + 8.2),
+        Vector3(park_center.x + 3.0, 0.0, park_center.y - 8.2)
+    ]
+    for prop_position in planter_positions:
+        if _is_near_road_or_sidewalk(prop_position, 1.0):
+            push_warning("Skipped planter inside protected road/sidewalk corridor: %s" % prop_position)
+            continue
+        _make_planter(prop_position, stone, soil, leaves)
 
-    # Raised flower beds add color at the corners of the central blocks.
-    _make_planter(Vector3(5.85, 0, -13), stone, soil, leaves)
-    _make_planter(Vector3(-5.85, 0, 13), stone, soil, leaves)
-    _make_planter(Vector3(-13, 0, -5.85), stone, soil, leaves)
-    _make_planter(Vector3(13, 0, 5.85), stone, soil, leaves)
+    var bin_positions: Array[Vector3] = [
+        Vector3(park_center.x + 2.8, 0.0, park_center.y + 8.2),
+        Vector3(park_center.x - 2.8, 0.0, park_center.y - 8.2),
+        Vector3(park_center.x + 8.2, 0.0, park_center.y - 2.8),
+        Vector3(park_center.x - 8.2, 0.0, park_center.y + 2.8)
+    ]
+    for prop_position in bin_positions:
+        if _is_near_road_or_sidewalk(prop_position, 1.0):
+            push_warning("Skipped bin inside protected road/sidewalk corridor: %s" % prop_position)
+            continue
+        _make_trash_bin(prop_position, metal, stone)
 
-    # Waste bins are near crossings, but not on the road's clear walking line.
-    _make_trash_bin(Vector3(-4.93, 0, -7.0), metal, stone)
-    _make_trash_bin(Vector3(4.93, 0, 7.0), metal, stone)
-    _make_trash_bin(Vector3(-7.0, 0, 4.93), metal, stone)
-    _make_trash_bin(Vector3(7.0, 0, -4.93), metal, stone)
-
-    # Direction boards mark the approaches to the town center.
-    _make_wayfinding_sign(Vector3(-5.35, 0, -29), sign_color, sign_face, metal)
-    _make_wayfinding_sign(Vector3(5.35, 0, 29), sign_color, sign_face, metal)
-    _make_wayfinding_sign(Vector3(-29, 0, 5.35), sign_color, sign_face, metal)
-    _make_wayfinding_sign(Vector3(29, 0, -5.35), sign_color, sign_face, metal)
-    _make_noticeboard(Vector3(23.2, 0.0, 36.0))
+    # The information board is inside the park perimeter, not on the footway.
+    var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y)
+    if not _is_near_road_or_sidewalk(board_position, 1.0):
+        _make_noticeboard(board_position)
 
 func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3) -> void:
     var body := StaticBody3D.new()
@@ -1686,6 +1714,9 @@ func _update_sun(delta: float) -> void:
     # requiring the sky's reflection/radiance cubemap to be regenerated.
     world_environment.ambient_light_color = Color("#182237").lerp(Color("#66504c"), twilight).lerp(Color("#b2c1ad"), daylight)
     world_environment.ambient_light_energy = lerpf(0.08, 0.68, daylight)
+    # Match distance fog to the current sky horizon so the far edge blends
+    # into the environment instead of forming a fixed green-grey haze.
+    world_environment.fog_light_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
 
     # Update the visible sky and its low-resolution radiance map once per
     # second. The sun itself is excluded from sky rendering above.
@@ -2092,8 +2123,11 @@ func _combine_static_geometry() -> void:
         batch.material_override = group_material
         batch.position = group_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        batch.visibility_range_end = 90.0
-        batch.visibility_range_end_margin = 8.0
+        batch.visibility_range_end = 100.0
+        batch.visibility_range_end_margin = 18.0
+        # Dither-fade batches across the same distance band where depth fog
+        # becomes visible, avoiding a hard object-pop boundary on mobile.
+        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
         add_child(batch)
 
         created_groups += 1

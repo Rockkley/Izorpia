@@ -208,3 +208,13 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 101. **Interaction marker budget:** only a small set of invisible Node3D markers is added; they do not add render draw calls or physics shapes.
 102. **Remaining content:** full NPC movement/schedules, weather state and dynamic city-wide social consequences are specified in LEVEL_DESIGN.md but are not claimed as implemented.
 
+
+
+## 1.3.0 audit
+
+103. **Fog boundary:** depth fog starts at 82 m and reaches full strength at 100 m; the camera far plane is 104 m. Fog tint follows the sky horizon through the day/night cycle.
+104. **Streaming transition:** static 36 m MultiMesh chunks use self-fade from 82–100 m, aligned with the fog band, rather than abrupt visibility cut-off.
+105. **Pedestrian routes:** large planters, bins, benches and the noticeboard are placed inside the park rather than on road/sidewalk coordinates. A guard rejects street furniture within 1 m of the defined road/curb/sidewalk corridor.
+106. **Street lamps:** posts are shifted beyond the sidewalk's outer boundary, retaining a continuous central walking strip.
+107. **Flashlight:** stronger, wider and lower-aimed SpotLight3D; road material uses Lambert diffuse response and a subtle specular component.
+108. **Validation limitation:** headless CI can catch script/resource errors and export the APK, but cannot visually prove that the fog fade hides all pop-in, that every pedestrian route is clear, or that the flashlight hotspot is visible on the target GPU. Those checks still require in-device playtesting.

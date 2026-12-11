@@ -1,3 +1,14 @@
+## 1.3.0 — edge-only fog, clear pedestrian paths and flashlight road response
+
+- Moved depth fog from 42–88 m to 82–100 m and matched its tint to the changing sky horizon. The camera far plane is 104 m.
+- Enabled self-fading on static MultiMesh chunks, with an 18 m fade band aligned to the fog boundary, so distant geometry fades instead of popping in abruptly.
+- Moved street lamps from the middle of the 1.55 m sidewalks to the outer edge, beyond the clear walking strip.
+- Removed roadside furniture placements that crossed the carriageway or pinched footways. Benches, planters and bins now sit inside the park, outside the cross paths; a placement guard rejects props within the road/curb/sidewalk corridor.
+- Replaced the park's placeholder bench meshes with detailed benches while retaining their interactions.
+- Changed asphalt from toon-threshold shading to Lambert diffuse with a subtle specular response, so local lights can illuminate the road.
+- Raised the flashlight to 3.0 energy, widened its cone to 46 degrees, extended its range to 11 m and aimed it lower to create a visible pool of light ahead of the player.
+- Android prototype version 1.3.0 (version code 24). Visual blending, path clearance and flashlight response still require confirmation on the target Android device.
+
 ## 1.2.0 — mobile performance, roof UVs and interaction affordance
 
 - Added a dedicated UV-mapped roof material to prevent triplanar projection from rotating the roof tile pattern on different slopes.

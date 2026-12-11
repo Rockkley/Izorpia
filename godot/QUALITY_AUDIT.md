@@ -1,3 +1,13 @@
+
+
+## 0.2.7 revision — turn continuity, contact shadow and depth-aware post-processing
+
+36. **Reverse-turn flashlight continuity:** the player maintains a separate interpolated flashlight-facing offset. Toggling reverse-facing eases the beam by 180° over the character turn duration; regular heading turns and gait sway continue to compose with it.
+37. **Foot-anchored contact shadow:** the soft ellipse is placed at the player root's foot anchor with a small lift above the terrain render plane, preventing road/sidewalk depth overlap. Its opacity is raised while the original billboard shadow remains disabled.
+38. **Camera pitch touch input:** the HUD consumes InputEventScreenTouch and InputEventScreenDrag while a finger is over the pitch panel and maps horizontal position into the 25°–60° range. This avoids relying on mouse-from-touch emulation, which remains disabled to protect multitouch movement controls.
+39. **Depth-of-field and vignette:** a fullscreen CanvasItem post-effect samples the scene color mip chain and reversed-Z depth texture. Blur strength follows the depth difference from the player's camera-space depth and is substantially stronger when glasses are disabled. A white daytime edge vignette smoothly expands and darkens to blue-black at night.
+
+Remaining verification: confirm on Android that the Mobile renderer exposes the depth texture to the CanvasItem shader, inspect blur strength on near/far objects, check UI input under simultaneous touch, and verify the foot shadow stays visible on road and sidewalk surfaces. The shader's depth linearization assumes Godot 4 reversed-Z orthographic depth.
 # Godot prototype — quality and architecture audit
 
 Date: 2026-12-10  

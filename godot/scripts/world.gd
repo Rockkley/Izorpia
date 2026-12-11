@@ -13,11 +13,11 @@ const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
 const MOBILE_VIEW_DISTANCE := 74.0
 const INTERACTION_SCAN_INTERVAL := 0.12
-const LIGHTING_UPDATE_INTERVAL := 0.16
+const LIGHTING_UPDATE_INTERVAL := 0.35
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
-const STATIC_CHUNK_SIZE := 36.0
+const STATIC_CHUNK_SIZE := 24.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -88,7 +88,7 @@ func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
     # Switch to lower polygon levels sooner on mobile; detail is restored
     # automatically as projected mesh size increases while the player moves closer.
-    get_viewport().mesh_lod_threshold = 8.0
+    get_viewport().mesh_lod_threshold = 10.0
     player = get_node("Player")
     player.set_physics_process(false)
 
@@ -204,8 +204,8 @@ uniform float viewport_aspect = 1.77778;
 uniform float camera_near = 0.1;
 uniform float camera_far = 74.0;
 uniform bool camera_perspective = false;
-uniform float depth_blur_start = 28.0;
-uniform float depth_blur_end = 64.0;
+uniform float depth_blur_start = 48.0;
+uniform float depth_blur_end = 69.0;
 uniform float glasses_blur = 0.0;
 
 void fragment() {
@@ -233,7 +233,7 @@ void fragment() {
 
     // Five-tap cross blur is cheaper than the previous nine-tap effect.
     // It is depth-driven, so the boundary is blurred even while glasses are ON.
-    float blur_radius = far_field * (3.8 + glasses_blur * 1.15);
+    float blur_radius = far_field * (9.0 + glasses_blur * 1.25);
     vec2 px = SCREEN_PIXEL_SIZE * blur_radius;
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
     vec3 softened = center * 0.28;
@@ -241,7 +241,7 @@ void fragment() {
     softened += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.18;
     softened += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.18;
     softened += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.18;
-    float blur_mix = clamp(far_field * (0.88 + glasses_blur * 0.04), 0.0, 0.96);
+    float blur_mix = clamp(far_field * (0.96 + glasses_blur * 0.02), 0.0, 0.98);
     vec3 scene_color = mix(center, softened, blur_mix);
     COLOR = vec4(mix(scene_color, tint, vignette * strength), 1.0);
 }
@@ -280,8 +280,8 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
             "camera_perspective",
             camera.projection == Camera3D.PROJECTION_PERSPECTIVE
         )
-        post_effect_material.set_shader_parameter("depth_blur_start", 28.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 64.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 69.0)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
 
 
@@ -467,6 +467,14 @@ func interact_nearby() -> void:
             var visits := int(nearest.get_meta("visits", 0)) + 1
             nearest.set_meta("visits", visits)
             message = "За окном кто-то отодвинул занавеску." if visits % 2 == 1 else "В окне снова тихо."
+        "hydrant":
+            message = "Пожарный гидрант закрыт и исправен."
+        "newspaper_box":
+            var papers := int(nearest.get_meta("visits", 0)) + 1
+            nearest.set_meta("visits", papers)
+            message = "Вы взяли свежую газету." if papers % 2 == 1 else "В ящике остались только старые выпуски."
+        "bike_rack":
+            message = "Велопарковка свободна. Рядом можно оставить велосипед."
     if is_instance_valid(loading_hud):
         loading_hud.call("show_interaction_message", message)
 
@@ -1574,10 +1582,12 @@ func _make_residential_frontage_props() -> void:
     var mailbox_count := 0
     var bin_count := 0
     var bench_count := 0
+    var hydrant_count := 0
+    var newspaper_count := 0
+    var bike_rack_count := 0
     var metal := _mat(Color("#394746"), 0.48, 0.55)
     var wood := _mat(Color("#765238"), 0.86)
     var dark_wood := _mat(Color("#503b2d"), 0.90)
-    var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     var stone := _mat(Color("#888477"), 0.95)
 
     for index in houses.size():
@@ -1590,34 +1600,49 @@ func _make_residential_frontage_props() -> void:
         var right := house.global_transform.basis.x.normalized()
         var rotation_y: float = house.rotation.y
 
-        if index % 8 == 0:
-            var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30
-            mailbox_position.y = 0.0
-            if not _is_near_road_or_sidewalk(mailbox_position, 0.55) \
-                    and not _is_inside_other_house(mailbox_position, house, 0.35):
-                _make_mailbox(mailbox_position, rotation_y, metal)
+        # Keep the full sidewalk clear, but use the narrow frontage strip
+        # between the pavement edge and the building instead of hiding props
+        # deep inside residential lots.
+        if index % 5 == 0:
+            var pos: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.25):
+                _make_mailbox(pos, rotation_y, metal)
                 mailbox_count += 1
-
-        if index % 10 == 3:
-            var bin_position: Vector3 = front_wall + outward * 1.45 - right * footprint.x * 0.28
-            bin_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bin_position, 0.7) \
-                    and not _is_inside_other_house(bin_position, house, 0.45):
-                _make_trash_bin(bin_position, metal, stone)
+        if index % 7 == 2:
+            var pos: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.30):
+                _make_trash_bin(pos, metal, stone)
                 bin_count += 1
-
-        if index % 13 == 5:
-            var bench_position: Vector3 = front_wall + outward * 2.15
-            bench_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bench_position, 1.35) \
-                    and not _is_inside_other_house(bench_position, house, 0.65):
-                _make_bench(bench_position, rotation_y, wood, dark_wood, bench_metal)
+        if index % 9 == 4:
+            var pos: Vector3 = front_wall + outward * 1.25
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.50):
+                _make_bench(pos, rotation_y, wood, dark_wood, metal)
                 bench_count += 1
+        if index % 11 == 6:
+            var pos: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.20):
+                _make_hydrant(pos, rotation_y, metal)
+                hydrant_count += 1
+        if index % 13 == 8:
+            var pos: Vector3 = front_wall + outward * 1.00 - right * footprint.x * 0.10
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.20):
+                _make_newspaper_box(pos, rotation_y, metal)
+                newspaper_count += 1
+        if index % 17 == 10:
+            var pos: Vector3 = front_wall + outward * 1.35 + right * footprint.x * 0.28
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.25):
+                _make_bike_rack(pos, rotation_y, metal)
+                bike_rack_count += 1
 
-    print("STREET_FURNITURE mailboxes=%d bins=%d benches=%d" % [
-        mailbox_count, bin_count, bench_count
+    print("STREET_FURNITURE mailboxes=%d bins=%d benches=%d hydrants=%d newspapers=%d bike_racks=%d" % [
+        mailbox_count, bin_count, bench_count, hydrant_count, newspaper_count, bike_rack_count
     ])
-
 
 func _make_mailbox(position: Vector3, rotation_y: float, metal: Material) -> void:
     var root := Node3D.new()
@@ -1643,6 +1668,71 @@ func _make_mailbox(position: Vector3, rotation_y: float, metal: Material) -> voi
         "Почтовый ящик", "В почтовом ящике что-то лежит.")
 
 
+
+
+func _make_hydrant(position: Vector3, rotation_y: float, metal: Material) -> void:
+    var root := Node3D.new()
+    root.name = "StreetFireHydrant"
+    root.position = position
+    root.rotation.y = rotation_y
+    root.add_to_group("street_hydrant")
+    add_child(root)
+    var red := _mat(Color("#a43f32"), 0.72)
+    var dark := _mat(Color("#303a39"), 0.55, 0.35)
+    var body := CylinderMesh.new()
+    body.top_radius = 0.13
+    body.bottom_radius = 0.18
+    body.height = 0.58
+    body.radial_segments = 8
+    _mesh(root, body, Vector3(0.0, 0.36, 0.0), red, "HydrantBody")
+    _mesh(root, CylinderMesh.new(), Vector3(0.0, 0.68, 0.0), red, "HydrantCap")
+    _box(root, Vector3(0.0, 0.30, 0.0), Vector3(0.40, 0.10, 0.40), dark, "HydrantFoot")
+    for side in [-1.0, 1.0]:
+        var outlet := CylinderMesh.new()
+        outlet.top_radius = 0.07
+        outlet.bottom_radius = 0.09
+        outlet.height = 0.18
+        outlet.radial_segments = 7
+        var outlet_node := _mesh(root, outlet, Vector3(side * 0.18, 0.43, 0.0), red, "HydrantOutlet")
+        outlet_node.rotation.z = PI * 0.5
+    _add_world_interactable(root, Vector3(0.0, 0.75, -0.32), "hydrant",
+        "Гидрант", "Пожарный гидрант исправен.")
+
+
+func _make_newspaper_box(position: Vector3, rotation_y: float, metal: Material) -> void:
+    var root := Node3D.new()
+    root.name = "StreetNewspaperBox"
+    root.position = position
+    root.rotation.y = rotation_y
+    root.add_to_group("street_newspaper_box")
+    add_child(root)
+    var body := _mat(Color("#bd4938"), 0.78)
+    var paper := _mat(Color("#e6d7b7"), 0.95)
+    _box(root, Vector3(0.0, 0.58, 0.0), Vector3(0.56, 0.78, 0.42), body, "NewspaperCabinet")
+    _box(root, Vector3(0.0, 1.00, 0.0), Vector3(0.62, 0.10, 0.48), metal, "NewspaperCap")
+    _box(root, Vector3(0.0, 0.70, -0.218), Vector3(0.30, 0.045, 0.025), paper, "NewspaperSlot")
+    _add_world_interactable(root, Vector3(0.0, 0.62, -0.34), "newspaper_box",
+        "Газетный киоск", "В ящике лежит свежая газета.")
+
+
+func _make_bike_rack(position: Vector3, rotation_y: float, metal: Material) -> void:
+    var root := Node3D.new()
+    root.name = "StreetBikeRack"
+    root.position = position
+    root.rotation.y = rotation_y
+    root.add_to_group("street_bike_rack")
+    add_child(root)
+    for x in [-0.55, 0.0, 0.55]:
+        var hoop := TorusMesh.new()
+        hoop.inner_radius = 0.16
+        hoop.outer_radius = 0.22
+        hoop.rings = 5
+        hoop.ring_segments = 8
+        var hoop_node := _mesh(root, hoop, Vector3(x, 0.34, 0.0), metal, "BikeRackHoop")
+        hoop_node.rotation.x = PI * 0.5
+    _box(root, Vector3(0.0, 0.08, 0.0), Vector3(1.45, 0.10, 0.16), metal, "BikeRackBase")
+    _add_world_interactable(root, Vector3(0.0, 0.48, -0.30), "bike_rack",
+        "Велопарковка", "Здесь можно пристегнуть велосипед.")
 
 
 func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3) -> void:
@@ -1891,7 +1981,7 @@ func _update_sun(delta: float) -> void:
     lamp_distances.sort()
     var active_lamp_distance := 0.0
     if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(7, lamp_distances.size() - 1)]
+        active_lamp_distance = lamp_distances[mini(3, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
         lamp.light_energy = 1.65 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
@@ -1902,7 +1992,7 @@ func _update_sun(delta: float) -> void:
     accent_distances.sort()
     var active_accent_distance := 0.0
     if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(5, accent_distances.size() - 1)]
+        active_accent_distance = accent_distances[mini(2, accent_distances.size() - 1)]
     for light in accent_lights:
         var distance_to_player: float = light.global_position.distance_to(player.global_position)
         var source_energy: float = float(light.get_meta("night_energy", 0.0))
@@ -1928,7 +2018,7 @@ func _update_traffic_signals(delta: float, night: float) -> void:
     distances.sort()
     var active_distance := 0.0
     if not distances.is_empty():
-        active_distance = distances[mini(3, distances.size() - 1)]
+        active_distance = distances[mini(1, distances.size() - 1)]
 
     for group in traffic_signal_groups:
         var phase: float = fposmod(
@@ -2237,8 +2327,10 @@ func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
 
 
 func _combine_static_geometry() -> void:
-    # Each group shares one mesh + material + spatial chunk. MultiMesh stores
-    # transforms only; it avoids rebuilding every primitive's vertex arrays.
+    # Merge static triangles by material and compact spatial chunk. The old
+    # mesh/material/chunk key produced thousands of tiny MultiMesh draw calls.
+    # One merged ArrayMesh per material/chunk also allows LOD generation to
+    # simplify the bulk of the city, not just a small subset of source meshes.
     var groups: Dictionary = {}
     var processed_meshes := 0
     var total_meshes: int = _static_mesh_instances.size()
@@ -2246,107 +2338,75 @@ func _combine_static_geometry() -> void:
     for instance in _static_mesh_instances:
         if not is_instance_valid(instance) or instance.mesh == null:
             continue
-
         if instance.has_meta("preserve_runtime") and bool(instance.get_meta("preserve_runtime")):
             processed_meshes += 1
             continue
+
         var source_mesh: Mesh = instance.mesh
         var material: Material = instance.material_override
         if material == null:
             continue
-
         var chunk_x: int = floori(instance.global_position.x / STATIC_CHUNK_SIZE)
         var chunk_z: int = floori(instance.global_position.z / STATIC_CHUNK_SIZE)
-        var key: String = "%d:%d:%d:%d" % [
-            source_mesh.get_instance_id(), material.get_instance_id(), chunk_x, chunk_z
-        ]
-
+        var key: String = "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+        var origin := Vector3(
+            float(chunk_x) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5,
+            0.0,
+            float(chunk_z) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5
+        )
         if not groups.has(key):
-            groups[key] = {
-                "mesh": source_mesh,
-                "material": material,
-                "origin": Vector3(
-                    float(chunk_x) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5,
-                    0.0,
-                    float(chunk_z) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5
-                ),
-                "transforms": []
-            }
+            var builder := SurfaceTool.new()
+            builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+            builder.set_material(material)
+            groups[key] = {"builder": builder, "origin": origin, "material": material}
 
         var group: Dictionary = groups[key]
-        var origin: Vector3 = group["origin"]
-        var chunk_transform := Transform3D(Basis(), origin)
-        var local_transform: Transform3D = chunk_transform.affine_inverse() * instance.global_transform
-        var transforms: Array = group["transforms"]
-        transforms.append(local_transform)
-        group["transforms"] = transforms
-
+        var builder: SurfaceTool = group["builder"] as SurfaceTool
+        var local_transform: Transform3D = Transform3D(Basis(), origin).affine_inverse() * instance.global_transform
+        for surface_index in source_mesh.get_surface_count():
+            var append_error: int = builder.append_from(source_mesh, surface_index, local_transform)
+            if append_error != OK:
+                push_warning("Static mesh append failed: %s" % error_string(append_error))
         instance.queue_free()
         processed_meshes += 1
-        if processed_meshes % 192 == 0 or processed_meshes == total_meshes:
+        if processed_meshes % 256 == 0 or processed_meshes == total_meshes:
             var ratio: float = float(processed_meshes) / maxf(1.0, float(total_meshes))
-            _set_loading_progress(
-                "Подготовка экземпляров моделей... %.0f%%" % (ratio * 100.0),
-                0.92 + 0.07 * ratio
-            )
+            _set_loading_progress("Объединение геометрии... %.0f%%" % (ratio * 100.0), 0.92 + 0.07 * ratio)
             await get_tree().process_frame
 
     _static_mesh_instances.clear()
-
     var created_groups := 0
     var total_groups: int = groups.size()
     for key in groups.keys():
         var group: Dictionary = groups[key]
-        var transforms: Array = group["transforms"]
-        if transforms.is_empty():
+        var builder: SurfaceTool = group["builder"] as SurfaceTool
+        var merged_mesh: ArrayMesh = builder.commit()
+        if merged_mesh == null or merged_mesh.get_surface_count() == 0:
             continue
-
-        var source_mesh: Mesh = group["mesh"]
-        var group_material: Material = group["material"]
-        var group_origin: Vector3 = group["origin"]
-        var multi_mesh := MultiMesh.new()
-        multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
-        multi_mesh.mesh = _mesh_with_generated_lods(source_mesh)
-        multi_mesh.instance_count = transforms.size()
-        for index in transforms.size():
-            var instance_transform: Transform3D = transforms[index]
-            multi_mesh.set_instance_transform(index, instance_transform)
-
-        # Leave custom_aabb empty so Godot calculates bounds from every instance.
-        # This matters for the single large ground mesh as well as roof overhangs.
-
-        var batch := MultiMeshInstance3D.new()
-        batch.name = "StaticMultiBatch_%s" % key
-        batch.multimesh = multi_mesh
-        batch.material_override = group_material
-        batch.position = group_origin
+        var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh)
+        var batch := MeshInstance3D.new()
+        batch.name = "StaticMergedBatch_%s" % key
+        batch.mesh = optimized_mesh
+        batch.material_override = group["material"] as Material
+        batch.position = group["origin"] as Vector3
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        # The far-field post pass blurs geometry before this edge. Chunk
-        # culling is placed just inside the camera far plane to avoid drawing
-        # distant batches that cannot contribute useful detail.
-        batch.visibility_range_end = MOBILE_VIEW_DISTANCE - 1.0
-        batch.visibility_range_end_margin = 0.0
-        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-        # Lower bias and an 8 px viewport threshold bring reduced geometry in
-        # earlier; Godot restores the full mesh as the player approaches.
-        batch.lod_bias = 0.45
+        batch.visibility_range_end = MOBILE_VIEW_DISTANCE - 0.5
+        batch.visibility_range_end_margin = 8.0
+        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+        batch.lod_bias = 0.75
         add_child(batch)
-
         created_groups += 1
-        if created_groups % 24 == 0 or created_groups == total_groups:
-            _set_loading_progress(
-                "Создание групп моделей... %d/%d" % [created_groups, total_groups],
-                0.99
-            )
+        if created_groups % 32 == 0 or created_groups == total_groups:
+            _set_loading_progress("Создание объединённых моделей... %d/%d" % [created_groups, total_groups], 0.99)
             await get_tree().process_frame
 
     _static_batch_count = created_groups
-    print("STATIC_INSTANCING source_meshes=%d instance_groups=%d chunk_size=%.0f" % [
+    print("STATIC_MERGED source_meshes=%d material_chunk_batches=%d chunk_size=%.0f" % [
         total_meshes, created_groups, STATIC_CHUNK_SIZE
     ])
     var triangle_reduction := 0.0
     if _lod_source_triangles > 0:
         triangle_reduction = 1.0 - float(_lod_reduced_triangles) / float(_lod_source_triangles)
-    print("MESH_LOD generated_meshes=%d levels=%d lowest_triangle_reduction=%.1f%%" % [
+    print("MESH_LOD merged_meshes=%d levels=%d lowest_triangle_reduction=%.1f%%" % [
         _lod_generated_meshes, _lod_generated_levels, triangle_reduction * 100.0
     ])

@@ -1,3 +1,14 @@
+## 1.6.0 — mobile draw-call reduction, edge blur, street-life restoration and flashlight
+
+- Replaced mesh/material/chunk MultiMesh grouping with merged static triangle surfaces grouped by material and 24 m spatial cell. The previous city produced thousands of small batches; this targets draw submission overhead directly.
+- Generate geometric LOD from merged material/chunk meshes, so detail reduction applies to most static city geometry rather than only a small subset of source meshes. Compact cells restore detail as the player approaches.
+- Added an 8 m visibility fade at the view edge and strengthened the depth-driven blur band to 48–69 m. Atmospheric fog remains disabled.
+- Reduced 3D internal render scale to 0.68 and reduced active local-light counts and update frequency for mobile.
+- Restored street furniture in the frontage strip beside (not on) sidewalks: more benches, bins and mailboxes, plus hydrants, newspaper boxes and bike racks with interactions.
+- Widened and lowered the flashlight beam, increased diffuse energy and removed the specular hotspot so it lights grass and paving as well as road surfaces.
+- CI checks merged-batch limits, world LOD generation, prop counts, sidewalk clearance, blur range, glasses toggle and Android export.
+- CI cannot certify FPS or visual quality on the target phone; device profiling remains required.
+
 ## 1.5.0 — streaming-boundary blur, lower mobile draw cost and street-life restoration
 
 - Added a depth-texture-driven blur band from 28 m to 64 m. It operates independently of the glasses switch, so distant geometry is softened before the 73 m chunk cutoff; glasses OFF adds extra far-field blur. The post pass uses five taps instead of the previous nine.

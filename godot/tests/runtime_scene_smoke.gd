@@ -44,7 +44,7 @@ func _run() -> void:
 
     var batch_count: int = int(world.get("_static_batch_count"))
     if batch_count <= 0 or batch_count > 1800:
-        push_error("Spatial batching is not within the mobile budget. batches=%d" % batch_count)
+        push_error("Merged material/chunk batching exceeded the mobile draw budget. batches=%d" % batch_count)
         quit(1)
         return
 
@@ -52,11 +52,21 @@ func _run() -> void:
     var benches: int = world.get_tree().get_nodes_in_group("street_bench").size()
     var bins: int = world.get_tree().get_nodes_in_group("street_bin").size()
     var mailboxes: int = world.get_tree().get_nodes_in_group("street_mailbox").size()
-    if interactables < 50 or benches < 8 or bins < 12 or mailboxes < 8:
-        push_error(
-            "Street objects/interactions were not restored. targets=%d benches=%d bins=%d mailboxes=%d"
-            % [interactables, benches, bins, mailboxes]
-        )
+    var hydrants: int = world.get_tree().get_nodes_in_group("street_hydrant").size()
+    var newspapers: int = world.get_tree().get_nodes_in_group("street_newspaper_box").size()
+    var bike_racks: int = world.get_tree().get_nodes_in_group("street_bike_rack").size()
+    if interactables < 70 or benches < 8 or bins < 12 or mailboxes < 12 \\
+            or hydrants < 6 or newspapers < 5 or bike_racks < 4:
+        push_error("Street prop/interactable budget not met: targets=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d" % [interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks])
+        quit(1)
+        return
+
+    for group_name in ["street_bench", "street_bin", "street_mailbox", "street_hydrant", "street_newspaper_box", "street_bike_rack"]:
+        for prop in world.get_tree().get_nodes_in_group(group_name):
+            if world.call("_is_near_road_or_sidewalk", prop.global_position, 0.15):
+                push_error("Street furniture overlaps sidewalk clearance: " + group_name)
+                quit(1)
+                return
         quit(1)
         return
 
@@ -82,11 +92,11 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_start")) > 30.0:
+    if float(post_material.get_shader_parameter("depth_blur_start")) > 50.0:
         push_error("Streaming-boundary blur starts too far away.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_end")) < 60.0:
+    if float(post_material.get_shader_parameter("depth_blur_end")) < 68.0:
         push_error("Streaming-boundary blur ends before the culling edge.")
         quit(1)
         return
@@ -114,7 +124,7 @@ func _run() -> void:
         return
 
     print(
-        "WORLD_MOBILE_QUALITY_OK frames=%d lod_meshes=%d lod_levels=%d batches=%d interactables=%d benches=%d bins=%d mailboxes=%d blur_off=%.2f blur_on=%.2f"
-        % [waited_frames, lod_meshes, lod_levels, batch_count, interactables, benches, bins, mailboxes, blur_off, blur_on]
+        "WORLD_MOBILE_QUALITY_OK frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d blur_off=%.2f blur_on=%.2f"
+        % [waited_frames, lod_meshes, lod_levels, batch_count, interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks, blur_off, blur_on]
     )
     quit(0)

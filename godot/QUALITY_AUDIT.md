@@ -1,3 +1,13 @@
+# Mobile performance and streaming correction — 1.6.0
+
+- The previous mesh/material/chunk MultiMesh key generated 7,258 groups. The new path merges static triangles by material + 24 m cell into one ArrayMesh per group to reduce draw submissions.
+- Geometric LOD is generated on merged batch meshes, covering the bulk of static geometry rather than only 44 complex source meshes.
+- The far edge uses an 8 m visibility fade plus a stronger depth-driven blur band from 48 to 69 m. Atmospheric fog remains disabled.
+- 3D render scale is 0.68. Active local lights are capped to four street lamps, three facade/sign lights and two traffic signals; lighting updates run less often.
+- Frontage props are placed in the strip beyond the 5.125 m sidewalk/kerb corridor with a 20 cm safety margin. Runtime tests reject any prop inside the corridor.
+- Flashlight uses a 54-degree cone, 9.5 m range, lower aim, higher diffuse energy and zero specular output.
+- CI validates world startup, merged-batch count, generated LOD levels, prop/interactable counts, sidewalk clearance, blur settings and Android export. CI does not measure phone FPS.
+
 # Latest revision — mobile streaming and street interaction pass
 
 - **Why FPS was low:** 12 m chunks fragmented the same city geometry into thousands of separate MultiMesh batches. The new 36 m block-sized chunks reduce batch/draw-submission overhead; the runtime smoke test enforces a maximum of 1,800 batches.

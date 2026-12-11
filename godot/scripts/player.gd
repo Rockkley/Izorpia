@@ -98,11 +98,12 @@ func _ready() -> void:
     flashlight = SpotLight3D.new()
     flashlight.position = Vector3(0.0, 0.92, 0.025)
     flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
-    flashlight.light_energy = 1.9
-    flashlight.spot_range = 10.0
-    flashlight.spot_angle = 42.0
-    flashlight.spot_attenuation = 0.85
-    flashlight.light_specular = 0.18
+    flashlight.light_energy = 2.45
+    flashlight.spot_range = 9.5
+    flashlight.spot_angle = 54.0
+    flashlight.spot_attenuation = 0.62
+    # Remove the asphalt specular hotspot so the beam reads as diffuse light.
+    flashlight.light_specular = 0.0
     flashlight.visible = false
     flashlight.shadow_enabled = false
     add_child(flashlight)
@@ -355,7 +356,7 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     )
 
     flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 1.00 + body_bob, 0.0)
-    flashlight.rotation = Vector3(-0.42 + sway_pitch, -facing_angle + sway_yaw, 0.0)
+    flashlight.rotation = Vector3(-0.58 + sway_pitch, -facing_angle + sway_yaw, 0.0)
 
 func _update_flashlight_facing_animation(delta: float) -> void:
     if not flashlight_facing_anim_active:

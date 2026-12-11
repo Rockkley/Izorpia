@@ -51,7 +51,7 @@ var last_turn_direction := 1
 var camera_anchor_offset := 0.0
 var camera_idle_time := 0.0
 var camera_height_current := -1.0
-var world_time := 9.0
+var world_time := 12.0
 var flashlight_on := false
 var daylight_level := 1.0
 var glasses_enabled := true
@@ -138,7 +138,7 @@ func _set_loading_progress(message: String, progress: float) -> void:
 func _process(delta: float) -> void:
     if not _world_initialized:
         return
-    world_time = fmod(world_time + delta * 0.08, 24.0)
+    world_time = fmod(world_time + delta * 0.02, 24.0)
     _update_sun(delta)
     _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
@@ -194,10 +194,10 @@ void fragment() {
     float radius = length(vec2(centered.x * 1.12, centered.y));
     // Keep the edge treatment visible on bright daytime scenes too.
     // The center remains clear; the falloff is broad enough to read on phones.
-    float inner_radius = mix(0.70, 0.48, night_amount);
-    float outer_radius = mix(1.38, 1.22, night_amount);
+    float inner_radius = mix(0.70, 0.58, night_amount);
+    float outer_radius = mix(1.38, 1.30, night_amount);
     float vignette = smoothstep(inner_radius, outer_radius, radius);
-    float strength = mix(0.42, 0.92, night_amount);
+    float strength = mix(0.16, 0.60, night_amount);
     vec3 day_tint = vec3(0.98, 0.91, 0.79);
     vec3 night_tint = vec3(0.006, 0.012, 0.030);
     vec3 tint = mix(day_tint, night_tint, night_amount);
@@ -439,13 +439,13 @@ func _make_environment() -> void:
     env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
     env.fog_enabled = true
     env.fog_light_color = Color("#9aa99a")
-    env.fog_sun_scatter = 0.02
+    env.fog_sun_scatter = 0.0
     env.fog_depth_enabled = true
     # Fog is reserved for the last part of the view distance. It should hide
     # chunk transitions, not wash out streets and buildings near the player.
-    env.fog_depth_begin = 82.0
-    env.fog_depth_end = 96.0
-    env.fog_depth_curve = 1.05
+    env.fog_depth_begin = 58.0
+    env.fog_depth_end = 90.0
+    env.fog_depth_curve = 1.10
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
@@ -1713,7 +1713,7 @@ func _update_sun(delta: float) -> void:
     # Ambient color and energy can change smoothly every frame without
     # requiring the sky's reflection/radiance cubemap to be regenerated.
     world_environment.ambient_light_color = Color("#182237").lerp(Color("#66504c"), twilight).lerp(Color("#b2c1ad"), daylight)
-    world_environment.ambient_light_energy = lerpf(0.08, 0.68, daylight)
+    world_environment.ambient_light_energy = lerpf(0.12, 0.74, daylight)
     # Match distance fog to the current sky horizon so the far edge blends
     # into the environment instead of forming a fixed green-grey haze.
     world_environment.fog_light_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
@@ -1734,7 +1734,7 @@ func _update_sun(delta: float) -> void:
 
     sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
     sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
-    sun.light_energy = 1.35 * daylight
+    sun.light_energy = 1.45 * daylight
     sun.shadow_enabled = false
 
     # Keep a bounded lighting budget for mobile GPUs: twelve nearby street

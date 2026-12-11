@@ -315,50 +315,95 @@ func _make_terrain() -> void:
     _apply_surface_texture(curb, "plaster")
 
     var lanes: Array[float] = [-36.0, 0.0, 36.0]
-    # Horizontal strips stop outside the complete north-south corridor.
-    # No same-depth meshes occupy the same pixels at an intersection.
-    var segments: Array[Vector2] = [
-        Vector2(-66.0, -41.25),
-        Vector2(-30.75, -5.25),
-        Vector2(5.25, 30.75),
-        Vector2(41.25, 66.0)
+    # Road strips stop at the edge of each crossing. A separate 6.8 x 6.8
+    # square fills every junction, so there are no intersecting road planes.
+    var road_segments: Array[Vector2] = [
+        Vector2(-66.0, -39.4),
+        Vector2(-32.6, -3.4),
+        Vector2(3.4, 32.6),
+        Vector2(39.4, 66.0)
+    ]
+    # Sidewalks stop at their outside edge; square corner pads join the two
+    # directions without stacking two long sidewalk slabs on the same pixels.
+    var sidewalk_segments: Array[Vector2] = [
+        Vector2(-66.0, -41.125),
+        Vector2(-30.875, -5.125),
+        Vector2(5.125, 30.875),
+        Vector2(41.125, 66.0)
+    ]
+    # Curbs are broken at the pedestrian crossing; their four corner caps are
+    # separate meshes that meet the straight curb segments edge-to-edge.
+    var curb_segments: Array[Vector2] = [
+        Vector2(-66.0, -39.57),
+        Vector2(-32.43, -3.57),
+        Vector2(3.57, 32.43),
+        Vector2(39.57, 66.0)
     ]
 
     for lane in lanes:
-        _box(self, Vector3(lane, 0.005, 0), Vector3(6.8, 0.05, 132), road, "NorthSouthRoad")
+        for segment in road_segments:
+            var z_center: float = (segment.x + segment.y) * 0.5
+            var segment_length: float = segment.y - segment.x
+            _box(self, Vector3(lane, 0.005, z_center),
+                Vector3(6.8, 0.05, segment_length), road, "NorthSouthRoadSegment")
+
         for side in [-1.0, 1.0]:
-            _box(self, Vector3(lane + side * 4.35, 0.025, 0),
-                Vector3(1.55, 0.12, 132), sidewalk, "NorthSouthSidewalk")
-            _box(self, Vector3(lane + side * 3.48, 0.065, 0),
-                Vector3(0.18, 0.16, 132), curb, "NorthSouthCurb")
+            for segment in sidewalk_segments:
+                var z_center: float = (segment.x + segment.y) * 0.5
+                var segment_length: float = segment.y - segment.x
+                _box(self, Vector3(lane + side * 4.35, 0.025, z_center),
+                    Vector3(1.55, 0.12, segment_length), sidewalk, "NorthSouthSidewalkSegment")
+            for segment in curb_segments:
+                var z_center: float = (segment.x + segment.y) * 0.5
+                var segment_length: float = segment.y - segment.x
+                _box(self, Vector3(lane + side * 3.48, 0.065, z_center),
+                    Vector3(0.18, 0.16, segment_length), curb, "NorthSouthCurbSegment")
 
-        for segment in segments:
-            var center_x: float = (segment.x + segment.y) * 0.5
-            var segment_width: float = segment.y - segment.x
-            _box(self, Vector3(center_x, 0.008, lane),
-                Vector3(segment_width, 0.05, 6.8), road, "EastWestRoadSegment")
-            for side in [-1.0, 1.0]:
-                _box(self, Vector3(center_x, 0.025, lane + side * 4.35),
-                    Vector3(segment_width, 0.12, 1.55), sidewalk, "EastWestSidewalkSegment")
-                _box(self, Vector3(center_x, 0.065, lane + side * 3.48),
-                    Vector3(segment_width, 0.16, 0.18), curb, "EastWestCurbSegment")
+        for segment in road_segments:
+            var x_center: float = (segment.x + segment.y) * 0.5
+            var segment_length: float = segment.y - segment.x
+            _box(self, Vector3(x_center, 0.005, lane),
+                Vector3(segment_length, 0.05, 6.8), road, "EastWestRoadSegment")
 
+        for side in [-1.0, 1.0]:
+            for segment in sidewalk_segments:
+                var x_center: float = (segment.x + segment.y) * 0.5
+                var segment_length: float = segment.y - segment.x
+                _box(self, Vector3(x_center, 0.025, lane + side * 4.35),
+                    Vector3(segment_length, 0.12, 1.55), sidewalk, "EastWestSidewalkSegment")
+            for segment in curb_segments:
+                var x_center: float = (segment.x + segment.y) * 0.5
+                var segment_length: float = segment.y - segment.x
+                _box(self, Vector3(x_center, 0.065, lane + side * 3.48),
+                    Vector3(segment_length, 0.16, 0.18), curb, "EastWestCurbSegment")
+
+    # One shared road square per 3x3 crossing and four corner pavement tiles.
+    for lane_x in lanes:
+        for lane_z in lanes:
+            _box(self, Vector3(lane_x, 0.005, lane_z),
+                Vector3(6.8, 0.05, 6.8), road, "IntersectionRoad")
+            for side_x in [-1.0, 1.0]:
+                for side_z in [-1.0, 1.0]:
+                    _box(self, Vector3(lane_x + side_x * 4.35, 0.025,
+                        lane_z + side_z * 4.35),
+                        Vector3(1.55, 0.12, 1.55), sidewalk, "IntersectionCornerSidewalk")
+                    # A small curb cap connects the two straight kerb runs.
+                    _box(self, Vector3(lane_x + side_x * 3.48, 0.065,
+                        lane_z + side_z * 3.48),
+                        Vector3(0.18, 0.16, 0.18), curb, "IntersectionCornerCurb")
+
+    # Dashed center markings are drawn only on the road segments, leaving the
+    # square junctions clear of duplicate paint geometry.
     var marking := _mat(Color("#d8d0b5"), 0.8)
     for lane in lanes:
-        for offset in range(-60, 61, 12):
-            var clear_of_junction: bool = true
-            for crossing_lane in lanes:
-                if absf(float(offset) - crossing_lane) <= 6.0:
-                    clear_of_junction = false
-                    break
-            if clear_of_junction:
+        for segment in road_segments:
+            for offset in range(-60, 61, 12):
+                if float(offset) < segment.x or float(offset) > segment.y:
+                    continue
                 _box(self, Vector3(lane, 0.039, float(offset)),
                     Vector3(0.16, 0.015, 4.5), marking, "NorthSouthRoadMark")
-                for segment in segments:
-                    if float(offset) >= segment.x and float(offset) <= segment.y:
-                        _box(self, Vector3(float(offset), 0.042, lane),
-                            Vector3(4.5, 0.015, 0.16), marking, "EastWestRoadMark")
-                        break
+                _box(self, Vector3(float(offset), 0.039, lane),
+                    Vector3(4.5, 0.015, 0.16), marking, "EastWestRoadMark")
 
 func _make_village() -> void:
     var index := 0

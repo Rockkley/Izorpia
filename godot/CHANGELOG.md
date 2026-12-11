@@ -1,3 +1,11 @@
+## 0.4.1-prototype — Finalized non-overlapping road intersections
+
+- Rebuilt each junction from road strips plus one dedicated intersection square. The perpendicular road surfaces now meet edge-to-edge instead of overlapping in the depth buffer.
+- Split straight sidewalk and curb segments around crossings and added four corner sidewalk pads and curb caps at each junction.
+- Kept dashed lane markings on road segments only, with junction squares clear of duplicated markings.
+- Increased Android prototype version to 0.4.1 (version code 15).
+- Validation: Godot parsing, scene startup and Android ARM64 export must pass. Visual seams and curb transitions still require on-device inspection.
+
 ## 0.4.0-prototype — Perspective camera, illuminated façades, clean junctions and surface relief
 
 - Added independent camera controls for pitch, vertical height and perspective strength. The perspective slider transitions from the original orthographic isometric view to a perspective lens while compensating camera distance to keep player framing nearly constant.

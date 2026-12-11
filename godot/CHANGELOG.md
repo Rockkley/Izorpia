@@ -1,3 +1,13 @@
+## 1.4.0 — real mesh LOD and far-field depth blur
+
+- Removed all world distance fog. The scene keeps its normal daylight, materials and atmospheric sky; fog no longer masks object loading.
+- Added runtime geometric LOD generation through Godot ImporterMesh for source meshes with at least 96 triangles. Godot receives multiple triangle-reduced index buffers and automatically selects the level from projected screen size as the camera moves.
+- Applied a mobile-biased LOD setting (0.75) to spatial MultiMesh batches so distant geometry simplifies earlier, then returns to full detail as it approaches. Tiny box primitives are left alone because simplifying them is not worthwhile.
+- Removed the fixed 72 m chunk visibility cutoff. Batches are now culled by the camera frustum/far plane instead of disappearing at a separate distance.
+- Enabled native Mobile-renderer far Depth of Field. Blur begins about 22 m beyond the player focus distance and grows smoothly across a 28 m transition, masking the far-field LOD change and final view boundary. The glasses control still adjusts blur strength.
+- Added a runtime diagnostic reporting how many source meshes receive LODs, generated levels and lowest-LOD triangle reduction.
+- Android prototype version 1.4.0 (version code 27). CI validates script parsing, scene startup and APK export; visual transitions and frame time still require device testing.
+
 ## 1.3.2 — visible edge fog, centered chunk culling and balanced flashlight
 
 - Moved depth fog to 20–42 m, so its transition is inside the actual mobile camera view instead of beyond the visible scene. Sun scattering remains disabled: this is a distance mask, not weather.

@@ -57,8 +57,7 @@ var flashlight_on := false
 var daylight_level := 1.0
 var glasses_enabled := true
 var glasses_blur_current := 0.045
-var glasses_near_offset_current := 1.0
-var glasses_far_offset_current := 1.2
+var post_effect_layer: CanvasLayer
 var post_effect_layer: CanvasLayer
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
@@ -69,6 +68,11 @@ var _static_mesh_instances: Array[MeshInstance3D] = []
 var _material_cache: Dictionary = {}
 var _surface_material_cache: Dictionary = {}
 var _primitive_mesh_cache: Dictionary = {}
+var _lod_mesh_cache: Dictionary = {}
+var _lod_generated_meshes := 0
+var _lod_generated_levels := 0
+var _lod_source_triangles := 0
+var _lod_reduced_triangles := 0
 var _unit_box_mesh: BoxMesh
 var loading_hud: CanvasLayer
 var _world_initialized := false
@@ -214,10 +218,10 @@ void fragment() {
     # screen/depth textures in a fullscreen shader. Focus stays on the player.
     camera_attributes = CameraAttributesPractical.new()
     camera_attributes.dof_blur_near_enabled = false
-    camera_attributes.dof_blur_far_enabled = false
-    camera_attributes.dof_blur_near_transition = 8.0
+    camera_attributes.dof_blur_far_enabled = true
+    camera_attributes.dof_blur_far_distance = 34.0
     camera_attributes.dof_blur_far_transition = 28.0
-    camera_attributes.dof_blur_amount = 0.045
+    camera_attributes.dof_blur_amount = 0.10
     if camera != null:
         camera.attributes = camera_attributes
 
@@ -233,20 +237,16 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
 
-    var target_blur: float = 0.045 if glasses_enabled else 0.20
-    var target_near_offset: float = 1.0 if glasses_enabled else 0.35
-    var target_far_offset: float = 1.2 if glasses_enabled else 0.35
+    var target_blur: float = 0.10 if glasses_enabled else 0.20
     var blend: float = 1.0 - exp(-delta * 22.0)
     glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
-    glasses_near_offset_current = lerpf(glasses_near_offset_current, target_near_offset, blend)
-    glasses_far_offset_current = lerpf(glasses_far_offset_current, target_far_offset, blend)
 
     if camera_attributes != null:
+        # Focus stays on the player; blur begins in the same far zone where
+        # generated mesh LODs start simplifying repeated street/building detail.
         camera_attributes.dof_blur_amount = glasses_blur_current
-        camera_attributes.dof_blur_near_distance = maxf(
-            0.1, focus_distance - glasses_near_offset_current
-        )
-        camera_attributes.dof_blur_far_distance = focus_distance + glasses_far_offset_current
+        camera_attributes.dof_blur_far_distance = focus_distance + 22.0
+        camera_attributes.dof_blur_far_transition = 28.0
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
@@ -438,15 +438,9 @@ func _make_environment() -> void:
     env.adjustment_saturation = 1.08
     env.adjustment_contrast = 1.04
     env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-    env.fog_enabled = true
-    env.fog_light_color = Color("#9aa99a")
-    env.fog_sun_scatter = 0.0
-    env.fog_depth_enabled = true
-    # Fog is reserved for the last part of the view distance. It should hide
-    # chunk transitions, not wash out streets and buildings near the player.
-    env.fog_depth_begin = 20.0
-    env.fog_depth_end = 42.0
-    env.fog_depth_curve = 1.15
+    # No distance fog: distant detail is handled by mesh LOD and optical blur.
+    env.fog_enabled = false
+    env.fog_depth_enabled = false
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
@@ -2039,6 +2033,46 @@ func _surface_mat(color: Color, roughness: float, texture_name: String,
     _surface_material_cache[key] = material
     return material
 
+func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
+    var cache_key: int = source_mesh.get_instance_id()
+    if _lod_mesh_cache.has(cache_key):
+        return _lod_mesh_cache[cache_key] as Mesh
+
+    # Tiny primitives (boxes, narrow trims) are already cheaper than an LOD
+    # switch. Generate actual triangle-reduced variants only for denser meshes.
+    var source_faces: PackedVector3Array = source_mesh.get_faces()
+    var source_triangles: int = int(source_faces.size() / 3)
+    if source_triangles < 96:
+        _lod_mesh_cache[cache_key] = source_mesh
+        return source_mesh
+
+    var import_mesh: ImporterMesh = ImporterMesh.from_mesh(source_mesh)
+    import_mesh.generate_lods(25.0, 60.0, [])
+
+    var generated_levels := 0
+    var reduced_triangles := 0
+    for surface_index in import_mesh.get_surface_count():
+        var surface_lod_count: int = import_mesh.get_surface_lod_count(surface_index)
+        generated_levels += surface_lod_count
+        if surface_lod_count > 0:
+            var lowest_lod := import_mesh.get_surface_lod_indices(
+                surface_index, surface_lod_count - 1
+            )
+            reduced_triangles += int(lowest_lod.size() / 3)
+
+    if generated_levels == 0:
+        _lod_mesh_cache[cache_key] = source_mesh
+        return source_mesh
+
+    var lod_mesh: Mesh = import_mesh.get_mesh()
+    _lod_mesh_cache[cache_key] = lod_mesh
+    _lod_generated_meshes += 1
+    _lod_generated_levels += generated_levels
+    _lod_source_triangles += source_triangles
+    _lod_reduced_triangles += reduced_triangles
+    return lod_mesh
+
+
 func _combine_static_geometry() -> void:
     # Each group shares one mesh + material + spatial chunk. MultiMesh stores
     # transforms only; it avoids rebuilding every primitive's vertex arrays.
@@ -2109,7 +2143,7 @@ func _combine_static_geometry() -> void:
         var group_origin: Vector3 = group["origin"]
         var multi_mesh := MultiMesh.new()
         multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
-        multi_mesh.mesh = source_mesh
+        multi_mesh.mesh = _mesh_with_generated_lods(source_mesh)
         multi_mesh.instance_count = transforms.size()
         for index in transforms.size():
             var instance_transform: Transform3D = transforms[index]
@@ -2124,13 +2158,13 @@ func _combine_static_geometry() -> void:
         batch.material_override = group_material
         batch.position = group_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        batch.visibility_range_end = 72.0
-        # Batches are positioned at the center of their 36 m chunk, so the
-        # nearest geometry remains at least 4.5 m beyond the 42 m fog endpoint
-        # when the chunk reaches this culling distance. Mobile does not support
-        # GeometryInstance self-fade; depth fog hides the geometry before culling.
-        batch.visibility_range_end_margin = 3.0
+        # Let the camera frustum perform final culling. A fixed per-chunk end
+        # distance creates a visible pop; mesh LOD handles detail reduction.
+        batch.visibility_range_end = 0.0
+        batch.visibility_range_end_margin = 0.0
         batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+        # Values below 1.0 select simpler mesh LODs earlier for mobile GPUs.
+        batch.lod_bias = 0.75
         add_child(batch)
 
         created_groups += 1
@@ -2143,4 +2177,10 @@ func _combine_static_geometry() -> void:
 
     print("STATIC_INSTANCING source_meshes=%d instance_groups=%d" % [
         total_meshes, created_groups
+    ])
+    var triangle_reduction := 0.0
+    if _lod_source_triangles > 0:
+        triangle_reduction = 1.0 - float(_lod_reduced_triangles) / float(_lod_source_triangles)
+    print("MESH_LOD generated_meshes=%d levels=%d lowest_triangle_reduction=%.1f%%" % [
+        _lod_generated_meshes, _lod_generated_levels, triangle_reduction * 100.0
     ])

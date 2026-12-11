@@ -222,3 +222,13 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 110. **Ambient readability:** ambient energy ranges from 0.16 at night to 0.88 in daylight; direct sun energy is 1.65 and exposure ranges from 0.82 to 1.05.
 111. **Night edge treatment:** the fullscreen vignette remains a subtle peripheral night effect rather than a scene-wide darkening pass.
 112. **Flashlight balance:** energy 1.35, range 10 m, cone 42° and specular output 0.35; Lambert road response remains enabled to preserve a visible but controlled ground pool.
+
+
+## 1.4.0 LOD and far-field audit
+
+- **Distance fog:** disabled. No fog color or fog density is used to hide scene streaming.
+- **Geometry LOD:** dense source meshes (96+ triangles) are converted through ImporterMesh and receive generated triangle-reduced index buffers. The engine selects mesh LODs from projected screen size; `lod_bias = 0.75` favors lower detail earlier on mobile.
+- **MultiMesh spatial grouping:** 36 m batches remain spatially separated, so a single LOD decision is limited to a compact area rather than the entire town.
+- **Culling:** fixed visibility-range end was removed. Camera frustum and the 80 m camera far plane now govern visibility.
+- **Far blur:** native CameraAttributesPractical far DOF is enabled for the Mobile renderer. Focus follows the player; blur starts 22 m beyond focus and scales over 28 m. The glasses toggle controls blur amount.
+- **Diagnostics:** startup log reports generated LOD mesh/level counts and lowest-LOD triangle reduction. Device-side visual and FPS validation remains required.

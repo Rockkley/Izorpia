@@ -1628,7 +1628,27 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_
     instance.scale = size
     return instance
 
+func _primitive_mesh_cache_key(mesh: Mesh) -> String:
+    var parts: Array[String] = [mesh.get_class()]
+    for property in mesh.get_property_list():
+        var property_name: String = String(property["name"])
+        if property_name in ["resource_name", "resource_local_to_scene", "material"]:
+            continue
+        if (int(property["usage"]) & PROPERTY_USAGE_STORAGE) == 0:
+            continue
+        parts.append(property_name + "=" + str(mesh.get(property_name)))
+    return "shape::" + "|".join(parts)
+
 func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_name: String) -> MeshInstance3D:
+    # Canonicalize identical primitive resources so the static batching stage
+    # can represent all copies with MultiMesh instead of CPU-merging vertices.
+    var cache_key: String = _primitive_mesh_cache_key(mesh)
+    var cached_mesh: Mesh = _primitive_mesh_cache.get(cache_key) as Mesh
+    if cached_mesh == null:
+        _primitive_mesh_cache[cache_key] = mesh
+    else:
+        mesh = cached_mesh
+
     var instance := MeshInstance3D.new()
     instance.name = node_name
     instance.mesh = mesh
@@ -1732,9 +1752,9 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
     return material
 
 func _combine_static_geometry() -> void:
-    var batches: Dictionary = {}
-    var batch_materials: Dictionary = {}
-    var batch_origins: Dictionary = {}
+    # Each group shares one mesh + material + spatial chunk. MultiMesh stores
+    # transforms only; it avoids rebuilding every primitive's vertex arrays.
+    var groups: Dictionary = {}
     var processed_meshes := 0
     var total_meshes: int = _static_mesh_instances.size()
 
@@ -1742,58 +1762,87 @@ func _combine_static_geometry() -> void:
         if not is_instance_valid(instance) or instance.mesh == null:
             continue
 
+        var source_mesh: Mesh = instance.mesh
         var material: Material = instance.material_override
         if material == null:
             continue
 
         var chunk_x: int = floori(instance.global_position.x / STATIC_CHUNK_SIZE)
         var chunk_z: int = floori(instance.global_position.z / STATIC_CHUNK_SIZE)
-        var key: String = "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+        var key: String = "%d:%d:%d:%d" % [
+            source_mesh.get_instance_id(), material.get_instance_id(), chunk_x, chunk_z
+        ]
 
-        if not batches.has(key):
-            var surface_tool := SurfaceTool.new()
-            surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-            batches[key] = surface_tool
-            batch_materials[key] = material
-            batch_origins[key] = Vector3(
-                float(chunk_x) * STATIC_CHUNK_SIZE,
-                0.0,
-                float(chunk_z) * STATIC_CHUNK_SIZE
-            )
+        if not groups.has(key):
+            groups[key] = {
+                "mesh": source_mesh,
+                "material": material,
+                "origin": Vector3(
+                    float(chunk_x) * STATIC_CHUNK_SIZE,
+                    0.0,
+                    float(chunk_z) * STATIC_CHUNK_SIZE
+                ),
+                "transforms": []
+            }
 
-        var source_mesh: Mesh = instance.mesh
-        var chunk_origin: Vector3 = batch_origins[key]
-        var chunk_transform := Transform3D(Basis(), chunk_origin)
+        var group: Dictionary = groups[key]
+        var origin: Vector3 = group["origin"]
+        var chunk_transform := Transform3D(Basis(), origin)
         var local_transform: Transform3D = chunk_transform.affine_inverse() * instance.global_transform
-        var surface_tool: SurfaceTool = batches[key]
-        for surface_index in range(source_mesh.get_surface_count()):
-            surface_tool.append_from(source_mesh, surface_index, local_transform)
+        var transforms: Array = group["transforms"]
+        transforms.append(local_transform)
+        group["transforms"] = transforms
 
         instance.queue_free()
         processed_meshes += 1
-        if processed_meshes % 96 == 0 or processed_meshes == total_meshes:
+        if processed_meshes % 192 == 0 or processed_meshes == total_meshes:
             var ratio: float = float(processed_meshes) / maxf(1.0, float(total_meshes))
-            _set_loading_progress("Объединение моделей... %.0f%%" % (ratio * 100.0), 0.87 + 0.10 * ratio)
+            _set_loading_progress(
+                "Подготовка экземпляров моделей... %.0f%%" % (ratio * 100.0),
+                0.92 + 0.07 * ratio
+            )
             await get_tree().process_frame
 
     _static_mesh_instances.clear()
 
-    var committed_batches := 0
-    var total_batches: int = batches.size()
-    for key in batches.keys():
-        var surface_tool: SurfaceTool = batches[key]
-        surface_tool.set_material(batch_materials[key])
-        var combined_mesh: ArrayMesh = surface_tool.commit()
-        if combined_mesh == null or combined_mesh.get_surface_count() == 0:
+    var created_groups := 0
+    var total_groups: int = groups.size()
+    for key in groups.keys():
+        var group: Dictionary = groups[key]
+        var transforms: Array = group["transforms"]
+        if transforms.is_empty():
             continue
 
-        var batch := MeshInstance3D.new()
-        batch.name = "StaticBatch_%s" % key
-        batch.mesh = combined_mesh
-        batch.material_override = batch_materials[key]
-        batch.position = batch_origins[key]
+        var multi_mesh := MultiMesh.new()
+        multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
+        multi_mesh.mesh = group["mesh"] as Mesh
+        multi_mesh.instance_count = transforms.size()
+        for index in transforms.size():
+            multi_mesh.set_instance_transform(index, transforms[index] as Transform3D)
+
+        # Generous chunk bounds include overhangs from roofs and foliage while
+        # retaining spatial culling between neighboring chunks.
+        multi_mesh.custom_aabb = AABB(
+            Vector3(-12.0, -3.0, -12.0),
+            Vector3(STATIC_CHUNK_SIZE + 24.0, 40.0, STATIC_CHUNK_SIZE + 24.0)
+        )
+
+        var batch := MultiMeshInstance3D.new()
+        batch.name = "StaticMultiBatch_%s" % key
+        batch.multimesh = multi_mesh
+        batch.material_override = group["material"] as Material
+        batch.position = group["origin"] as Vector3
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
         add_child(batch)
-        committed_batches += 1
-        if committed_batches % 6 == 0 or committed_batches == total_batches:
+
+        created_groups += 1
+        if created_groups % 24 == 0 or created_groups == total_groups:
+            _set_loading_progress(
+                "Создание групп моделей... %d/%d" % [created_groups, total_groups],
+                0.99
+            )
             await get_tree().process_frame
+
+    print("STATIC_INSTANCING source_meshes=%d instance_groups=%d" % [
+        total_meshes, created_groups
+    ])

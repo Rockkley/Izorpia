@@ -28,6 +28,12 @@ var sprite: Sprite3D
 var contact_shadow: MeshInstance3D
 var flashlight_sway_phase := 0.0
 var flashlight_sway_strength := 0.0
+var flashlight_facing_steps := 0.0
+var flashlight_facing_from_steps := 0.0
+var flashlight_facing_target_steps := 0.0
+var flashlight_facing_elapsed := 0.0
+var flashlight_facing_duration := 0.48
+var flashlight_facing_anim_active := false
 
 var direction_frames: Array = []
 var walk_away_frames: Array = []
@@ -111,7 +117,7 @@ void fragment() {
     float edge = 1.0 - smoothstep(0.28, 1.0, radius);
     float core = 1.0 - smoothstep(0.0, 0.68, radius);
     ALBEDO = vec3(0.035, 0.045, 0.055);
-    ALPHA = edge * (0.21 + core * 0.12);
+    ALPHA = edge * (0.30 + core * 0.16);
 }
 """
     var shadow_material := ShaderMaterial.new()
@@ -130,10 +136,10 @@ void fragment() {
 func _update_contact_shadow() -> void:
     if contact_shadow == null:
         return
-    # Capsule bottom is 0.025 units above the CharacterBody3D origin.
-    # A small extra offset avoids z-fighting while keeping the shadow under
-    # the sprite's feet, including on the slightly raised park surface.
-    contact_shadow.global_position = global_position + Vector3(0.0, 0.04, 0.0)
+    # Keep the soft ground ellipse directly beneath the sprite's foot anchor.
+    # A small lift keeps it visible above the road/sidewalk render surfaces;
+    # unlike a billboard shadow, it does not drift with the sun direction.
+    contact_shadow.global_position = global_position + Vector3(0.0, 0.085, 0.0)
 
 func _load_original_sheets() -> void:
     direction_frames = _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
@@ -246,6 +252,7 @@ func _alpha_bounds(image: Image) -> Rect2i:
 func _physics_process(delta: float) -> void:
     _update_heading_animation(delta)
     _update_turn_animations(delta)
+    _update_flashlight_facing_animation(delta)
 
     var running: bool = bool(actions.get("run", false)) or Input.is_key_pressed(KEY_SHIFT)
     var walking: bool = bool(actions.get("walk", false)) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
@@ -303,7 +310,10 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
         1.0 - exp(-delta * (8.0 if moving else 5.0))
     )
 
-    var facing_step: float = heading_steps + (4.0 if facing_backward else 0.0)
+    # The reverse-facing button changes the sprite state immediately, but
+    # the flashlight follows a separate eased 180-degree turn over the same
+    # duration as the character turn animation.
+    var facing_step: float = heading_steps + flashlight_facing_steps
     var facing_angle: float = (facing_step - 1.0) * PI / 4.0
     var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
     var right := Vector3(cos(facing_angle), 0.0, sin(facing_angle))
@@ -320,6 +330,28 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     # SpotLight3D emits along local -Z, so yaw follows the player and the
     # small pitch/yaw offsets create a restrained walk/run flashlight sway.
     flashlight.rotation = Vector3(-0.12 + sway_pitch, -facing_angle + sway_yaw, 0.0)
+
+func _update_flashlight_facing_animation(delta: float) -> void:
+    if not flashlight_facing_anim_active:
+        return
+    flashlight_facing_elapsed = minf(
+        flashlight_facing_duration,
+        flashlight_facing_elapsed + delta
+    )
+    var t: float = clampf(
+        flashlight_facing_elapsed / maxf(flashlight_facing_duration, 0.001),
+        0.0,
+        1.0
+    )
+    var eased: float = t * t * (3.0 - 2.0 * t)
+    flashlight_facing_steps = lerpf(
+        flashlight_facing_from_steps,
+        flashlight_facing_target_steps,
+        eased
+    )
+    if flashlight_facing_elapsed >= flashlight_facing_duration:
+        flashlight_facing_steps = flashlight_facing_target_steps
+        flashlight_facing_anim_active = false
 
 func _update_heading_animation(delta: float) -> void:
     if not heading_anim_active:
@@ -481,6 +513,10 @@ func toggle_facing_direction() -> void:
 
     facing_backward = not facing_backward
     camera_front = not camera_front
+    flashlight_facing_from_steps = flashlight_facing_steps
+    flashlight_facing_target_steps = 4.0 if facing_backward else 0.0
+    flashlight_facing_elapsed = 0.0
+    flashlight_facing_anim_active = true
     face_turn_from_frame = current_frame
     face_turn_to_frame = 11.0 if camera_front else 0.0
     face_turn_elapsed = 0.0

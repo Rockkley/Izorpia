@@ -86,11 +86,11 @@ func _ready() -> void:
     _load_original_sheets()
 
     flashlight = SpotLight3D.new()
-    flashlight.position = Vector3(0.0, 1.08, 0.10)
+    flashlight.position = Vector3(0.0, 0.92, 0.025)
     flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
-    flashlight.light_energy = 1.7
-    flashlight.spot_range = 10.5
-    flashlight.spot_angle = 31.0
+    flashlight.light_energy = 1.25
+    flashlight.spot_range = 8.5
+    flashlight.spot_angle = 33.0
     flashlight.visible = false
     flashlight.shadow_enabled = false
     add_child(flashlight)
@@ -293,10 +293,10 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     var target_sway := 0.0
     if moving:
         flashlight_sway_phase = fmod(
-            flashlight_sway_phase + delta * (10.0 if running else 6.8),
+            flashlight_sway_phase + delta * (10.5 if running else 7.2),
             TAU
         )
-        target_sway = 0.072 if running else 0.042
+        target_sway = 0.17 if running else 0.11
     flashlight_sway_strength = lerpf(
         flashlight_sway_strength,
         target_sway,
@@ -309,14 +309,14 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     var right := Vector3(cos(facing_angle), 0.0, sin(facing_angle))
 
     var sway_yaw: float = sin(flashlight_sway_phase) * flashlight_sway_strength
-    var sway_pitch: float = cos(flashlight_sway_phase * 2.0) * flashlight_sway_strength * 0.42
-    var sway_side: float = sin(flashlight_sway_phase) * flashlight_sway_strength * 0.06
-    var body_bob: float = absf(cos(flashlight_sway_phase * 2.0)) * flashlight_sway_strength * 0.10
+    var sway_pitch: float = cos(flashlight_sway_phase * 2.0) * flashlight_sway_strength * 0.48
+    var sway_side: float = sin(flashlight_sway_phase) * flashlight_sway_strength * 0.20
+    var body_bob: float = absf(cos(flashlight_sway_phase * 2.0)) * flashlight_sway_strength * 0.22
 
-    # Keep the emitter almost on the torso; its small lateral and vertical
-    # movement makes the beam follow the character's gait rather than float
-    # independently in front of the sprite.
-    flashlight.position = forward * 0.10 + right * sway_side + Vector3(0.0, 1.08 + body_bob, 0.0)
+    # Keep the emitter at the character's torso center. The beam is aimed from
+    # the sprite rather than a detached point in front of it; visible lateral,
+    # vertical and angular sway follows the walk/run cycle.
+    flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 0.92 + body_bob, 0.0)
     # SpotLight3D emits along local -Z, so yaw follows the player and the
     # small pitch/yaw offsets create a restrained walk/run flashlight sway.
     flashlight.rotation = Vector3(-0.12 + sway_pitch, -facing_angle + sway_yaw, 0.0)
@@ -491,6 +491,16 @@ func toggle_facing_direction() -> void:
 
 func set_camera_yaw_steps(value: float) -> void:
     camera_yaw_steps = value
+
+func set_world_illumination(daylight: float) -> void:
+    if sprite == null:
+        return
+    var day_amount: float = smoothstep(0.0, 0.78, clampf(daylight, 0.0, 1.0))
+    # Sprite3D receives real 3D lighting (including building shadows), while
+    # this cool night tint prevents its albedo from staying unnaturally bright
+    # against the dark world. Light sources can still illuminate the shaded
+    # sprite because this is an albedo tint, not an unlit overlay.
+    sprite.modulate = Color("#26334d").lerp(Color.WHITE, day_amount)
 
 func set_flashlight(enabled: bool) -> void:
     if flashlight:

@@ -103,7 +103,7 @@ func _build_ui() -> void:
     var inspect_button := _make_button("interact", "ОСМОТР", func(): world.interact_nearby())
     inspect_button.visible = false
     touch_buttons["interact"].visible = false
-    var glasses_button := _make_button("glasses", "ОЧКИ")
+    var glasses_button := _make_button("glasses", "ОЧКИ\nВКЛ" if world.glasses_enabled else "ОЧКИ\nВЫКЛ")
     glasses_button.toggle_mode = true
     glasses_button.button_pressed = world.glasses_enabled
     glasses_button.toggled.connect(_on_glasses_toggled)
@@ -201,14 +201,19 @@ func _on_light_button_pressed() -> void:
 func _on_glasses_toggled(enabled: bool) -> void:
     if world != null:
         world.set_glasses_enabled(enabled)
+        _sync_glasses_button()
 
 func _on_glasses_touch_pressed() -> void:
     if world == null:
         return
     world.toggle_glasses()
+    _sync_glasses_button()
+
+func _sync_glasses_button() -> void:
     var glasses_button := buttons.get("glasses") as Button
-    if glasses_button != null:
+    if glasses_button != null and world != null:
         glasses_button.set_pressed_no_signal(world.glasses_enabled)
+        glasses_button.text = "ОЧКИ\nВКЛ" if world.glasses_enabled else "ОЧКИ\nВЫКЛ"
 
 func _build_fps_counter() -> void:
     fps_panel = PanelContainer.new()

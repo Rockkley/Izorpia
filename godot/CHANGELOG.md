@@ -1,3 +1,13 @@
+## 0.2.7-prototype — Smooth turn lighting, grounded shadow and depth-aware vision
+
+- The flashlight now eases through the reverse-facing 180° turn instead of snapping when the “Назад” control is tapped. Its beam direction follows the same smooth facing transition as the player; walk/run sway remains layered on top.
+- Restored and strengthened the soft contact shadow beneath the player, anchored to the sprite's foot origin with a small visibility offset so it is not buried in the road surface.
+- Reworked the camera-pitch slider touch handling: Android screen touches and drags are mapped directly to slider values while retaining independent multitouch controls. Moved the control down from the screen edge and enlarged its panel.
+- Added a persistent screen vignette: subtle white at daytime, gradually darker and wider as night falls.
+- Added depth-aware blur relative to the player's camera-space depth. It remains subtle with the default-enabled “ОЧКИ” toggle; turning glasses off increases blur strongly with distance.
+- Increased Android prototype version to 0.2.7 (version code 9).
+- Validation: CI must parse all GDScript, start the main scene headlessly and export the ARM64 Android APK. Post-processing appearance, touchscreen slider behavior, contact-shadow alignment and performance still require on-device review.
+
 ## 0.2.6-prototype — Night-darkened player, mounted flashlight and clearer pixel-art surfaces
 
 - Added a daylight-driven cool night tint to the shaded player sprite. The sprite continues to receive 3D lighting and building shadows, but no longer stays bright against the dark night environment.

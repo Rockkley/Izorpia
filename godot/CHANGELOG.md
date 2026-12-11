@@ -1,3 +1,9 @@
+## 1.6.1 — mobile depth shader and final draw-call pass
+
+- Replaced the unsupported CanvasItem depth-texture shader with a fullscreen spatial quad, which can sample the screen and scene depth on Godot's Mobile renderer. The blur ramp remains 48–69 m and aligns with the chunk visibility fade.
+- Increased merged spatial cells to 36 m after the 24 m layout still produced 3,859 material/chunk batches. LOD remains generated from merged meshes, with a stronger early-detail reduction bias.
+- The previous full-world run confirmed 33 mailboxes, 23 bins, 18 benches, 15 hydrants, 12 newspaper boxes and 9 bike racks.
+
 ## 1.6.0 — mobile draw-call reduction, edge blur, street-life restoration and flashlight
 
 - Replaced mesh/material/chunk MultiMesh grouping with merged static triangle surfaces grouped by material and 24 m spatial cell. The previous city produced thousands of small batches; this targets draw submission overhead directly.

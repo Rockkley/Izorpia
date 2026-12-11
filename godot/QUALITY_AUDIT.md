@@ -1,3 +1,11 @@
+# Mobile performance and streaming correction — 1.6.1
+
+- The 24 m merged layout still produced 3,859 material/chunk batches. The merged cells are now 36 m; CI must confirm the batch count falls below 1,800.
+- CanvasItem does not support `hint_depth_texture` in Godot 4.4.1. Boundary blur now uses a fullscreen spatial quad attached to the camera, where screen and depth textures are supported on the Mobile renderer.
+- The depth blur band remains 48–69 m and chunk fade begins over the final 8 m before the 74 m view cutoff. LOD is generated from merged geometry with a stronger early-reduction bias.
+- Previous full-world counts: 33 mailboxes, 23 bins, 18 benches, 15 hydrants, 12 newspaper boxes and 9 bike racks. Sidewalk-clearance tests remain enabled.
+- Device FPS is not certified by CI; measure on the target phone after installation.
+
 # Mobile performance and streaming correction — 1.6.0
 
 - The previous mesh/material/chunk MultiMesh key generated 7,258 groups. The new path merges static triangles by material + 24 m cell into one ArrayMesh per group to reduce draw submissions.

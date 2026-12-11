@@ -17,7 +17,7 @@ const LIGHTING_UPDATE_INTERVAL := 0.35
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
-const STATIC_CHUNK_SIZE := 24.0
+const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -58,7 +58,7 @@ var flashlight_on := false
 var daylight_level := 1.0
 var glasses_enabled := true
 var glasses_blur_current := 0.0
-var post_effect_layer: CanvasLayer
+var post_effect_layer: MeshInstance3D
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
 
@@ -182,20 +182,10 @@ func _update_camera_rotation(delta: float) -> void:
         camera_yaw_animating = false
 
 func _create_post_processing() -> void:
-    post_effect_layer = CanvasLayer.new()
-    post_effect_layer.name = "WorldPostProcessing"
-    post_effect_layer.layer = 1
-    add_child(post_effect_layer)
-
-    var overlay := ColorRect.new()
-    overlay.name = "StreamingBoundaryBlur"
-    overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
     var shader := Shader.new()
     shader.code = """
-shader_type canvas_item;
-render_mode blend_mix;
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_disabled, fog_disabled;
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
@@ -208,9 +198,12 @@ uniform float depth_blur_start = 48.0;
 uniform float depth_blur_end = 69.0;
 uniform float glasses_blur = 0.0;
 
+void vertex() {
+    POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+}
+
 void fragment() {
     float raw_depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
-    // Godot 4 uses reversed-Z: depth 1 is near and 0 is the far plane.
     float safe_near = max(camera_near, 0.001);
     float safe_far = max(camera_far, safe_near + 0.1);
     float view_distance = camera_perspective
@@ -219,8 +212,7 @@ void fragment() {
     float depth_valid = step(0.00001, raw_depth);
     float far_field = smoothstep(depth_blur_start, depth_blur_end, view_distance) * depth_valid;
 
-    // A restrained daytime vignette remains separate from the distance blur.
-    vec2 centered = (UV - vec2(0.5)) * 2.0;
+    vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
     float radius = length(vec2(centered.x * 1.12, centered.y));
     float inner_radius = mix(0.70, 0.48, night_amount);
@@ -231,8 +223,6 @@ void fragment() {
     vec3 night_tint = vec3(0.006, 0.012, 0.030);
     vec3 tint = mix(day_tint, night_tint, night_amount);
 
-    // Five-tap cross blur is cheaper than the previous nine-tap effect.
-    // It is depth-driven, so the boundary is blurred even while glasses are ON.
     float blur_radius = far_field * (9.0 + glasses_blur * 1.25);
     vec2 px = SCREEN_PIXEL_SIZE * blur_radius;
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
@@ -243,24 +233,33 @@ void fragment() {
     softened += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.18;
     float blur_mix = clamp(far_field * (0.96 + glasses_blur * 0.02), 0.0, 0.98);
     vec3 scene_color = mix(center, softened, blur_mix);
-    COLOR = vec4(mix(scene_color, tint, vignette * strength), 1.0);
+    ALBEDO = mix(scene_color, tint, vignette * strength);
+    ALPHA = 1.0;
 }
 """
     post_effect_material = ShaderMaterial.new()
     post_effect_material.shader = shader
+    post_effect_material.render_priority = 127
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
-    overlay.material = post_effect_material
-    post_effect_layer.add_child(overlay)
 
-    # Native camera DOF is intentionally disabled. The depth-aware post pass
-    # controls both the world-streaming boundary and the separate glasses toggle.
+    # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
+    # spatial quad, which can read both screen and depth textures on Mobile.
+    var quad_mesh := QuadMesh.new()
+    quad_mesh.size = Vector2(2.0, 2.0)
+    post_effect_layer = MeshInstance3D.new()
+    post_effect_layer.name = "StreamingBoundaryBlur"
+    post_effect_layer.mesh = quad_mesh
+    post_effect_layer.material_override = post_effect_material
+    post_effect_layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    post_effect_layer.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    post_effect_layer.extra_cull_margin = 1000.0
+    camera.add_child(post_effect_layer)
+
     camera_attributes = CameraAttributesPractical.new()
     camera_attributes.dof_blur_near_enabled = false
     camera_attributes.dof_blur_far_enabled = false
     camera_attributes.dof_blur_amount = 0.0
-    if camera != null:
-        camera.attributes = camera_attributes
-
+    camera.attributes = camera_attributes
 
 func _update_post_process_parameters(delta: float = 0.016) -> void:
     if camera == null or player == null:
@@ -2397,7 +2396,7 @@ func _combine_static_geometry() -> void:
         batch.visibility_range_end = MOBILE_VIEW_DISTANCE - 0.5
         batch.visibility_range_end_margin = 8.0
         batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-        batch.lod_bias = 0.45
+        batch.lod_bias = 0.35
         add_child(batch)
         created_groups += 1
         if created_groups % 32 == 0 or created_groups == total_groups:

@@ -71,6 +71,16 @@ jobs:
             exit 1
           fi
 
+      - name: Runtime mesh LOD generation smoke test
+        run: |
+          set -o pipefail
+          godot --headless --path godot --script res://tests/mesh_lod_smoke.gd 2>&1 | tee /tmp/godot-lod-test.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-lod-test.log; then
+            echo 'Runtime mesh LOD generation failed.'
+            exit 1
+          fi
+          grep -q 'MESH_LOD_SMOKE_OK' /tmp/godot-lod-test.log
+
       - name: Headless scene-start smoke test
         run: |
           set -o pipefail

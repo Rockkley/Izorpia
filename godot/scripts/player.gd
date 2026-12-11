@@ -104,21 +104,21 @@ func _ready() -> void:
     _update_sprite(false)
 
 func _create_shadow_proxy() -> void:
-    # A low-poly 3D silhouette casts a real directional shadow. It follows the
-    # same sun direction and intensity as all other world objects.
-    # A flattened ground-level caster produces a compact, directional
-    # contact shadow instead of a tall capsule's detached grey-looking blob.
-    var shadow_mesh := SphereMesh.new()
-    shadow_mesh.radius = 0.34
-    shadow_mesh.height = 0.12
-    shadow_mesh.radial_segments = 12
+    # The old flattened sphere sat almost entirely inside the pavement and
+    # barely changed the sun's shadow map. A full-height shadow-only capsule
+    # gives the directional light a useful silhouette while remaining invisible.
+    var shadow_mesh := CapsuleMesh.new()
+    shadow_mesh.radius = 0.22
+    shadow_mesh.height = 1.72
+    shadow_mesh.radial_segments = 8
     shadow_mesh.rings = 4
 
     shadow_proxy = MeshInstance3D.new()
     shadow_proxy.name = "PlayerShadowCaster"
     shadow_proxy.mesh = shadow_mesh
-    shadow_proxy.position = Vector3(0.0, 0.075, 0.0)
-    shadow_proxy.scale = Vector3(1.15, 0.55, 0.78)
+    # Capsule bottom is ~0.04 m above the character origin, avoiding z-fighting
+    # with both road (0.03 m) and sidewalk (0.085 m) top surfaces after grounding.
+    shadow_proxy.position = Vector3(0.0, 0.90, 0.0)
     shadow_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
     shadow_proxy.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
     add_child(shadow_proxy)

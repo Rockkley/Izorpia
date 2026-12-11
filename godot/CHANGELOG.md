@@ -1,3 +1,12 @@
+## 0.3.1-prototype — Restored flashlight input, non-stretched textures and player shadow
+
+- Reworked the “СВЕТ” control to process Android screen-touch coordinates directly; the control now stays synchronized with flashlight state even when mouse-from-touch emulation is disabled.
+- Changed textured environment materials to world-space triplanar mapping with a fixed world-scale tile density, so texture tiles repeat over large surfaces rather than stretching across the whole mesh.
+- Replaced the nearly flat player shadow caster with a full-height shadow-only capsule positioned above the pavement surface. Reduced directional-light normal bias to preserve nearby ground shadows.
+- Softened street-lamp illumination to 0.55 energy with 9-unit range and stronger distance falloff; up to 12 nearby lamps can illuminate the surrounding environment.
+- Increased Android prototype version to 0.3.1 (version code 13).
+- CI validation must pass GDScript parsing, headless scene startup and Android ARM64 export. On-device touch behavior, shadow placement, material appearance and performance still require verification.
+
 ## 0.3.0-prototype — Stronger vignette, denser lamps and corrected player shadow
 
 - Increased daytime vignette contrast and widened the edge falloff so it remains visible on mobile displays; nighttime edges become broader and darker.

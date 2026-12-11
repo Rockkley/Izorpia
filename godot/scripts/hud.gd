@@ -38,7 +38,10 @@ func _build_ui() -> void:
     _make_button("right", "↷\n45°", func(): world.rotate_view(1))
     _make_button("back", "НАЗАД", func(): world.toggle_facing_direction())
     _make_button("around", "↻\n180°", func(): world.turn_around())
-    _make_button("light", "СВЕТ", func(): world.toggle_flashlight())
+    var light_button := _make_button("light", "СВЕТ")
+    light_button.toggle_mode = true
+    light_button.button_pressed = world.flashlight_on
+    light_button.pressed.connect(_on_light_button_pressed)
     var glasses_button := _make_button("glasses", "ОЧКИ")
     glasses_button.toggle_mode = true
     glasses_button.button_pressed = world.glasses_enabled
@@ -64,11 +67,19 @@ func _build_ui() -> void:
     _layout_controls()
 
 func _input(event: InputEvent) -> void:
-    if pitch_panel == null or pitch_slider == null:
-        return
-
+    # Android touch is not emulated as mouse input, so handle this button
+    # directly from screen coordinates rather than relying on Button.pressed.
     if event is InputEventScreenTouch:
         var touch := event as InputEventScreenTouch
+        if touch.pressed:
+            var light_button := buttons.get("light") as Button
+            if light_button != null and light_button.get_global_rect().has_point(touch.position):
+                _on_light_button_pressed()
+                get_viewport().set_input_as_handled()
+                return
+
+        if pitch_panel == null or pitch_slider == null:
+            return
         if touch.pressed:
             if pitch_panel.get_global_rect().grow(12.0).has_point(touch.position):
                 pitch_touch_index = touch.index
@@ -78,6 +89,8 @@ func _input(event: InputEvent) -> void:
             pitch_touch_index = -1
             get_viewport().set_input_as_handled()
     elif event is InputEventScreenDrag:
+        if pitch_panel == null or pitch_slider == null:
+            return
         var drag := event as InputEventScreenDrag
         if drag.index == pitch_touch_index:
             _set_pitch_from_touch(drag.position.x)
@@ -93,6 +106,14 @@ func _set_pitch_from_touch(screen_x: float) -> void:
         pitch_slider.max_value,
         ratio
     )
+
+func _on_light_button_pressed() -> void:
+    if world == null:
+        return
+    world.set_flashlight_state(not world.flashlight_on)
+    var light_button := buttons.get("light") as Button
+    if light_button != null:
+        light_button.set_pressed_no_signal(world.flashlight_on)
 
 func _on_glasses_toggled(enabled: bool) -> void:
     if world != null:

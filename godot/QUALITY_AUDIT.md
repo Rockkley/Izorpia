@@ -115,3 +115,12 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 48. **Street-light density:** increased from 21 to 33 lamp posts; only the eight nearest point lights are enabled to control mobile lighting cost.
 49. **Camera pitch:** default 25°, adjustable from 0° through 60°.
 50. **Reverse-facing turn:** exit animation is horizontally mirrored relative to entry.
+
+
+## 0.3.1 revision notes
+
+46. **Android flashlight input:** the “СВЕТ” control is handled through direct screen-touch hit testing because mouse-from-touch emulation is disabled for reliable multitouch movement. Its visual toggle is synchronized from the actual flashlight state.
+47. **Surface texture mapping:** textured surfaces use world-space triplanar projection at a shared scale, preventing large surfaces from stretching one texture cell across the entire mesh.
+48. **Player shadow placement:** the shadow-only capsule spans the character's body height and has its bottom positioned above the road/sidewalk render surface. Directional-light normal bias is reduced to retain the projected shadow close to the player's feet.
+49. **Streetlamp illumination:** the active local-light budget increases to 12 nearby lamps, while each source uses 0.55 energy, 9-unit range and increased attenuation for softer, more localized illumination.
+50. **Verification:** CI checks parsing, scene startup and Android export. Final visual quality and touch interaction must be checked on the target Android device.

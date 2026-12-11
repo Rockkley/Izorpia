@@ -266,9 +266,9 @@ func _make_environment() -> void:
     sun.directional_shadow_fade_start = 0.72
     sun.shadow_blur = 1.0
     sun.light_angular_distance = 0.45
-    sun.shadow_bias = 0.06
-    sun.shadow_normal_bias = 1.2
-    sun.shadow_opacity = 0.86
+    sun.shadow_bias = 0.035
+    sun.shadow_normal_bias = 0.42
+    sun.shadow_opacity = 0.80
     sun.light_energy = 1.3
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
@@ -596,6 +596,8 @@ func _make_lamps() -> void:
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
         light.omni_range = 9.0
+        light.omni_attenuation = 1.25
+        light.light_specular = 0.35
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
@@ -797,10 +799,10 @@ func _update_sun(delta: float) -> void:
     lamp_distances.sort()
     var active_lamp_distance := 0.0
     if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(7, lamp_distances.size() - 1)]
+        active_lamp_distance = lamp_distances[mini(11, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        lamp.light_energy = 1.15 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+        lamp.light_energy = 0.55 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
     if lamp_glow_material != null:
         lamp_glow_material.emission_energy_multiplier = night * 1.8
     for window_material in window_glow_materials:
@@ -844,7 +846,13 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     material.albedo_texture = surface_textures[texture_name] as Texture2D
     material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     material.texture_repeat = true
-    material.uv1_scale = Vector3(2.8, 2.8, 2.8)
+    # World-space triplanar projection gives differently sized meshes the same
+    # physical texel density. It prevents a single small tile stretching over
+    # the entire side of a house, road segment or ground plane.
+    material.uv1_triplanar = true
+    material.uv1_world_triplanar = true
+    material.uv1_triplanar_sharpness = 12.0
+    material.uv1_scale = Vector3(0.28, 0.28, 0.28)
 
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a

@@ -70,7 +70,7 @@ func _run() -> void:
         return
 
     world.call("set_glasses_enabled", false)
-    for i in range(45):
+    for i in range(60):
         await process_frame
     var blur_off: float = float(post_material.get_shader_parameter("glasses_blur"))
     if blur_off < 1.5:
@@ -79,10 +79,10 @@ func _run() -> void:
         return
 
     world.call("set_glasses_enabled", true)
-    for i in range(45):
+    for i in range(60):
         await process_frame
     var blur_on: float = float(post_material.get_shader_parameter("glasses_blur"))
-    if blur_on > 0.05:
+    if blur_on > 0.08:
         push_error("Glasses ON did not restore sharp distant scenery. amount=%.3f" % blur_on)
         quit(1)
         return

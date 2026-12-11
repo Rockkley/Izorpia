@@ -254,7 +254,7 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
     # Glasses ON = sharp far field. OFF = visible blur on distant scenery,
     # leaving the player and lower foreground comparatively clear.
     var target_blur: float = 0.0 if glasses_enabled else 2.2
-    var blend: float = 1.0 - exp(-delta * 12.0)
+    var blend: float = 1.0 - exp(-delta * 22.0)
     glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
     if post_effect_material != null:
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)

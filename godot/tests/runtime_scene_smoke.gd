@@ -55,8 +55,7 @@ func _run() -> void:
     var hydrants: int = world.get_tree().get_nodes_in_group("street_hydrant").size()
     var newspapers: int = world.get_tree().get_nodes_in_group("street_newspaper_box").size()
     var bike_racks: int = world.get_tree().get_nodes_in_group("street_bike_rack").size()
-    if interactables < 70 or benches < 8 or bins < 12 or mailboxes < 12 \\
-            or hydrants < 6 or newspapers < 5 or bike_racks < 4:
+    if interactables < 70 or benches < 8 or bins < 12 or mailboxes < 12 or hydrants < 6 or newspapers < 5 or bike_racks < 4:
         push_error("Street prop/interactable budget not met: targets=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d" % [interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks])
         quit(1)
         return

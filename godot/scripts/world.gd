@@ -63,28 +63,62 @@ var camera_attributes: CameraAttributesPractical
 # batches after generation, limiting draw calls without losing coarse culling.
 var _static_mesh_instances: Array[MeshInstance3D] = []
 var _material_cache: Dictionary = {}
+var _primitive_mesh_cache: Dictionary = {}
+var _unit_box_mesh: BoxMesh
+var loading_hud: CanvasLayer
+var _world_initialized := false
+var _load_started_usec := 0
 
 func _ready() -> void:
+    _load_started_usec = Time.get_ticks_usec()
     player = get_node("Player")
+    player.set_physics_process(false)
+
+    loading_hud = (load("res://scripts/hud.gd") as Script).new()
+    loading_hud.name = "HUD"
+    loading_hud.layer = 2
+    add_child(loading_hud)
+    loading_hud.call("setup", player, self)
+    _set_loading_progress("Подготовка игры...", 0.01)
+    await get_tree().process_frame
+
+    _set_loading_progress("Загрузка анимаций персонажа...", 0.04)
+    await player.initialize_visuals()
+
+    _set_loading_progress("Подготовка освещения и материалов...", 0.10)
     _make_environment()
     _create_pixel_art_texture()
     _load_surface_textures()
-    _make_terrain()
-    _make_village()
-    _make_trees()
-    _make_lamps()
-    _make_traffic_lights()
+    await get_tree().process_frame
+
+    await _make_terrain()
+    await _make_village()
+    await _make_trees()
+    await _make_lamps()
+    await _make_traffic_lights()
+
+    _set_loading_progress("Расстановка объектов...", 0.88)
     _make_street_furniture()
-    _combine_static_geometry()
+    await get_tree().process_frame
+
+    _set_loading_progress("Оптимизация геометрии...", 0.92)
+    await _combine_static_geometry()
+
     _make_camera()
     _create_post_processing()
-    var hud: CanvasLayer = (load("res://scripts/hud.gd") as Script).new()
-    hud.name = "HUD"
-    hud.layer = 2
-    add_child(hud)
-    hud.setup(player, self)
+    _world_initialized = true
+    player.set_physics_process(true)
+    var load_seconds := float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0
+    loading_hud.call("finish_loading", load_seconds)
+    print("WORLD_READY total_seconds=%.2f scene_children=%d" % [load_seconds, get_child_count()])
+
+func _set_loading_progress(message: String, progress: float) -> void:
+    if is_instance_valid(loading_hud):
+        loading_hud.call("set_loading_progress", message, clampf(progress, 0.0, 1.0))
 
 func _process(delta: float) -> void:
+    if not _world_initialized:
+        return
     world_time = fmod(world_time + delta * 0.08, 24.0)
     _update_sun(delta)
     _update_camera_rotation(delta)
@@ -381,6 +415,8 @@ func _make_terrain() -> void:
                 var segment_length: float = segment.y - segment.x
                 _box(self, Vector3(x_center, 0.065, lane + side * 3.48),
                     Vector3(segment_length, 0.16, 0.18), curb, "EastWestCurbSegment")
+        await get_tree().process_frame
+        _set_loading_progress("Прокладка улиц и тротуаров...", 0.10 + 0.04 * float(lanes.find(lane) + 1) / float(lanes.size()))
 
     # One shared road square per 3x3 crossing and four corner pavement tiles.
     for lane_x in lanes:
@@ -396,6 +432,7 @@ func _make_terrain() -> void:
                     _box(self, Vector3(lane_x + side_x * 3.48, 0.065,
                         lane_z + side_z * 3.48),
                         Vector3(0.18, 0.16, 0.18), curb, "IntersectionCornerCurb")
+        await get_tree().process_frame
 
     # Dashed center markings are drawn only on the road segments, leaving the
     # square junctions clear of duplicate paint geometry.
@@ -409,6 +446,7 @@ func _make_terrain() -> void:
                     Vector3(0.16, 0.015, 4.5), marking, "NorthSouthRoadMark")
                 _box(self, Vector3(float(offset), 0.039, lane),
                     Vector3(4.5, 0.015, 0.16), marking, "EastWestRoadMark")
+        await get_tree().process_frame
 
     var crosswalk_material := _mat(Color("#e6e2d5"), 0.86)
     # Six wide bars form each zebra crossing on all four approaches.
@@ -423,21 +461,22 @@ func _make_terrain() -> void:
                         Vector3(5.75, 0.014, 0.36), crosswalk_material, "CrosswalkZebraNorthSouth")
                     _box(self, Vector3(cross_center_x + stripe_offset, 0.052, lane_z),
                         Vector3(0.36, 0.014, 5.75), crosswalk_material, "CrosswalkZebraEastWest")
+        await get_tree().process_frame
 
 func _make_village() -> void:
     var index := 0
-    for x_index in range(LOT_CENTERS.size()):
-        for z_index in range(LOT_CENTERS.size()):
-            var center := Vector2(LOT_CENTERS[x_index], LOT_CENTERS[z_index])
-            if x_index == 3 and z_index == 3:
-                _build_church(center)
-                continue
-            if x_index == 4 and z_index == 4:
-                _build_park(center)
-                continue
-            if x_index == 1 and z_index == 4:
-                _build_market(center)
-                continue
+    var block_count: int = LOT_CENTERS.size() * LOT_CENTERS.size()
+    for block_index in range(block_count):
+        var x_index: int = floori(float(block_index) / float(LOT_CENTERS.size()))
+        var z_index: int = block_index % LOT_CENTERS.size()
+        var center := Vector2(LOT_CENTERS[x_index], LOT_CENTERS[z_index])
+        if x_index == 3 and z_index == 3:
+            _build_church(center)
+        elif x_index == 4 and z_index == 4:
+            _build_park(center)
+        elif x_index == 1 and z_index == 4:
+            _build_market(center)
+        else:
             _add_city_house(center + Vector2(-7.2, -7.2), index)
             index += 1
             _add_city_house(center + Vector2(7.2, 7.2), index)
@@ -447,6 +486,8 @@ func _make_village() -> void:
             if (x_index + z_index) % 2 == 0:
                 _add_city_house(center + Vector2(7.2, -7.2), index)
                 index += 1
+        _set_loading_progress("Застройка кварталов...", 0.16 + 0.34 * float(block_index + 1) / float(block_count))
+        await get_tree().process_frame
 
 func _add_city_house(position_2d: Vector2, index: int) -> void:
     var widths := [5.4, 6.4, 5.8, 7.1, 6.0, 6.8, 5.6, 7.4, 6.2]
@@ -1004,6 +1045,9 @@ func _make_trees() -> void:
             positions.append(Vector2(center + side * 11.0, edge - 28.0))
     for i in positions.size():
         _create_tree_model(self, Vector3(positions[i].x, 0.0, positions[i].y), i)
+        if (i + 1) % 3 == 0 or i == positions.size() - 1:
+            _set_loading_progress("Посадка деревьев...", 0.50 + 0.10 * float(i + 1) / float(positions.size()))
+            await get_tree().process_frame
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
@@ -1104,12 +1148,24 @@ func _make_lamps() -> void:
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
+        if (i + 1) % 8 == 0 or i == lamp_specs.size() - 1:
+            _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(i + 1) / float(lamp_specs.size()))
+            await get_tree().process_frame
 
 func _make_traffic_lights() -> void:
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
     var housing_material := _mat(Color("#202827"), 0.46, 0.30)
     var trim_material := _mat(Color("#66716c"), 0.48, 0.45)
     var lanes: Array = CITY_LANES
+    var signal_material_sets: Dictionary = {}
+    for phase_key in [0.0, 9.0]:
+        signal_material_sets[phase_key] = [
+            _make_signal_emission_material(Color("#ff3434")),
+            _make_signal_emission_material(Color("#ffb52f")),
+            _make_signal_emission_material(Color("#48f08a"))
+        ]
+    var signal_count := 0
+    var total_signals: int = lanes.size() * lanes.size() * 4
 
     for lane_x in lanes:
         for lane_z in lanes:
@@ -1153,9 +1209,10 @@ func _make_traffic_lights() -> void:
                     _box(root, Vector3(0, 2.08, -0.02), Vector3(0.60, 0.10, 0.48),
                         pole_material, "SignalBottomCap")
 
-                    var red_material := _make_signal_emission_material(Color("#ff3434"))
-                    var amber_material := _make_signal_emission_material(Color("#ffb52f"))
-                    var green_material := _make_signal_emission_material(Color("#48f08a"))
+                    var signal_materials: Array = signal_material_sets[phase_offset]
+                    var red_material: StandardMaterial3D = signal_materials[0]
+                    var amber_material: StandardMaterial3D = signal_materials[1]
+                    var green_material: StandardMaterial3D = signal_materials[2]
                     var red_bulb := _make_signal_bulb(root, Vector3(0, 3.12, -0.235), red_material, "RedSignalLens")
                     var amber_bulb := _make_signal_bulb(root, Vector3(0, 2.72, -0.235), amber_material, "AmberSignalLens")
                     var green_bulb := _make_signal_bulb(root, Vector3(0, 2.32, -0.235), green_material, "GreenSignalLens")
@@ -1182,6 +1239,10 @@ func _make_traffic_lights() -> void:
                         "position": root.global_position,
                         "phase_offset": phase_offset
                     })
+                    signal_count += 1
+                    if signal_count % 8 == 0 or signal_count == total_signals:
+                        _set_loading_progress("Установка светофоров...", 0.73 + 0.14 * float(signal_count) / float(total_signals))
+                        await get_tree().process_frame
 
 func _make_signal_emission_material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
@@ -1195,11 +1256,14 @@ func _make_signal_emission_material(color: Color) -> StandardMaterial3D:
 
 func _make_signal_bulb(parent: Node3D, position: Vector3,
         material: StandardMaterial3D, node_name: String) -> MeshInstance3D:
-    var bulb_mesh := SphereMesh.new()
-    bulb_mesh.radius = 0.125
-    bulb_mesh.height = 0.25
-    bulb_mesh.radial_segments = 10
-    bulb_mesh.rings = 6
+    var bulb_mesh: SphereMesh = _primitive_mesh_cache.get("traffic_signal_lens") as SphereMesh
+    if bulb_mesh == null:
+        bulb_mesh = SphereMesh.new()
+        bulb_mesh.radius = 0.125
+        bulb_mesh.height = 0.25
+        bulb_mesh.radial_segments = 10
+        bulb_mesh.rings = 6
+        _primitive_mesh_cache["traffic_signal_lens"] = bulb_mesh
     var bulb := MeshInstance3D.new()
     bulb.name = node_name
     bulb.mesh = bulb_mesh
@@ -1557,9 +1621,12 @@ func _update_traffic_signals(delta: float, night: float) -> void:
             point_light.light_energy = 0.0
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_name := "Box") -> MeshInstance3D:
-    var mesh := BoxMesh.new()
-    mesh.size = size
-    return _mesh(parent, mesh, pos, material, node_name)
+    if _unit_box_mesh == null:
+        _unit_box_mesh = BoxMesh.new()
+        _unit_box_mesh.size = Vector3.ONE
+    var instance := _mesh(parent, _unit_box_mesh, pos, material, node_name)
+    instance.scale = size
+    return instance
 
 func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_name: String) -> MeshInstance3D:
     var instance := MeshInstance3D.new()
@@ -1668,6 +1735,8 @@ func _combine_static_geometry() -> void:
     var batches: Dictionary = {}
     var batch_materials: Dictionary = {}
     var batch_origins: Dictionary = {}
+    var processed_meshes := 0
+    var total_meshes: int = _static_mesh_instances.size()
 
     for instance in _static_mesh_instances:
         if not is_instance_valid(instance) or instance.mesh == null:
@@ -1701,9 +1770,16 @@ func _combine_static_geometry() -> void:
             surface_tool.append_from(source_mesh, surface_index, local_transform)
 
         instance.queue_free()
+        processed_meshes += 1
+        if processed_meshes % 96 == 0 or processed_meshes == total_meshes:
+            var ratio: float = float(processed_meshes) / maxf(1.0, float(total_meshes))
+            _set_loading_progress("Объединение моделей... %.0f%%" % (ratio * 100.0), 0.87 + 0.10 * ratio)
+            await get_tree().process_frame
 
     _static_mesh_instances.clear()
 
+    var committed_batches := 0
+    var total_batches: int = batches.size()
     for key in batches.keys():
         var surface_tool: SurfaceTool = batches[key]
         surface_tool.set_material(batch_materials[key])
@@ -1718,3 +1794,6 @@ func _combine_static_geometry() -> void:
         batch.position = batch_origins[key]
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
         add_child(batch)
+        committed_batches += 1
+        if committed_batches % 6 == 0 or committed_batches == total_batches:
+            await get_tree().process_frame

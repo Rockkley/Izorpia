@@ -2369,9 +2369,7 @@ func _combine_static_geometry() -> void:
         var builder: SurfaceTool = group["builder"] as SurfaceTool
         var local_transform: Transform3D = Transform3D(Basis(), origin).affine_inverse() * instance.global_transform
         for surface_index in source_mesh.get_surface_count():
-            var append_error: int = builder.append_from(source_mesh, surface_index, local_transform)
-            if append_error != OK:
-                push_warning("Static mesh append failed: %s" % error_string(append_error))
+            builder.append_from(source_mesh, surface_index, local_transform)
         instance.queue_free()
         processed_meshes += 1
         if processed_meshes % 256 == 0 or processed_meshes == total_meshes:

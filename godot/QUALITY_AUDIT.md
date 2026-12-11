@@ -1,5 +1,14 @@
 
 
+## 0.2.8 hotfix — Android fullscreen rendering
+
+40. **White-screen regression:** removed the opaque fullscreen shader path that sampled screen/depth textures from a CanvasLayer. The vignette now outputs only a transparent tint/alpha, so it cannot replace the underlying 3D scene with a fullscreen color.
+41. **Native Mobile depth of field:** moved blur to CameraAttributesPractical, with near/far DOF enabled and focus distance recalculated from the camera-to-player distance. Godot 4.4.1 documents DOF as supported in the Mobile renderer; glasses toggle changes the blur amount.
+42. **Fallback safety:** no full-screen screen-texture sampling remains in the vignette path. The 3D world is rendered independently of the vignette overlay.
+
+Device verification remains required for alpha blending, night vignette strength, DOF performance and focus behavior on the target Android GPU.
+
+
 ## 0.2.7 revision — turn continuity, contact shadow and depth-aware post-processing
 
 36. **Reverse-turn flashlight continuity:** the player maintains a separate interpolated flashlight-facing offset. Toggling reverse-facing eases the beam by 180° over the character turn duration; regular heading turns and gait sway continue to compose with it.

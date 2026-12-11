@@ -8,6 +8,9 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 # Match the old renderer's lower camera elevation while reducing physical distance.
 const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
+const CAMERA_HORIZONTAL_DISTANCE := 10.394
+const CAMERA_PITCH_MIN := 25.0
+const CAMERA_PITCH_MAX := 60.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
@@ -21,6 +24,8 @@ var world_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
+var pixel_art_texture: ImageTexture
+var camera_pitch_degrees := 36.0
 var camera_yaw := 0.0
 var camera_yaw_steps := 0.0
 var camera_yaw_from_steps := 0.0
@@ -43,6 +48,7 @@ var _material_cache: Dictionary = {}
 func _ready() -> void:
     player = get_node("Player")
     _make_environment()
+    _create_pixel_art_texture()
     _make_terrain()
     _make_village()
     _make_trees()
@@ -116,6 +122,12 @@ func set_flashlight_state(enabled: bool) -> void:
 func toggle_flashlight() -> void:
     flashlight_on = not flashlight_on
     player.set_flashlight(flashlight_on)
+
+func set_camera_pitch_degrees(value: float) -> void:
+    camera_pitch_degrees = clampf(value, CAMERA_PITCH_MIN, CAMERA_PITCH_MAX)
+
+func get_camera_pitch_degrees() -> float:
+    return camera_pitch_degrees
 
 func _make_environment() -> void:
     world_environment = Environment.new()
@@ -583,7 +595,8 @@ func _update_camera(delta: float) -> void:
         if camera_idle_time >= 3.0:
             camera_anchor_offset = lerpf(camera_anchor_offset, 0.0, 1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
 
-    var offset := CAMERA_OFFSET.rotated(Vector3.UP, -camera_yaw)
+    var offset := Vector3(CAMERA_OFFSET.x, 0.0, CAMERA_OFFSET.z).rotated(Vector3.UP, -camera_yaw)
+    offset.y = CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_pitch_degrees))
     var base_target: Vector3 = player.global_position + Vector3(0.0, 0.8, 0.0)
     camera.look_at(base_target, Vector3.UP)
     var screen_up := camera.global_transform.basis.y.normalized()
@@ -663,6 +676,27 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     _static_mesh_instances.append(instance)
     return instance
 
+func _create_pixel_art_texture() -> void:
+    # A tiny seamless ordered-dither tile gives every procedural surface a
+    # restrained, nearest-filtered pixel texture without adding image assets.
+    var bayer := [
+        [0, 48, 12, 60, 3, 51, 15, 63],
+        [32, 16, 44, 28, 35, 19, 47, 31],
+        [8, 56, 4, 52, 11, 59, 7, 55],
+        [40, 24, 36, 20, 43, 27, 39, 23],
+        [2, 50, 14, 62, 1, 49, 13, 61],
+        [34, 18, 46, 30, 33, 17, 45, 29],
+        [10, 58, 6, 54, 9, 57, 5, 53],
+        [42, 26, 38, 22, 41, 25, 37, 21]
+    ]
+    var image := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+    for y in range(8):
+        for x in range(8):
+            var shade: float = 0.88 + 0.12 * float(bayer[y][x]) / 63.0
+            image.set_pixel(x, y, Color(shade, shade, shade, 1.0))
+    image.generate_mipmaps()
+    pixel_art_texture = ImageTexture.create_from_image(image)
+
 func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
     var key: String = "%s|%.3f|%.3f" % [color.to_html(true), roughness, metallic]
     if _material_cache.has(key):
@@ -672,6 +706,10 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
     material.albedo_color = color
     material.roughness = roughness
     material.metallic = metallic
+    material.albedo_texture = pixel_art_texture
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    material.texture_repeat = true
+    material.uv1_scale = Vector3(8.0, 8.0, 8.0)
     # Toon diffuse shading and a restrained rim keep the 3D environment within
     # the same illustrated visual language as the untouched pixel-art sprites.
     material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON

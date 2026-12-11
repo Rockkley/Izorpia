@@ -1640,14 +1640,15 @@ func _primitive_mesh_cache_key(mesh: Mesh) -> String:
     return "shape::" + "|".join(parts)
 
 func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_name: String) -> MeshInstance3D:
-    # Canonicalize identical primitive resources so the static batching stage
-    # can represent all copies with MultiMesh instead of CPU-merging vertices.
-    var cache_key: String = _primitive_mesh_cache_key(mesh)
-    var cached_mesh: Mesh = _primitive_mesh_cache.get(cache_key) as Mesh
-    if cached_mesh == null:
-        _primitive_mesh_cache[cache_key] = mesh
-    else:
-        mesh = cached_mesh
+    # Canonicalize only parameterized PrimitiveMesh resources. Custom ArrayMesh
+    # geometry (e.g. dimension-specific gable end walls) must remain distinct.
+    if mesh is PrimitiveMesh:
+        var cache_key: String = _primitive_mesh_cache_key(mesh)
+        var cached_mesh: Mesh = _primitive_mesh_cache.get(cache_key) as Mesh
+        if cached_mesh == null:
+            _primitive_mesh_cache[cache_key] = mesh
+        else:
+            mesh = cached_mesh
 
     var instance := MeshInstance3D.new()
     instance.name = node_name

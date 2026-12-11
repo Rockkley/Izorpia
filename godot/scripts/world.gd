@@ -20,6 +20,8 @@ var player: PlayerController
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
+var traffic_signal_groups: Array[Dictionary] = []
+var traffic_signal_clock := 0.0
 var accent_lights: Array[OmniLight3D] = []
 var window_glow_materials: Array[StandardMaterial3D] = []
 var sign_glow_materials: Array[StandardMaterial3D] = []
@@ -66,6 +68,7 @@ func _ready() -> void:
     _make_village()
     _make_trees()
     _make_lamps()
+    _make_traffic_lights()
     _make_street_furniture()
     _combine_static_geometry()
     _make_camera()
@@ -405,6 +408,20 @@ func _make_terrain() -> void:
                 _box(self, Vector3(float(offset), 0.039, lane),
                     Vector3(4.5, 0.015, 0.16), marking, "EastWestRoadMark")
 
+    var crosswalk_material := _mat(Color("#e6e2d5"), 0.86)
+    # Six wide bars form each zebra crossing on all four approaches.
+    for lane_x in lanes:
+        for lane_z in lanes:
+            for side in [-1.0, 1.0]:
+                var cross_center_z: float = lane_z + side * 4.70
+                var cross_center_x: float = lane_x + side * 4.70
+                for stripe in range(6):
+                    var stripe_offset: float = (float(stripe) - 2.5) * 0.62
+                    _box(self, Vector3(lane_x, 0.052, cross_center_z + stripe_offset),
+                        Vector3(5.75, 0.014, 0.36), crosswalk_material, "CrosswalkZebraNorthSouth")
+                    _box(self, Vector3(cross_center_x + stripe_offset, 0.052, lane_z),
+                        Vector3(0.36, 0.014, 5.75), crosswalk_material, "CrosswalkZebraEastWest")
+
 func _make_village() -> void:
     var index := 0
     for x_index in range(LOT_CENTERS.size()):
@@ -550,7 +567,7 @@ func _build_market(center: Vector2) -> void:
     market_sign.emission_energy_multiplier = 0.8
     sign_glow_materials.append(market_sign)
     _box(root, Vector3(0, 4.25, -4.0), Vector3(3.2, 0.6, 0.16), market_sign, "MarketSign")
-    _create_accent_light(root, Vector3(0.0, 4.15, -4.55), Color("#ffbd68"), 0.52, 6.0)
+    _create_accent_light(root, Vector3(0.0, 4.15, -4.55), Color("#ffbd68"), 1.05, 8.2)
     for x in [-4.0, 0.0, 4.0]:
         _box(root, Vector3(x, 0.8, -5.8), Vector3(2.7, 1.3, 1.1), wood, "MarketStall")
         _box(root, Vector3(x, 1.55, -5.8), Vector3(3.0, 0.16, 1.4), awning, "MarketStallCanopy")
@@ -644,6 +661,10 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     glass.emission = window_color
     glass.emission_energy_multiplier = 0.95
     window_glow_materials.append(glass)
+    _create_accent_light(root, Vector3(0.0, height * 0.66, -depth * 0.5 - 0.30),
+        window_color, 0.88, 7.2)
+    _create_accent_light(root, Vector3(0.0, height * 0.66, depth * 0.5 + 0.30),
+        window_color, 0.88, 7.2)
 
     for side in [-1.0, 1.0]:
         var wx: float = side * width * 0.27
@@ -685,7 +706,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         sign_face.emission_energy_multiplier = 0.95
         sign_glow_materials.append(sign_face)
         _create_accent_light(root, Vector3(0.0, height * 0.78, -depth * 0.52 - 0.46),
-            sign_color, 0.46, 5.2)
+            sign_color, 0.98, 7.6)
         _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.15),
             Vector3(width * 0.66, 0.56, 0.20), sign_frame, "ShopSignFrame")
         _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.27),
@@ -957,8 +978,8 @@ func _make_lamps() -> void:
             for block_center in block_centers:
                 var yaw_x: float = 0.0 if side < 0.0 else PI
                 var yaw_z: float = -PI * 0.5 if side < 0.0 else PI * 0.5
-                lamp_specs.append({"position": Vector2(lane + side * 4.55, block_center), "yaw": yaw_x})
-                lamp_specs.append({"position": Vector2(block_center, lane + side * 4.55), "yaw": yaw_z})
+                lamp_specs.append({"position": Vector2(lane + side * 4.95, block_center), "yaw": yaw_x})
+                lamp_specs.append({"position": Vector2(block_center, lane + side * 4.95), "yaw": yaw_z})
 
     for i in lamp_specs.size():
         var spec: Dictionary = lamp_specs[i]
@@ -1033,12 +1054,116 @@ func _make_lamps() -> void:
         light.position = Vector3(0.68, 3.06, 0.0)
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
-        light.omni_range = 8.8
-        light.omni_attenuation = 1.35
-        light.light_specular = 0.28
+        light.omni_range = 12.8
+        light.omni_attenuation = 1.12
+        light.light_specular = 0.38
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
+
+func _make_traffic_lights() -> void:
+    var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
+    var housing_material := _mat(Color("#202827"), 0.46, 0.30)
+    var trim_material := _mat(Color("#66716c"), 0.48, 0.45)
+    var lanes: Array[float] = [-36.0, 0.0, 36.0]
+
+    for lane_x in lanes:
+        for lane_z in lanes:
+            for sx in [-1.0, 1.0]:
+                for sz in [-1.0, 1.0]:
+                    var root := Node3D.new()
+                    root.name = "TrafficSignal_%d_%d_%d_%d" % [
+                        int(lane_x), int(lane_z), int(sx), int(sz)
+                    ]
+                    root.position = Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
+
+                    var face_yaw: float
+                    var phase_offset: float
+                    if sx == sz:
+                        face_yaw = PI * 0.5 if sx < 0.0 else -PI * 0.5
+                        phase_offset = 0.0
+                    else:
+                        face_yaw = 0.0 if sz < 0.0 else PI
+                        phase_offset = 9.0
+                    root.rotation.y = face_yaw
+                    add_child(root)
+
+                    var base := CylinderMesh.new()
+                    base.top_radius = 0.10
+                    base.bottom_radius = 0.18
+                    base.height = 0.24
+                    base.radial_segments = 9
+                    _mesh(root, base, Vector3(0, 0.12, 0), trim_material, "SignalBase")
+
+                    var pole := CylinderMesh.new()
+                    pole.top_radius = 0.055
+                    pole.bottom_radius = 0.085
+                    pole.height = 2.65
+                    pole.radial_segments = 8
+                    _mesh(root, pole, Vector3(0, 1.45, 0), pole_material, "SignalPost")
+
+                    _box(root, Vector3(0, 2.72, 0), Vector3(0.52, 1.24, 0.38),
+                        housing_material, "ThreeAspectSignalHousing")
+                    _box(root, Vector3(0, 3.36, -0.02), Vector3(0.60, 0.10, 0.48),
+                        pole_material, "SignalTopCap")
+                    _box(root, Vector3(0, 2.08, -0.02), Vector3(0.60, 0.10, 0.48),
+                        pole_material, "SignalBottomCap")
+
+                    var red_material := _make_signal_emission_material(Color("#ff3434"))
+                    var amber_material := _make_signal_emission_material(Color("#ffb52f"))
+                    var green_material := _make_signal_emission_material(Color("#48f08a"))
+                    var red_bulb := _make_signal_bulb(root, Vector3(0, 3.12, -0.235), red_material, "RedSignalLens")
+                    var amber_bulb := _make_signal_bulb(root, Vector3(0, 2.72, -0.235), amber_material, "AmberSignalLens")
+                    var green_bulb := _make_signal_bulb(root, Vector3(0, 2.32, -0.235), green_material, "GreenSignalLens")
+
+                    for hood_y in [3.12, 2.72, 2.32]:
+                        _box(root, Vector3(0, hood_y + 0.14, -0.27),
+                            Vector3(0.39, 0.045, 0.16), housing_material, "SignalLensVisor")
+
+                    var point_light := OmniLight3D.new()
+                    point_light.position = Vector3(0, 2.72, -0.42)
+                    point_light.light_energy = 0.0
+                    point_light.omni_range = 4.2
+                    point_light.omni_attenuation = 1.25
+                    point_light.light_specular = 0.30
+                    point_light.shadow_enabled = false
+                    root.add_child(point_light)
+
+                    traffic_signal_groups.append({
+                        "red_material": red_material,
+                        "amber_material": amber_material,
+                        "green_material": green_material,
+                        "bulbs": [red_bulb, amber_bulb, green_bulb],
+                        "point_light": point_light,
+                        "position": root.global_position,
+                        "phase_offset": phase_offset
+                    })
+
+func _make_signal_emission_material(color: Color) -> StandardMaterial3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color.darkened(0.42)
+    material.roughness = 0.28
+    material.metallic = 0.05
+    material.emission_enabled = true
+    material.emission = color
+    material.emission_energy_multiplier = 0.10
+    return material
+
+func _make_signal_bulb(parent: Node3D, position: Vector3,
+        material: StandardMaterial3D, node_name: String) -> MeshInstance3D:
+    var bulb_mesh := SphereMesh.new()
+    bulb_mesh.radius = 0.125
+    bulb_mesh.height = 0.25
+    bulb_mesh.radial_segments = 10
+    bulb_mesh.rings = 6
+    var bulb := MeshInstance3D.new()
+    bulb.name = node_name
+    bulb.mesh = bulb_mesh
+    bulb.position = position
+    bulb.material_override = material
+    bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    parent.add_child(bulb)
+    return bulb
 
 func _make_street_furniture() -> void:
     var wood := _mat(Color("#765238"), 0.86)
@@ -1051,28 +1176,28 @@ func _make_street_furniture() -> void:
     var sign_color := _mat(Color("#41665f"), 0.78)
 
     # Benches are placed along the widened sidewalks, clear of lamp posts.
-    _make_bench(Vector3(-4.35, 0, -15), PI * 0.5, wood, dark_wood, metal)
-    _make_bench(Vector3(4.35, 0, 15), PI * 0.5, wood, dark_wood, metal)
-    _make_bench(Vector3(-15, 0, 4.35), 0.0, wood, dark_wood, metal)
-    _make_bench(Vector3(15, 0, -4.35), 0.0, wood, dark_wood, metal)
+    _make_bench(Vector3(-4.86, 0, -15), PI * 0.5, wood, dark_wood, metal)
+    _make_bench(Vector3(4.86, 0, 15), PI * 0.5, wood, dark_wood, metal)
+    _make_bench(Vector3(-15, 0, 4.86), 0.0, wood, dark_wood, metal)
+    _make_bench(Vector3(15, 0, -4.86), 0.0, wood, dark_wood, metal)
 
     # Raised flower beds add color at the corners of the central blocks.
-    _make_planter(Vector3(4.35, 0, -13), stone, soil, leaves)
-    _make_planter(Vector3(-4.35, 0, 13), stone, soil, leaves)
-    _make_planter(Vector3(-13, 0, -4.35), stone, soil, leaves)
-    _make_planter(Vector3(13, 0, 4.35), stone, soil, leaves)
+    _make_planter(Vector3(5.85, 0, -13), stone, soil, leaves)
+    _make_planter(Vector3(-5.85, 0, 13), stone, soil, leaves)
+    _make_planter(Vector3(-13, 0, -5.85), stone, soil, leaves)
+    _make_planter(Vector3(13, 0, 5.85), stone, soil, leaves)
 
     # Waste bins are near crossings, but not on the road's clear walking line.
-    _make_trash_bin(Vector3(-4.35, 0, -7.0), metal, stone)
-    _make_trash_bin(Vector3(4.35, 0, 7.0), metal, stone)
-    _make_trash_bin(Vector3(-7.0, 0, 4.35), metal, stone)
-    _make_trash_bin(Vector3(7.0, 0, -4.35), metal, stone)
+    _make_trash_bin(Vector3(-4.93, 0, -7.0), metal, stone)
+    _make_trash_bin(Vector3(4.93, 0, 7.0), metal, stone)
+    _make_trash_bin(Vector3(-7.0, 0, 4.93), metal, stone)
+    _make_trash_bin(Vector3(7.0, 0, -4.93), metal, stone)
 
     # Direction boards mark the approaches to the town center.
-    _make_wayfinding_sign(Vector3(-4.35, 0, -29), sign_color, sign_face, metal)
-    _make_wayfinding_sign(Vector3(4.35, 0, 29), sign_color, sign_face, metal)
-    _make_wayfinding_sign(Vector3(-29, 0, 4.35), sign_color, sign_face, metal)
-    _make_wayfinding_sign(Vector3(29, 0, -4.35), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(-5.35, 0, -29), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(5.35, 0, 29), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(-29, 0, 5.35), sign_color, sign_face, metal)
+    _make_wayfinding_sign(Vector3(29, 0, -5.35), sign_color, sign_face, metal)
 
 func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3) -> void:
     var body := StaticBody3D.new()
@@ -1308,10 +1433,10 @@ func _update_sun(delta: float) -> void:
     lamp_distances.sort()
     var active_lamp_distance := 0.0
     if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(11, lamp_distances.size() - 1)]
+        active_lamp_distance = lamp_distances[mini(15, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        lamp.light_energy = 0.48 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+        lamp.light_energy = 1.65 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
 
     var accent_distances: Array[float] = []
     for light in accent_lights:
@@ -1319,17 +1444,61 @@ func _update_sun(delta: float) -> void:
     accent_distances.sort()
     var active_accent_distance := 0.0
     if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(5, accent_distances.size() - 1)]
+        active_accent_distance = accent_distances[mini(13, accent_distances.size() - 1)]
     for light in accent_lights:
         var distance_to_player: float = light.global_position.distance_to(player.global_position)
         var source_energy: float = float(light.get_meta("night_energy", 0.0))
         light.light_energy = source_energy * night if distance_to_player <= active_accent_distance + 0.01 else 0.0
     if lamp_glow_material != null:
-        lamp_glow_material.emission_energy_multiplier = night * 1.8
+        lamp_glow_material.emission_energy_multiplier = night * 3.8
     for window_material in window_glow_materials:
-        window_material.emission_energy_multiplier = lerpf(0.08, 1.9, night)
+        window_material.emission_energy_multiplier = lerpf(0.10, 2.8, night)
     for sign_material in sign_glow_materials:
-        sign_material.emission_energy_multiplier = lerpf(0.10, 2.25, night)
+        sign_material.emission_energy_multiplier = lerpf(0.10, 3.0, night)
+
+    _update_traffic_signals(delta, night)
+
+func _update_traffic_signals(delta: float, night: float) -> void:
+    if traffic_signal_groups.is_empty():
+        return
+    traffic_signal_clock = fposmod(traffic_signal_clock + delta, 18.0)
+
+    var distances: Array[float] = []
+    for group in traffic_signal_groups:
+        var signal_position: Vector3 = group["position"]
+        distances.append(signal_position.distance_to(player.global_position))
+    distances.sort()
+    var active_distance := 0.0
+    if not distances.is_empty():
+        active_distance = distances[mini(7, distances.size() - 1)]
+
+    for group in traffic_signal_groups:
+        var phase: float = fposmod(
+            traffic_signal_clock + float(group["phase_offset"]), 18.0
+        )
+        var green_on: bool = phase < 7.0
+        var amber_on: bool = phase >= 7.0 and phase < 9.0
+        var red_on: bool = phase >= 9.0
+
+        var red_material: StandardMaterial3D = group["red_material"]
+        var amber_material: StandardMaterial3D = group["amber_material"]
+        var green_material: StandardMaterial3D = group["green_material"]
+        red_material.emission_energy_multiplier = 3.4 if red_on else 0.10
+        amber_material.emission_energy_multiplier = 3.4 if amber_on else 0.10
+        green_material.emission_energy_multiplier = 3.4 if green_on else 0.10
+
+        var point_light: OmniLight3D = group["point_light"]
+        var signal_position: Vector3 = group["position"]
+        var is_near: bool = signal_position.distance_to(player.global_position) <= active_distance + 0.01
+        if is_near:
+            point_light.light_color = (
+                Color("#48f08a") if green_on
+                else Color("#ffb52f") if amber_on
+                else Color("#ff3434")
+            )
+            point_light.light_energy = 0.72 * maxf(night, 0.28)
+        else:
+            point_light.light_energy = 0.0
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_name := "Box") -> MeshInstance3D:
     var mesh := BoxMesh.new()

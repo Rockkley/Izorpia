@@ -144,3 +144,14 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 60. **Street props:** streetlights have lantern housings, collars, braces and finials; benches use separate timber slats and metal supports; bins and planters have visible structure.
 61. **Mobile performance:** static additions remain in the existing material/chunk batching pass; point lights and character remain separate.
 62. **Device testing:** inspect facades, collision clearances, roof surfaces, lamp orientation and frame rate on the target Android device.
+
+
+## 0.6.0 traffic, lighting and pedestrian clearance pass
+
+63. **Crosswalks:** zebra markings are generated for all four approaches of the nine junctions, using separate raised bars above asphalt.
+64. **Traffic signals:** four three-aspect signal assemblies per intersection cycle red/amber/green in alternating phases. Active lenses have coloured local light sources; only the nearest eight traffic light sources are enabled.
+65. **Streetlamp intensity:** local-light energy increased from 0.48 to 1.65, range from 8.8 to 12.8 and the active nearby lamp budget to sixteen.
+66. **Window/sign lighting:** restored actual local point lights outside house windows and increased their energy/range. The active façade/sign light budget rises from six to fourteen.
+67. **Pedestrian clearance:** lamps, benches, bins, planters and wayfinding signs shifted toward the outer/building-side edges; the target clear walking strip is about one metre.
+68. **Flashlight motion:** an enabled beam has a small breathing sway at rest; entry and exit of reverse-facing mode both advance the light by a positive 180 degrees.
+69. **Verification:** inspect crosswalk coverage, signal timing, actual light spread, walking clearance, idle torch sway, both turn directions and mobile FPS on Android hardware.

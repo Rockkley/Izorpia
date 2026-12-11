@@ -280,20 +280,28 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
 
     var target_sway := 0.0
     if moving:
-        flashlight_sway_phase = fmod(
+        flashlight_sway_phase = fposmod(
             flashlight_sway_phase + delta * (10.5 if running else 7.2),
             TAU
         )
         target_sway = 0.17 if running else 0.11
+    elif flashlight.visible:
+        # A slow breathing rhythm keeps the enabled flashlight gently moving
+        # even when the character is standing still.
+        flashlight_sway_phase = fposmod(
+            flashlight_sway_phase + delta * 1.65,
+            TAU
+        )
+        target_sway = 0.045
+    else:
+        flashlight_sway_phase = fposmod(flashlight_sway_phase + delta * 0.7, TAU)
+
     flashlight_sway_strength = lerpf(
         flashlight_sway_strength,
         target_sway,
-        1.0 - exp(-delta * (8.0 if moving else 5.0))
+        1.0 - exp(-delta * (8.0 if moving else 3.5))
     )
 
-    # The reverse-facing button changes the sprite state immediately, but
-    # the flashlight follows a separate eased 180-degree turn over the same
-    # duration as the character turn animation.
     var facing_step: float = heading_steps + flashlight_facing_steps
     var facing_angle: float = (facing_step - 1.0) * PI / 4.0
     var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
@@ -302,14 +310,12 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     var sway_yaw: float = sin(flashlight_sway_phase) * flashlight_sway_strength
     var sway_pitch: float = cos(flashlight_sway_phase * 2.0) * flashlight_sway_strength * 0.48
     var sway_side: float = sin(flashlight_sway_phase) * flashlight_sway_strength * 0.20
-    var body_bob: float = absf(cos(flashlight_sway_phase * 2.0)) * flashlight_sway_strength * 0.22
+    var body_bob: float = (
+        absf(cos(flashlight_sway_phase * 2.0)) * flashlight_sway_strength * 0.22
+        if moving else 0.0
+    )
 
-    # Keep the emitter at the character's torso center. The beam is aimed from
-    # the sprite rather than a detached point in front of it; visible lateral,
-    # vertical and angular sway follows the walk/run cycle.
     flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 0.92 + body_bob, 0.0)
-    # SpotLight3D emits along local -Z, so yaw follows the player and the
-    # small pitch/yaw offsets create a restrained walk/run flashlight sway.
     flashlight.rotation = Vector3(-0.12 + sway_pitch, -facing_angle + sway_yaw, 0.0)
 
 func _update_flashlight_facing_animation(delta: float) -> void:
@@ -331,7 +337,7 @@ func _update_flashlight_facing_animation(delta: float) -> void:
         eased
     )
     if flashlight_facing_elapsed >= flashlight_facing_duration:
-        flashlight_facing_steps = flashlight_facing_target_steps
+        flashlight_facing_steps = fposmod(flashlight_facing_target_steps, 8.0)
         flashlight_facing_anim_active = false
 
 func _update_heading_animation(delta: float) -> void:
@@ -495,7 +501,7 @@ func toggle_facing_direction() -> void:
     facing_backward = not facing_backward
     camera_front = not camera_front
     flashlight_facing_from_steps = flashlight_facing_steps
-    flashlight_facing_target_steps = 4.0 if facing_backward else 0.0
+    flashlight_facing_target_steps = flashlight_facing_from_steps + 4.0
     flashlight_facing_elapsed = 0.0
     flashlight_facing_anim_active = true
     face_turn_from_frame = current_frame

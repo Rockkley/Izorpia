@@ -1,3 +1,15 @@
+## 0.6.0-prototype — Zebra crossings, animated traffic lights and clear pedestrian routes
+
+- Added zebra crossings to every approach of the nine town intersections, with six high-contrast stripes per crossing.
+- Added four detailed three-aspect traffic-signal assemblies per intersection. Red, amber and green lenses animate in alternating phases for perpendicular traffic flows; the active lens emits a coloured local light near the player.
+- Increased streetlamp brightness from 0.48 to 1.65 energy, range from 8.8 to 12.8 units and the active nearby lamp budget to sixteen. Bulb emission is stronger at night.
+- Restored real local lights outside illuminated windows and increased their strength/range. Window and shop-sign sources now illuminate a larger section of the street; fourteen nearby façade/sign sources can contribute at once.
+- Repositioned street lamps, benches, bins, planters and wayfinding signs toward the building-side edges of sidewalks to preserve a continuous walking route.
+- Added a subtle breathing sway to the enabled flashlight while the player is stationary.
+- Changed flashlight reverse-mode transitions to advance by a positive 180-degree turn both entering and leaving the “back” mode; the angle is wrapped after animation.
+- Increased Android prototype version to 0.6.0 (version code 17).
+- Validation: GDScript parsing, headless scene startup and ARM64 APK export must pass. Actual light spread, signal visibility, walkway clearance and mobile FPS still require device review.
+
 ## 0.5.0-prototype — Detailed stylized low-poly environment models
 
 - Rebuilt house facades with stone plinths, corner quoins, string courses, cornices, paneled doors, deep framed windows, shutters, louvres, mullions, flower boxes, wall sconces, downpipes and shopfront awnings.

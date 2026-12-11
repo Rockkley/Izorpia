@@ -1,3 +1,11 @@
+## 0.2.8-prototype — Android white-screen fix
+
+- Fixed the Android white-screen regression introduced by the 0.2.7 fullscreen post-processing pass. The vignette no longer samples the screen color/depth or writes an opaque fullscreen result; it blends a transparent tint over the rendered scene.
+- Replaced the custom depth-sampling blur with Godot 4.4.1's native CameraAttributesPractical depth-of-field, supported by the Mobile renderer. The focus follows the player; blur remains restrained with “ОЧКИ” enabled and increases when disabled.
+- Kept the daytime white vignette and expanding/darkening nighttime vignette.
+- Increased Android prototype version to 0.2.8 (version code 10).
+- Validation: GDScript parsing, headless scene start and Android APK export must pass. Actual Android display and blur strength still require device verification.
+
 ## 0.2.7-prototype — Smooth turn lighting, grounded shadow and depth-aware vision
 
 - The flashlight now eases through the reverse-facing 180° turn instead of snapping when the “Назад” control is tapped. Its beam direction follows the same smooth facing transition as the player; walk/run sway remains layered on top.

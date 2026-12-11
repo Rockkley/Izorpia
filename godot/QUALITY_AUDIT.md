@@ -60,3 +60,14 @@ CI validates the project with Godot's editor, launches the main scene headlessly
 26. **Illustrated world shading:** cached 3D materials use Godot's toon diffuse mode, no specular blob and a restrained rim accent. Pixel-art sprite textures remain unshaded and nearest-filtered.
 
 The five-minute world clock is a tuning choice for rapid prototype feedback, not a realistic time scale. CI can validate script parsing and scene startup, but cannot confirm whether the contact shadow visually meets the feet, whether the revised reverse run is smooth on device, or whether mobile shadow filtering is acceptable at the target frame rate.
+
+
+## 0.2.5 revision — character lighting, flashlight rig, camera pitch and pixel materials
+
+27. **Player night shading:** the character's Sprite3D now has `shaded=true`. Godot's SpriteBase3D `shaded` flag allows Light3D nodes in the environment to affect the sprite; nearest texture filtering and alpha-discard remain enabled so its pixel edges are preserved.
+28. **Flashlight mount and output:** the emitter is positioned 0.10 units forward at 1.08 units height, instead of 0.28/1.35. Energy is reduced from 3.0 to 1.7; range and cone width are also slightly reduced.
+29. **Gait-linked flashlight motion:** the aim update now uses actual movement state and walk/run mode. A low-amplitude oscillation controls yaw, pitch and emitter position; the running frequency/amplitude are higher than walking, and the motion fades out when idle.
+30. **Camera pitch control:** camera elevation is now parameterized in degrees (25°–60°, default 36°). The horizontal orbit distance is preserved while the vertical offset is derived from the selected elevation. The HUD exposes an HSlider and live numeric readout.
+31. **Pixel-art surface texture:** a generated 8×8 seamless ordered-dither image is attached as the albedo texture to cached procedural materials. Nearest filtering, mipmaps, repeated UVs, toon diffuse shading and restrained rim lighting create a consistent illustrated surface treatment without modifying the source sprite sheets or adding imported texture assets.
+
+Remaining device checks: confirm the lit player is dark enough at night but readable in the moving flashlight cone; confirm no light leaks through geometry; compare flashlight sway at walk/run and stop/start; test slider access with touch controls on narrow screens; assess whether the dither pattern scale looks like pixel-art texture rather than noise, and verify the extra albedo sampling does not cause unacceptable frame-time regression.

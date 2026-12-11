@@ -30,7 +30,7 @@ func _run() -> void:
 
     var lod_meshes: int = int(world.get("_lod_generated_meshes"))
     var lod_levels: int = int(world.get("_lod_generated_levels"))
-    if lod_meshes < 40 or lod_levels <= 0:
+    if lod_meshes < 40 or lod_meshes > 96 or lod_levels <= 0:
         push_error(
             "Actual city did not generate enough geometric LOD. meshes=%d levels=%d"
             % [lod_meshes, lod_levels]
@@ -90,7 +90,7 @@ func _run() -> void:
         quit(1)
         return
 
-    var flashlight := world.get_node("Player").get_node_or_null("SpotLight3D") as SpotLight3D
+    var flashlight := world.get_node("Player").get_node_or_null("PlayerFlashlight") as SpotLight3D
     var ground := world.get_node_or_null("Ground") as MeshInstance3D
     var road := world.get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
     if flashlight == null or (flashlight.light_cull_mask & 1) == 0:

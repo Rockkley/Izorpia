@@ -1,6 +1,6 @@
 ## 1.8.0 — smoother startup, shadows, flashlight and far-field optics
 
-- Reduced startup LOD work: only substantial merged meshes (1,024+ triangles) receive runtime simplification. Distant chunks are merged in the background without synchronous LOD generation, so CPU-heavy simplification no longer competes with the first minutes of gameplay. No scenery is deleted or omitted.
+- Reduced startup LOD work: only the nearest 96 substantial merged batches receive runtime simplification (512+ triangles). All other near batches keep their original full geometry, and distant chunks are merged in the background without synchronous LOD generation. No scenery is deleted or omitted.
 - Distant background batches keep their geometry and shadow casting. The merge remains incremental, with two groups handled per frame.
 - Directional sun rotation now updates every rendered frame, while expensive sky/local-light selection remains on its throttled update. This removes the visible 0.35-second stepping in house shadows.
 - Explicitly aligned the flashlight light mask with the layer used by grass, asphalt and merged world geometry; added runtime checks for the ground and road diffuse-light response.

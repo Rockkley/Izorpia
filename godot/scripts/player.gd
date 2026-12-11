@@ -109,6 +109,7 @@ func _ready() -> void:
     _create_shadow_proxy()
 
     flashlight = SpotLight3D.new()
+    flashlight.name = "PlayerFlashlight"
     flashlight.position = Vector3(0.0, 0.92, 0.025)
     flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
     flashlight.light_energy = 2.9

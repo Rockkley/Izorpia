@@ -19,6 +19,7 @@ const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 54.0
 const STATIC_INITIAL_RADIUS := 78.0
+const STATIC_INITIAL_LOD_BUDGET := 96
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -2427,9 +2428,9 @@ func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
     # Count indices/vertices directly; get_faces() allocates a second, flattened
     # vertex array for every one of the 1,899 merged city meshes.
     var source_triangles: int = _mesh_triangle_count(source_mesh)
-    # Simplifying very small merged chunks costs more CPU than the saved
-    # triangles justify. Keep LOD generation for genuinely substantial batches.
-    if source_triangles < 1024:
+    # Simplifying small merged chunks costs more CPU than the saved triangles.
+    # Keep LOD for medium/large geometry; the startup pass also has a hard cap.
+    if source_triangles < 512:
         _lod_mesh_cache[cache_key] = source_mesh
         return source_mesh
 
@@ -2575,7 +2576,10 @@ func _combine_static_geometry() -> Dictionary:
         var group_key: String = String(entry["key"])
         var group: Dictionary = groups[group_key]
         if float(entry["distance"]) <= STATIC_INITIAL_RADIUS:
-            _merge_static_group(group_key, group)
+            # Spend the startup simplification budget only on the nearest
+            # substantial batches. Remaining meshes keep their complete geometry.
+            var generate_initial_lod: bool = _lod_generated_meshes < STATIC_INITIAL_LOD_BUDGET
+            _merge_static_group(group_key, group, generate_initial_lod)
             initial_group_count += 1
             if initial_group_count % 8 == 0:
                 _set_loading_progress("Подготовка ближайших кварталов...", 0.95)
@@ -2584,8 +2588,9 @@ func _combine_static_geometry() -> Dictionary:
             remaining_groups[group_key] = group
 
     _static_initial_batch_count = _static_batch_count
-    print("STATIC_INITIAL_READY batches=%d total_groups=%d remaining_groups=%d source_meshes=%d" % [
-        _static_initial_batch_count, _static_merge_total_groups, remaining_groups.size(), total_meshes
+    print("STATIC_INITIAL_READY batches=%d total_groups=%d remaining_groups=%d source_meshes=%d lod_meshes=%d lod_budget=%d" % [
+        _static_initial_batch_count, _static_merge_total_groups, remaining_groups.size(), total_meshes,
+        _lod_generated_meshes, STATIC_INITIAL_LOD_BUDGET
     ])
     if remaining_groups.is_empty():
         _static_merge_complete = true

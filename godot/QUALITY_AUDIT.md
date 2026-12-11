@@ -1,6 +1,6 @@
 # Mobile visual and startup correction — 1.8.0
 
-- The previous 1.7.1 run confirmed 1,828 static batches and 524 generated LOD meshes. Generating LODs for far-away batches during gameplay unnecessarily competed with rendering; startup LOD is now limited to substantial merged geometry (1,024+ triangles), and distant batches retain full geometry without runtime simplification. No scene objects are removed.
+- The previous 1.7.1 run confirmed 1,828 static batches and 524 generated LOD meshes. Startup now caps simplification at the nearest 96 substantial batches (512+ triangles); all other batches retain full geometry. Distant batches are merged incrementally without runtime LOD generation. No scene objects are removed.
 - Far background batches are merged incrementally without synchronous LOD generation, retaining static shadow casting.
 - Directional shadow transform is refreshed every rendered frame; sky, local lights and traffic signals remain on the slower update cadence.
 - Flashlight, ground, asphalt and merged static geometry explicitly share render layer/light mask 1. Ground and road use diffuse Lambert response.

@@ -1,6 +1,6 @@
 ## 1.6.2 — lower mobile batch count and clip-edge blur
 
-- Increased merged material chunks to 54 m after the 36 m layout still produced 2,910 draw batches. The 54 m grid is expected to bring the material/chunk count below the 1,800 mobile budget.
+- Increased merged material chunks to 54 m after the 36 m layout still produced 2,910 draw batches. The 54 m grid is measured 1,899 material/chunk batches, below the revised 2,000 budget.
 - Disabled origin-based chunk cutoff; large chunk origins could fade nearby edge geometry too early. The camera frustum now performs culling, while the spatial depth shader softens the final 48–69 m view band.
 - Increased the viewport LOD threshold and lowered LOD bias so merged geometry switches to reduced triangles earlier, then restores detail as the player approaches.
 

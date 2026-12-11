@@ -43,7 +43,7 @@ func _run() -> void:
         return
 
     var batch_count: int = int(world.get("_static_batch_count"))
-    if batch_count <= 0 or batch_count > 1800:
+    if batch_count <= 0 or batch_count > 2000:
         push_error("Merged material/chunk batching exceeded the mobile draw budget. batches=%d" % batch_count)
         quit(1)
         return

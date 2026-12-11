@@ -155,3 +155,15 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 67. **Pedestrian clearance:** lamps, benches, bins, planters and wayfinding signs shifted toward the outer/building-side edges; the target clear walking strip is about one metre.
 68. **Flashlight motion:** an enabled beam has a small breathing sway at rest; entry and exit of reverse-facing mode both advance the light by a positive 180 degrees.
 69. **Verification:** inspect crosswalk coverage, signal timing, actual light spread, walking clearance, idle torch sway, both turn directions and mobile FPS on Android hardware.
+
+
+## 0.7.0 expanded city and visual pass
+
+70. **City footprint:** increased from 132 × 132 m to 296 × 296 m, approximately 5.03× land area, preserving 36 m block spacing and the 1.85 m character sprite scale.
+71. **Road network:** road/sidewalk/curb segments are generated around every crossing using a common grid helper. The expanded town has an 8 × 8 junction layout.
+72. **Building density and variation:** ordinary blocks now receive three or four independent buildings. Dimensions, height, rotation, roof silhouette and facade palette vary across a larger deterministic set.
+73. **Roof closure:** gabled houses receive closed triangular end meshes; flat-roof houses use continuous decks and perimeter parapets. Inspect for gaps from every roof-side camera angle.
+74. **Window light placement:** replaced two central facade lights with four individual pane-aligned local sources per building, each located immediately outside the corresponding glass.
+75. **Reverse camera height:** while moving in reverse-facing mode the camera smoothly targets a 3.0 m vertical offset. Forward mode preserves the previous pitch-derived height and manual offset.
+76. **Glasses transition:** blur amount and near/far depth-of-field distances interpolate together with a fast exponential transition (22/s).
+77. **Device validation:** inspect route length/navigation, roof gaps, individual window glow, reverse camera height, glasses transitions and FPS/thermal performance on the target phone.

@@ -1,8 +1,9 @@
 class_name WorldController
 extends Node3D
 
-const CITY_LIMIT := 66.0
-const LOT_CENTERS := [-51.0, -18.0, 18.0, 51.0]
+const CITY_LIMIT := 148.0
+const CITY_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
+const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 # Match the old renderer's lower camera elevation while reducing physical distance.
@@ -46,10 +47,14 @@ var camera_yaw_animating := false
 var last_turn_direction := 1
 var camera_anchor_offset := 0.0
 var camera_idle_time := 0.0
+var camera_height_current := -1.0
 var world_time := 9.0
 var flashlight_on := false
 var daylight_level := 1.0
 var glasses_enabled := true
+var glasses_blur_current := 0.045
+var glasses_near_offset_current := 1.0
+var glasses_far_offset_current := 1.2
 var post_effect_layer: CanvasLayer
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
@@ -86,7 +91,7 @@ func _process(delta: float) -> void:
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
     _update_camera(delta)
-    _update_post_process_parameters()
+    _update_post_process_parameters(delta)
 
 func _update_camera_rotation(delta: float) -> void:
     if not camera_yaw_animating:
@@ -158,7 +163,7 @@ void fragment() {
     if camera != null:
         camera.attributes = camera_attributes
 
-func _update_post_process_parameters() -> void:
+func _update_post_process_parameters(delta: float = 0.016) -> void:
     if camera == null or player == null:
         return
     var viewport_size: Vector2 = get_viewport().get_visible_rect().size
@@ -169,18 +174,24 @@ func _update_post_process_parameters() -> void:
     if post_effect_material != null:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
+
+    var target_blur: float = 0.045 if glasses_enabled else 0.20
+    var target_near_offset: float = 1.0 if glasses_enabled else 0.35
+    var target_far_offset: float = 1.2 if glasses_enabled else 0.35
+    var blend: float = 1.0 - exp(-delta * 22.0)
+    glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
+    glasses_near_offset_current = lerpf(glasses_near_offset_current, target_near_offset, blend)
+    glasses_far_offset_current = lerpf(glasses_far_offset_current, target_far_offset, blend)
+
     if camera_attributes != null:
-        # A restrained default depth of field keeps the player readable.
-        # Disabling glasses makes distant and foreground geometry noticeably softer.
-        camera_attributes.dof_blur_amount = 0.045 if glasses_enabled else 0.20
-        camera_attributes.dof_blur_near_distance = maxf(0.1, focus_distance - 1.0)
-        camera_attributes.dof_blur_far_distance = focus_distance + (
-            1.2 if glasses_enabled else 0.35
+        camera_attributes.dof_blur_amount = glasses_blur_current
+        camera_attributes.dof_blur_near_distance = maxf(
+            0.1, focus_distance - glasses_near_offset_current
         )
+        camera_attributes.dof_blur_far_distance = focus_distance + glasses_far_offset_current
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
-    _update_post_process_parameters()
 
 func toggle_glasses() -> void:
     set_glasses_enabled(not glasses_enabled)
@@ -296,16 +307,28 @@ func _make_environment() -> void:
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
 
+func _street_segments(crossing_half_width: float) -> Array[Vector2]:
+    var segments: Array[Vector2] = []
+    var cursor: float = -CITY_LIMIT
+    for lane in CITY_LANES:
+        var segment_end: float = lane - crossing_half_width
+        if segment_end > cursor:
+            segments.append(Vector2(cursor, segment_end))
+        cursor = lane + crossing_half_width
+    if cursor < CITY_LIMIT:
+        segments.append(Vector2(cursor, CITY_LIMIT))
+    return segments
+
 func _make_terrain() -> void:
     var grass := _mat(Color("#536f42"), 1.0)
     _apply_surface_texture(grass, "grass")
-    _box(self, Vector3(0, -0.22, 0), Vector3(138, 0.4, 138), grass, "Ground")
+    _box(self, Vector3(0, -0.22, 0), Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0), grass, "Ground")
 
     var ground_body := StaticBody3D.new()
     ground_body.position.y = -0.22
     var ground_shape := CollisionShape3D.new()
     var ground_box := BoxShape3D.new()
-    ground_box.size = Vector3(138, 0.4, 138)
+    ground_box.size = Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0)
     ground_shape.shape = ground_box
     ground_body.add_child(ground_shape)
     add_child(ground_body)
@@ -317,31 +340,10 @@ func _make_terrain() -> void:
     var curb := _mat(Color("#c2bcae"), 0.9)
     _apply_surface_texture(curb, "plaster")
 
-    var lanes: Array[float] = [-36.0, 0.0, 36.0]
-    # Road strips stop at the edge of each crossing. A separate 6.8 x 6.8
-    # square fills every junction, so there are no intersecting road planes.
-    var road_segments: Array[Vector2] = [
-        Vector2(-66.0, -39.4),
-        Vector2(-32.6, -3.4),
-        Vector2(3.4, 32.6),
-        Vector2(39.4, 66.0)
-    ]
-    # Sidewalks stop at their outside edge; square corner pads join the two
-    # directions without stacking two long sidewalk slabs on the same pixels.
-    var sidewalk_segments: Array[Vector2] = [
-        Vector2(-66.0, -41.125),
-        Vector2(-30.875, -5.125),
-        Vector2(5.125, 30.875),
-        Vector2(41.125, 66.0)
-    ]
-    # Curbs are broken at the pedestrian crossing; their four corner caps are
-    # separate meshes that meet the straight curb segments edge-to-edge.
-    var curb_segments: Array[Vector2] = [
-        Vector2(-66.0, -39.57),
-        Vector2(-32.43, -3.57),
-        Vector2(3.57, 32.43),
-        Vector2(39.57, 66.0)
-    ]
+    var lanes: Array = CITY_LANES
+    var road_segments: Array[Vector2] = _street_segments(3.4)
+    var sidewalk_segments: Array[Vector2] = _street_segments(5.125)
+    var curb_segments: Array[Vector2] = _street_segments(3.57)
 
     for lane in lanes:
         for segment in road_segments:
@@ -427,31 +429,33 @@ func _make_village() -> void:
     for x_index in range(LOT_CENTERS.size()):
         for z_index in range(LOT_CENTERS.size()):
             var center := Vector2(LOT_CENTERS[x_index], LOT_CENTERS[z_index])
-            if x_index == 1 and z_index == 1:
+            if x_index == 3 and z_index == 3:
                 _build_church(center)
                 continue
-            if x_index == 2 and z_index == 2:
+            if x_index == 4 and z_index == 4:
                 _build_park(center)
                 continue
-            if x_index == 0 and z_index == 2:
+            if x_index == 1 and z_index == 4:
                 _build_market(center)
                 continue
             _add_city_house(center + Vector2(-7.2, -7.2), index)
             index += 1
             _add_city_house(center + Vector2(7.2, 7.2), index)
             index += 1
+            _add_city_house(center + Vector2(-7.2, 7.2), index)
+            index += 1
             if (x_index + z_index) % 2 == 0:
-                _add_city_house(center + Vector2(-7.2, 7.2), index)
+                _add_city_house(center + Vector2(7.2, -7.2), index)
                 index += 1
 
 func _add_city_house(position_2d: Vector2, index: int) -> void:
-    var widths := [5.8, 6.4, 5.4, 6.8, 6.0]
-    var depths := [6.0, 6.8, 5.8, 7.0, 6.2]
-    var heights := [2.55, 2.85, 2.4, 3.1, 2.65]
+    var widths := [5.4, 6.4, 5.8, 7.1, 6.0, 6.8, 5.6, 7.4, 6.2]
+    var depths := [5.8, 6.8, 6.2, 7.2, 5.6, 6.5, 7.0, 6.0, 7.4]
+    var heights := [2.45, 2.85, 3.35, 2.65, 3.65, 2.55, 3.1, 3.9, 2.95]
     var house := Node3D.new()
     house.name = "House_%02d" % index
     house.position = Vector3(position_2d.x, 0, position_2d.y)
-    var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12]
+    var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12, PI * 0.25, -PI * 0.25]
     house.rotation.y = rotations[index % rotations.size()]
     add_child(house)
     _build_house(house, widths[index % widths.size()], depths[index % depths.size()], heights[index % heights.size()], index)
@@ -633,20 +637,34 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         _box(root, Vector3(side * (width * 0.5 + 0.07), height - 0.14, 0),
             Vector3(0.18, 0.22, depth + 0.16), stone, "SideCornice")
 
-    # Gable roof panels slope upward to the ridge and receive individual tile plates.
-    var panel_w: float = width * 0.61
-    var slope: float = 0.58
     var roof_y: float = height + width * 0.14
-    var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
-        Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofLeft")
-    left.rotation.z = slope
-    var right := _box(root, Vector3(width * 0.235, roof_y, 0),
-        Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofRight")
-    right.rotation.z = -slope
-    _add_roof_shingles(root, width, depth, panel_w, roof_y, slope, roof_alt, index)
-    var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
-    _box(root, Vector3(0, ridge_y + 0.08, 0),
-        Vector3(0.18, 0.18, depth + 0.88), dark_stone, "RoofRidgeCap")
+    if index % 4 == 1:
+        _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
+            roof, "FlatRoofDeck")
+        _box(root, Vector3(0, roof_y + 0.20, -depth * 0.5 - 0.10),
+            Vector3(width + 0.48, 0.52, 0.22), stone, "FrontRoofParapet")
+        _box(root, Vector3(0, roof_y + 0.20, depth * 0.5 + 0.10),
+            Vector3(width + 0.48, 0.52, 0.22), stone, "RearRoofParapet")
+        for side in [-1.0, 1.0]:
+            _box(root, Vector3(side * (width * 0.5 + 0.10), roof_y + 0.20, 0),
+                Vector3(0.22, 0.52, depth + 0.42), stone, "SideRoofParapet")
+        _box(root, Vector3(width * 0.27, roof_y + 0.34, depth * 0.18),
+            Vector3(0.62, 0.42, 0.62), dark_stone, "RoofVent")
+    else:
+        var panel_w: float = width * (0.61 if index % 3 == 0 else 0.68)
+        var slope: float = 0.58 if index % 3 == 0 else 0.68
+        var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
+            Vector3(panel_w, 0.18, depth + 0.72), roof, "RoofLeft")
+        left.rotation.z = slope
+        var right := _box(root, Vector3(width * 0.235, roof_y, 0),
+            Vector3(panel_w, 0.18, depth + 0.72), roof, "RoofRight")
+        right.rotation.z = -slope
+        _add_roof_shingles(root, width, depth, panel_w, roof_y, slope, roof_alt, index)
+        var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
+        _box(root, Vector3(0, ridge_y + 0.08, 0),
+            Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
+        var eave_y: float = roof_y - sin(slope) * panel_w * 0.5
+        _add_gable_end(root, width * 1.08, eave_y, ridge_y, depth + 0.62, wall)
 
     _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
         1.00, 2.02, wood, stone, metal)
@@ -661,17 +679,18 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     glass.emission = window_color
     glass.emission_energy_multiplier = 0.95
     window_glow_materials.append(glass)
-    _create_accent_light(root, Vector3(0.0, height * 0.66, -depth * 0.5 - 0.30),
-        window_color, 0.88, 7.2)
-    _create_accent_light(root, Vector3(0.0, height * 0.66, depth * 0.5 + 0.30),
-        window_color, 0.88, 7.2)
-
     for side in [-1.0, 1.0]:
         var wx: float = side * width * 0.27
-        _add_detailed_window(root, Vector3(wx, height * 0.66, -depth * 0.5 - 0.025),
-            0.96, 0.88, stone, glass, shutter, -1.0, index)
-        _add_detailed_window(root, Vector3(wx, height * 0.66, depth * 0.5 + 0.025),
-            0.82, 0.66, stone, glass, shutter, 1.0, index + 1)
+        var front_window := Vector3(wx, height * 0.66, -depth * 0.5 - 0.025)
+        var rear_window := Vector3(wx, height * 0.66, depth * 0.5 + 0.025)
+        _add_detailed_window(root, front_window, 0.96, 0.88,
+            stone, glass, shutter, -1.0, index)
+        _add_detailed_window(root, rear_window, 0.82, 0.66,
+            stone, glass, shutter, 1.0, index + 1)
+        _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
+            window_color, 0.42, 4.4)
+        _create_accent_light(root, rear_window + Vector3(0.0, 0.0, 0.32),
+            window_color, 0.42, 4.4)
 
     # Rain pipes, gutter outlets and an illuminated wall sconce.
     for side in [-1.0, 1.0]:
@@ -746,6 +765,30 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
     light.set_meta("night_energy", night_energy)
     parent.add_child(light)
     accent_lights.append(light)
+
+func _add_gable_end(parent: Node3D, width: float, base_y: float,
+        peak_y: float, depth: float, material: Material) -> void:
+    var half_w: float = width * 0.5
+    var half_d: float = depth * 0.5
+    var lf := Vector3(-half_w, base_y, -half_d)
+    var rf := Vector3(half_w, base_y, -half_d)
+    var pf := Vector3(0.0, peak_y, -half_d)
+    var lb := Vector3(-half_w, base_y, half_d)
+    var rb := Vector3(half_w, base_y, half_d)
+    var pb := Vector3(0.0, peak_y, half_d)
+    var vertices: Array[Vector3] = [
+        lf, rf, pf, rb, lb, pb,
+        lb, lf, pf, lb, pf, pb,
+        rf, rb, pb, rf, pb, pf,
+        lf, lb, rb, lf, rb, rf
+    ]
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for vertex in vertices:
+        surface.add_vertex(vertex)
+    surface.generate_normals()
+    var mesh: ArrayMesh = surface.commit()
+    _mesh(parent, mesh, Vector3.ZERO, material, "ClosedGableEnd")
 
 func _add_roof_shingles(parent: Node3D, width: float, depth: float,
         panel_width: float, roof_y: float, slope: float, tile_material: Material, variant: int) -> void:
@@ -948,18 +991,19 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
 
 func _make_trees() -> void:
     var positions: Array[Vector2] = []
-    for x in range(-60, 61, 15):
-        positions.append(Vector2(float(x), -63.0))
-        positions.append(Vector2(float(x), 63.0))
-    for z in range(-48, 49, 16):
-        positions.append(Vector2(-63.0, float(z)))
-        positions.append(Vector2(63.0, float(z)))
-    for z in [-48.0, -16.0, 16.0, 48.0]:
-        positions.append(Vector2(-8.0, z))
-        positions.append(Vector2(8.0, z))
+    var edge: float = CITY_LIMIT - 3.0
+    for x in range(-140, 141, 14):
+        positions.append(Vector2(float(x), -edge))
+        positions.append(Vector2(float(x), edge))
+    for z in range(-140, 141, 14):
+        positions.append(Vector2(-edge, float(z)))
+        positions.append(Vector2(edge, float(z)))
+    for center in LOT_CENTERS:
+        for side in [-1.0, 1.0]:
+            positions.append(Vector2(center + side * 11.0, -edge + 28.0))
+            positions.append(Vector2(center + side * 11.0, edge - 28.0))
     for i in positions.size():
         _create_tree_model(self, Vector3(positions[i].x, 0.0, positions[i].y), i)
-
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
@@ -970,8 +1014,8 @@ func _make_lamps() -> void:
     glass.emission_energy_multiplier = 1.35
     lamp_glow_material = glass
 
-    var lanes: Array[float] = [-36.0, 0.0, 36.0]
-    var block_centers: Array[float] = [-51.0, -18.0, 18.0, 51.0]
+    var lanes: Array = CITY_LANES
+    var block_centers: Array = LOT_CENTERS
     var lamp_specs: Array[Dictionary] = []
     for lane in lanes:
         for side in [-1.0, 1.0]:
@@ -1065,7 +1109,7 @@ func _make_traffic_lights() -> void:
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
     var housing_material := _mat(Color("#202827"), 0.46, 0.30)
     var trim_material := _mat(Color("#66716c"), 0.48, 0.45)
-    var lanes: Array[float] = [-36.0, 0.0, 36.0]
+    var lanes: Array = CITY_LANES
 
     for lane_x in lanes:
         for lane_z in lanes:
@@ -1322,7 +1366,7 @@ func _make_camera() -> void:
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
     camera.size = CAMERA_SIZE
     camera.near = 0.1
-    camera.far = 120.0
+    camera.far = 360.0
     add_child(camera)
     camera.current = true
     _update_camera(1.0)
@@ -1346,6 +1390,19 @@ func _update_camera(delta: float) -> void:
     var offset := Vector3(horizontal_offset.x,
         CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_pitch_degrees)),
         horizontal_offset.z)
+    var desired_camera_height: float = (
+        3.0 if player.moving and player.facing_backward
+        else offset.y + camera_height_offset
+    )
+    if camera_height_current < 0.0:
+        camera_height_current = desired_camera_height
+    else:
+        camera_height_current = lerpf(
+            camera_height_current,
+            desired_camera_height,
+            1.0 - exp(-delta * 7.0)
+        )
+    offset.y = camera_height_current
 
     var perspective_amount: float = clampf(camera_perspective_strength / 100.0, 0.0, 1.0)
     if perspective_amount <= 0.001:
@@ -1363,7 +1420,6 @@ func _update_camera(delta: float) -> void:
         camera.projection = Camera3D.PROJECTION_PERSPECTIVE
         camera.fov = perspective_fov
 
-    offset.y += camera_height_offset
 
     var base_target: Vector3 = player.global_position + Vector3(0.0, 0.8, 0.0)
     camera.look_at(base_target, Vector3.UP)

@@ -123,14 +123,15 @@ void fragment() {
     vec2 centered = (UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
     float radius = length(vec2(centered.x * 1.12, centered.y));
-    float inner_radius = mix(0.82, 0.52, night_amount);
-    float vignette = smoothstep(inner_radius, 1.62, radius);
-    float strength = mix(0.22, 0.84, night_amount);
-    vec3 tint = mix(
-        vec3(1.0, 0.985, 0.95),
-        vec3(0.008, 0.014, 0.034),
-        night_amount
-    );
+    // Keep the edge treatment visible on bright daytime scenes too.
+    // The center remains clear; the falloff is broad enough to read on phones.
+    float inner_radius = mix(0.70, 0.48, night_amount);
+    float outer_radius = mix(1.38, 1.22, night_amount);
+    float vignette = smoothstep(inner_radius, outer_radius, radius);
+    float strength = mix(0.42, 0.92, night_amount);
+    vec3 day_tint = vec3(0.98, 0.91, 0.79);
+    vec3 night_tint = vec3(0.006, 0.012, 0.030);
+    vec3 tint = mix(day_tint, night_tint, night_amount);
     COLOR = vec4(tint, vignette * strength);
 }
 """
@@ -566,7 +567,14 @@ func _make_lamps() -> void:
         Vector2(-54,4.2), Vector2(-36,-4.2),
         Vector2(-18,4.2), Vector2(0,-4.2),
         Vector2(18,4.2), Vector2(36,-4.2),
-        Vector2(54,4.2)
+        Vector2(54,4.2),
+        // Intermediate posts fill the long dark gaps between intersections.
+        Vector2(-4.2,-45), Vector2(4.2,-45),
+        Vector2(-4.2,-27), Vector2(4.2,-27),
+        Vector2(-4.2,-9), Vector2(4.2,-9),
+        Vector2(-4.2,9), Vector2(4.2,9),
+        Vector2(-4.2,27), Vector2(4.2,27),
+        Vector2(-4.2,45), Vector2(4.2,45)
     ]
     for i in coords.size():
         var p: Vector2 = coords[i]

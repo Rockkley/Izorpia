@@ -106,16 +106,19 @@ func _ready() -> void:
 func _create_shadow_proxy() -> void:
     # A low-poly 3D silhouette casts a real directional shadow. It follows the
     # same sun direction and intensity as all other world objects.
-    var capsule := CapsuleMesh.new()
-    capsule.radius = 0.23
-    capsule.height = 1.62
-    capsule.radial_segments = 8
-    capsule.rings = 4
+    # A flattened ground-level caster produces a compact, directional
+    # contact shadow instead of a tall capsule's detached grey-looking blob.
+    var shadow_mesh := SphereMesh.new()
+    shadow_mesh.radius = 0.34
+    shadow_mesh.height = 0.12
+    shadow_mesh.radial_segments = 12
+    shadow_mesh.rings = 4
 
     shadow_proxy = MeshInstance3D.new()
     shadow_proxy.name = "PlayerShadowCaster"
-    shadow_proxy.mesh = capsule
-    shadow_proxy.position.y = 0.82
+    shadow_proxy.mesh = shadow_mesh
+    shadow_proxy.position = Vector3(0.0, 0.075, 0.0)
+    shadow_proxy.scale = Vector3(1.15, 0.55, 0.78)
     shadow_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
     shadow_proxy.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
     add_child(shadow_proxy)
@@ -517,6 +520,10 @@ func set_world_illumination(daylight: float) -> void:
     # against the dark world. Light sources can still illuminate the shaded
     # sprite because this is an albedo tint, not an unlit overlay.
     sprite.modulate = Color("#26334d").lerp(Color.WHITE, day_amount)
+    # Do not submit the player shadow caster to the scene at night. This avoids
+    # residual contact marks when the directional sun is below the horizon.
+    if shadow_proxy != null:
+        shadow_proxy.visible = day_amount > 0.025
 
 func set_flashlight(enabled: bool) -> void:
     if flashlight:

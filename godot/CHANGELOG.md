@@ -1,3 +1,14 @@
+## 0.3.0-prototype — Stronger vignette, denser lamps and corrected player shadow
+
+- Increased daytime vignette contrast and widened the edge falloff so it remains visible on mobile displays; nighttime edges become broader and darker.
+- Replaced the tall player shadow caster with a flattened ground-level 3D caster. It follows the directional sun and is removed from rendering when daylight fades, preventing a grey contact mark at night.
+- Increased street-lamp coverage from 21 to 33 posts by filling long gaps along the main avenue. Bulbs remain emissive; only the eight nearest point lights illuminate geometry to bound mobile cost.
+- Kept the existing six-color window and sign emission palette, driven by the day/night cycle.
+- Confirmed camera pitch defaults to 25° and the HUD slider reaches 0°.
+- Confirmed the reverse-facing exit animation uses the mirrored turn frames so its visual rotation direction matches entry.
+- Increased Android prototype version to 0.3.0 (version code 12).
+- Validation: CI parsing, headless scene startup and ARM64 APK export required; target-device appearance and shadow behavior still need verification.
+
 ## 0.2.9-prototype — Night lighting, daylight-correct shadows and illustrated surfaces
 
 - Made the screen vignette visibly present during daytime and substantially stronger at night, using a ColorRect UV gradient with a wider falloff.

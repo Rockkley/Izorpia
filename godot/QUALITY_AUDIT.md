@@ -107,3 +107,11 @@ Remaining device checks: confirm the lit player is dark enough at night but read
 35. **Camera pitch UI:** the existing top-center slider and numeric degree readout are retained unchanged.
 
 The albedo tint is a controlled night adaptation, not a replacement for actual shadow reception. The sprite remains a shaded 3D surface; direct lights can still illuminate it. Verify that the flashlight beam reaches the character's feet/body in the desired way and that the night tint does not crush sprite detail on the target display.
+
+
+## 0.3.0 follow-up validation
+46. **Vignette readability:** daytime edge wash increased and night falloff broadened; verify on low-brightness Android displays.
+47. **Player shadow:** flattened shadow-only ground caster follows the sun and is hidden when daylight is near zero; inspect sunrise/sunset and confirm no grey night mark.
+48. **Street-light density:** increased from 21 to 33 lamp posts; only the eight nearest point lights are enabled to control mobile lighting cost.
+49. **Camera pitch:** default 25°, adjustable from 0° through 60°.
+50. **Reverse-facing turn:** exit animation is horizontally mirrored relative to entry.

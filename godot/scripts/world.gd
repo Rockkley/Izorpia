@@ -224,7 +224,7 @@ void fragment() {
     vec3 tint = mix(day_tint, night_tint, night_amount);
 
     float blur_radius = far_field * (9.0 + glasses_blur * 1.25);
-    vec2 px = SCREEN_PIXEL_SIZE * blur_radius;
+    vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
     vec3 softened = center * 0.28;
     softened += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.18;

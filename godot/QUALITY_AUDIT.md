@@ -1,3 +1,15 @@
+# Mobile visual correction and diagnostics — 1.9.0
+
+- Removed all displaced-sampling/ghost-image code. The glasses switch controls blur intensity only.
+- Reconstruct view-space distance with `INV_PROJECTION_MATRIX` instead of an assumed linear depth formula. The depth blur ramp is 48–73 m, just inside the 74 m far plane.
+- A low-intensity haze blend is limited to 59–74 m. Global Environment fog remains disabled.
+- Daytime white vignette is removed.
+- Flashlight has a 26-degree core plus a 42-degree low-energy soft penumbra; both use light mask 1 and follow the same aim. Grass/asphalt and merged geometry use render layer 1.
+- A runtime logger writes JSON-lines samples every second to `user://diagnostics`, including average/max frame time, FPS, process/physics time, draw calls, rendered object/primitive counts, memory, startup phase timing, player/camera state, flashlight and ground masks/material response, sun/shadow state, LOD counts and static merge progress. Severe frame spikes are captured as separate events.
+- The HUD button `КОПИРОВАТЬ ЛОГ` flushes the current file and copies the complete log to the system clipboard for sharing.
+- CI validates logger creation and startup events, view-space depth shader, no ghost path, removed day vignette, and both flashlight cones.
+- CI cannot verify on-device visual lighting, shadow appearance, Android frame pacing or clipboard behavior on every OEM ROM. The session log will provide device measurements rather than relying on Linux CI estimates.
+
 # Mobile visual and startup correction — 1.8.0
 
 - The previous 1.7.1 run confirmed 1,828 static batches and 524 generated LOD meshes. Startup now caps simplification at the nearest 96 substantial batches (512+ triangles); all other batches retain full geometry. Distant batches are merged incrementally without runtime LOD generation. No scene objects are removed.

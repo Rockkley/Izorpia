@@ -28,6 +28,7 @@ var animation_frame: int = 0
 var animation_accumulator: float = 0.0
 var moving: bool = false
 var flashlight: SpotLight3D
+var flashlight_ground_fill: SpotLight3D
 var sprite: Sprite3D
 var shadow_proxy: MeshInstance3D
 var local_light_fill: OmniLight3D
@@ -116,14 +117,27 @@ func _ready() -> void:
     flashlight.spot_range = 9.0
     flashlight.spot_angle = 26.0
     flashlight.spot_attenuation = 0.72
-    # Remove the asphalt specular hotspot so the beam reads as diffuse light.
     flashlight.light_specular = 0.0
-    # World surfaces and merged batches are on layer 1. Set this explicitly so
-    # the beam cannot silently miss them after geometry is combined.
     flashlight.light_cull_mask = 1
     flashlight.visible = false
     flashlight.shadow_enabled = false
     add_child(flashlight)
+
+    # A low-energy wider penumbra fills beam edges while the 26-degree core
+    # remains the visually dominant cone.
+    flashlight_ground_fill = SpotLight3D.new()
+    flashlight_ground_fill.name = "PlayerFlashlightSoftFill"
+    flashlight_ground_fill.position = flashlight.position
+    flashlight_ground_fill.rotation = flashlight.rotation
+    flashlight_ground_fill.light_energy = 0.48
+    flashlight_ground_fill.spot_range = 8.5
+    flashlight_ground_fill.spot_angle = 42.0
+    flashlight_ground_fill.spot_attenuation = 1.15
+    flashlight_ground_fill.light_specular = 0.0
+    flashlight_ground_fill.light_cull_mask = 1
+    flashlight_ground_fill.shadow_enabled = false
+    flashlight_ground_fill.visible = false
+    add_child(flashlight_ground_fill)
 
 func initialize_visuals() -> void:
     # Physics stays disabled until WorldController has built terrain collision.
@@ -374,6 +388,9 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
 
     flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 1.00 + body_bob, 0.0)
     flashlight.rotation = Vector3(-0.58 + sway_pitch, -facing_angle + sway_yaw, 0.0)
+    if flashlight_ground_fill != null:
+        flashlight_ground_fill.position = flashlight.position
+        flashlight_ground_fill.rotation = flashlight.rotation
 
 func _update_flashlight_facing_animation(delta: float) -> void:
     if not flashlight_facing_anim_active:
@@ -599,3 +616,5 @@ func set_local_light(color: Color, energy: float) -> void:
 func set_flashlight(enabled: bool) -> void:
     if flashlight:
         flashlight.visible = enabled
+    if flashlight_ground_fill:
+        flashlight_ground_fill.visible = enabled

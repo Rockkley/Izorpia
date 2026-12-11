@@ -91,10 +91,15 @@ func _run() -> void:
         return
 
     var flashlight := world.get_node("Player").get_node_or_null("PlayerFlashlight") as SpotLight3D
+    var flashlight_fill := world.get_node("Player").get_node_or_null("PlayerFlashlightSoftFill") as SpotLight3D
     var ground := world.get_node_or_null("Ground") as MeshInstance3D
     var road := world.get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
     if flashlight == null or (flashlight.light_cull_mask & 1) == 0:
         push_error("Flashlight does not illuminate world render layer 1.")
+        quit(1)
+        return
+    if flashlight_fill == null or (flashlight_fill.light_cull_mask & 1) == 0 or flashlight_fill.spot_angle <= flashlight.spot_angle:
+        push_error("Soft flashlight penumbra is missing or narrower than the core beam.")
         quit(1)
         return
     if ground == null or road == null or (ground.layers & flashlight.light_cull_mask) == 0 or (road.layers & flashlight.light_cull_mask) == 0:
@@ -137,32 +142,48 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_start")) > 32.0:
+    if float(post_material.get_shader_parameter("depth_blur_start")) > 49.0:
         push_error("Streaming-boundary blur starts too far away.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_end")) < 67.0:
+    if float(post_material.get_shader_parameter("depth_blur_end")) < 72.0:
         push_error("Streaming-boundary blur ends before the culling edge.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("day_vignette_strength")) > 0.08:
-        push_error("Daytime vignette is still too strong.")
-        quit(1)
-        return
-    if float(post_material.get_shader_parameter("glasses_blur_scale")) < 0.55 or float(post_material.get_shader_parameter("glasses_blur_scale")) > 0.70:
-        push_error("Glasses defocus is not balanced for blur over double vision.")
-        quit(1)
-        return
-    if float(post_material.get_shader_parameter("double_vision_strength")) > 0.035:
-        push_error("Double-vision echo is too strong.")
-        quit(1)
-        return
-    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.07 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.10:
+    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.035 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.055:
         push_error("Far-boundary haze is missing or too strong.")
+        quit(1)
+        return
+    var shader_code: String = post_material.shader.code
+    if shader_code.contains("ghost") or shader_code.contains("double_vision"):
+        push_error("Post-processing still contains a displaced duplicate-image effect.")
+        quit(1)
+        return
+    if not shader_code.contains("INV_PROJECTION_MATRIX"):
+        push_error("Depth blur does not reconstruct view-space distance from the actual depth buffer.")
+        quit(1)
+        return
+    if shader_code.contains("day_vignette"):
+        push_error("Daytime white vignette should be completely removed.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("glasses_blur_scale")) < 0.35 or float(post_material.get_shader_parameter("glasses_blur_scale")) > 0.50:
+        push_error("Glasses OFF defocus strength is outside its target range.")
         quit(1)
         return
     if float(post_material.get_shader_parameter("glasses_blur")) > 0.05:
         push_error("Glasses should start ON.")
+        quit(1)
+        return
+
+    var logger := world.get_node_or_null("DiagnosticsLogger")
+    if logger == null or String(logger.call("get_log_path")).is_empty():
+        push_error("Runtime diagnostics log was not created.")
+        quit(1)
+        return
+    var initial_log: String = String(logger.call("get_log_text"))
+    if not initial_log.contains("SESSION_START") or not initial_log.contains("WORLD_READY"):
+        push_error("Runtime diagnostics log is missing session or startup markers.")
         quit(1)
         return
 

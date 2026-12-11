@@ -19,6 +19,7 @@ var buttons: Dictionary = {}
 var touch_buttons: Dictionary = {}
 var fps_panel: PanelContainer
 var fps_label: Label
+var diagnostics_button: Button
 var interaction_message: Label
 var interaction_message_time: float = 0.0
 var loading_overlay: Control
@@ -139,6 +140,7 @@ func _build_ui() -> void:
 
     _build_camera_pitch_control()
     _build_fps_counter()
+    _build_diagnostics_button()
     root.resized.connect(_layout_controls)
     _layout_controls()
     _build_loading_overlay()
@@ -284,6 +286,37 @@ func _build_loading_overlay() -> void:
     loading_bar.show_percentage = false
     loading_bar.custom_minimum_size = Vector2(250.0, 18.0)
     stack.add_child(loading_bar)
+
+func _build_diagnostics_button() -> void:
+    diagnostics_button = Button.new()
+    diagnostics_button.name = "CopyDiagnosticsLog"
+    diagnostics_button.text = "КОПИРОВАТЬ ЛОГ"
+    diagnostics_button.focus_mode = Control.FOCUS_NONE
+    diagnostics_button.custom_minimum_size = Vector2(138.0, 30.0)
+    diagnostics_button.add_theme_font_size_override("font_size", 10)
+    diagnostics_button.add_theme_color_override("font_color", Color("#f4eed7"))
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color(0.035, 0.075, 0.065, 0.92)
+    normal.border_color = Color(0.68, 0.78, 0.66, 0.62)
+    normal.set_border_width_all(1)
+    normal.set_corner_radius_all(7)
+    diagnostics_button.add_theme_stylebox_override("normal", normal)
+    var hover := normal.duplicate()
+    hover.bg_color = Color(0.10, 0.20, 0.14, 0.98)
+    diagnostics_button.add_theme_stylebox_override("hover", hover)
+    root.add_child(diagnostics_button)
+    diagnostics_button.pressed.connect(_on_copy_diagnostics_pressed)
+
+
+func _on_copy_diagnostics_pressed() -> void:
+    if world == null:
+        return
+    var path: String = world.copy_diagnostics_to_clipboard()
+    if path.is_empty():
+        show_interaction_message("Не удалось прочитать диагностический лог.")
+    else:
+        show_interaction_message("Лог скопирован. Вставь его сообщением в чат.")
+
 
 func _build_camera_pitch_control() -> void:
     pitch_panel = PanelContainer.new()
@@ -483,6 +516,9 @@ func _layout_controls() -> void:
     if fps_panel != null:
         fps_panel.position = Vector2(margin, margin + light_diameter + 8.0)
         fps_panel.size = Vector2(126.0, 30.0)
+    if diagnostics_button != null:
+        diagnostics_button.position = Vector2(margin, margin + light_diameter + 43.0)
+        diagnostics_button.size = Vector2(138.0, 30.0)
 
     if pitch_panel != null:
         var panel_width: float = minf(320.0, maxf(180.0, w - margin * 2.0))

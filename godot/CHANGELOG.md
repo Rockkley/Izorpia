@@ -1,3 +1,15 @@
+## 1.9.0 — depth-correct blur and runtime diagnostics
+
+- Removed the displaced/ghost image effect entirely. No double vision is generated in either glasses state; glasses OFF adds only depth-aware optical defocus.
+- Replaced the hand-written depth conversion with view-space reconstruction through `INV_PROJECTION_MATRIX`. This uses the actual GPU depth buffer for both orthographic and perspective camera modes.
+- Always-on boundary blur ramps from 48 to 73 m, immediately before the 74 m camera far plane. A very weak localized haze tint is limited to 59–74 m; global Environment fog remains disabled.
+- Removed the daytime white vignette rather than merely reducing its strength.
+- Preserved the narrow 26-degree flashlight core and added a softer, wider 42-degree edge-fill cone, sharing the same aiming animation and world render-layer mask.
+- Added a one-second runtime diagnostics sampler under `user://diagnostics`. It records startup phases, frame-time averages/maxima, slow/severe frames, FPS, CPU/physics timings, draw calls, render object/primitive counts, memory, player/camera positions, flashlight state/masks, road/grass material modes, day/night state, shadows, LOD and background merge progress.
+- Added an in-game **КОПИРОВАТЬ ЛОГ** button. It copies the complete session log to the Android clipboard so it can be pasted into this chat; the original file is retained in the app's private diagnostics folder.
+- CI checks depth reconstruction, absence of ghost/double-vision shader paths, removed daytime vignette, flashlight penumbra, and session-log startup events.
+- Device FPS and visual appearance still require on-device review; the log is intended to identify the real cause of remaining frame drops or lighting gaps.
+
 ## 1.8.0 — smoother startup, shadows, flashlight and far-field optics
 
 - Reduced startup LOD work: only the nearest 96 substantial merged batches receive runtime simplification (512+ triangles). All other near batches keep their original full geometry, and distant chunks are merged in the background without synchronous LOD generation. No scenery is deleted or omitted.

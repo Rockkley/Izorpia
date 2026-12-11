@@ -63,6 +63,7 @@ var glasses_blur_current := 0.0
 var post_effect_layer: MeshInstance3D
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
+var diagnostics_logger: Node
 
 # Static environment meshes are combined into material- and location-based
 # batches after generation, limiting draw calls without losing coarse culling.
@@ -93,6 +94,10 @@ var _current_interactable: Node3D
 
 func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
+    diagnostics_logger = (load("res://scripts/diagnostics.gd") as Script).new()
+    diagnostics_logger.name = "DiagnosticsLogger"
+    add_child(diagnostics_logger)
+    diagnostics_logger.call("start_session", self)
     # Switch to lower polygon levels sooner on mobile; detail is restored
     # automatically as projected mesh size increases while the player moves closer.
     get_viewport().mesh_lod_threshold = 12.0
@@ -109,7 +114,7 @@ func _ready() -> void:
 
     _set_loading_progress("Загрузка анимаций персонажа...", 0.04)
     await player.initialize_visuals()
-    print("LOAD_PHASE name=player_visuals seconds=%.2f" % (float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0))
+    _record_load_phase("player_visuals", _load_started_usec)
 
     _set_loading_progress("Подготовка освещения и материалов...", 0.10)
     _make_environment()
@@ -119,19 +124,19 @@ func _ready() -> void:
 
     var phase_started_usec := Time.get_ticks_usec()
     await _make_terrain()
-    print("LOAD_PHASE name=terrain seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    _record_load_phase("terrain", phase_started_usec)
     phase_started_usec = Time.get_ticks_usec()
     await _make_village()
-    print("LOAD_PHASE name=village seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    _record_load_phase("village", phase_started_usec)
     phase_started_usec = Time.get_ticks_usec()
     await _make_trees()
-    print("LOAD_PHASE name=trees seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    _record_load_phase("trees", phase_started_usec)
     phase_started_usec = Time.get_ticks_usec()
     await _make_lamps()
-    print("LOAD_PHASE name=lamps seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    _record_load_phase("lamps", phase_started_usec)
     phase_started_usec = Time.get_ticks_usec()
     await _make_traffic_lights()
-    print("LOAD_PHASE name=traffic_lights seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    _record_load_phase("traffic_lights", phase_started_usec)
 
     _set_loading_progress("Расстановка объектов...", 0.88)
     _make_street_furniture()
@@ -162,6 +167,14 @@ func _ready() -> void:
     print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=%d scene_children=%d" % [
         load_seconds, _static_initial_batch_count, remaining_static_groups.size(), get_child_count()
     ])
+    _record_diagnostic_event("WORLD_READY", {
+        "load_seconds": load_seconds,
+        "initial_batches": _static_initial_batch_count,
+        "remaining_groups": remaining_static_groups.size(),
+        "scene_children": get_child_count(),
+        "source_meshes": _static_mesh_instances.size(),
+        "lod_meshes": _lod_generated_meshes
+    })
     if remaining_static_groups.is_empty():
         _static_merge_complete = true
     else:
@@ -170,6 +183,97 @@ func _ready() -> void:
 func _set_loading_progress(message: String, progress: float) -> void:
     if is_instance_valid(loading_hud):
         loading_hud.call("set_loading_progress", message, clampf(progress, 0.0, 1.0))
+    _record_diagnostic_event("LOAD_PROGRESS", {"message": message, "progress": clampf(progress, 0.0, 1.0)})
+
+
+func _record_load_phase(phase_name: String, phase_started_usec: int) -> void:
+    var seconds := float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0
+    print("LOAD_PHASE name=%s seconds=%.2f" % [phase_name, seconds])
+    _record_diagnostic_event("LOAD_PHASE", {"name": phase_name, "seconds": seconds})
+
+
+func _record_diagnostic_event(event_name: String, fields: Dictionary = {}) -> void:
+    if is_instance_valid(diagnostics_logger):
+        diagnostics_logger.call("record_event", event_name, fields)
+
+
+func copy_diagnostics_to_clipboard() -> String:
+    if not is_instance_valid(diagnostics_logger):
+        return ""
+    var log_text: String = String(diagnostics_logger.call("get_log_text"))
+    if log_text.is_empty():
+        return ""
+    DisplayServer.clipboard_set(log_text)
+    return String(diagnostics_logger.call("get_log_path"))
+
+
+func get_diagnostics_snapshot() -> Dictionary:
+    var flashlight_info: Dictionary = {}
+    var ground_layers := 0
+    var road_layers := 0
+    var ground_diffuse := -1
+    var road_diffuse := -1
+    var ground := get_node_or_null("Ground") as MeshInstance3D
+    var road := get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
+    if is_instance_valid(ground):
+        ground_layers = ground.layers
+        var ground_material := ground.material_override as StandardMaterial3D
+        if ground_material != null:
+            ground_diffuse = ground_material.diffuse_mode
+    if is_instance_valid(road):
+        road_layers = road.layers
+        var road_material := road.material_override as StandardMaterial3D
+        if road_material != null:
+            road_diffuse = road_material.diffuse_mode
+
+    if player != null and is_instance_valid(player.flashlight):
+        var beam: SpotLight3D = player.flashlight
+        flashlight_info = {
+            "enabled": beam.visible, "energy": beam.light_energy,
+            "range": beam.spot_range, "angle_deg": beam.spot_angle,
+            "light_mask": beam.light_cull_mask,
+            "position": str(beam.global_position),
+            "direction": str(-beam.global_transform.basis.z.normalized())
+        }
+        if is_instance_valid(player.flashlight_ground_fill):
+            var fill: SpotLight3D = player.flashlight_ground_fill
+            flashlight_info["fill_enabled"] = fill.visible
+            flashlight_info["fill_energy"] = fill.light_energy
+            flashlight_info["fill_angle_deg"] = fill.spot_angle
+            flashlight_info["fill_mask"] = fill.light_cull_mask
+
+    var active_lamps := 0
+    for lamp in lamps:
+        if is_instance_valid(lamp) and lamp.light_energy > 0.01:
+            active_lamps += 1
+    var active_accents := 0
+    for light in accent_lights:
+        if is_instance_valid(light) and light.light_energy > 0.01:
+            active_accents += 1
+    return {
+        "world_time": world_time, "daylight": daylight_level,
+        "player_position": str(player.global_position) if player != null else "n/a",
+        "camera_position": str(camera.global_position) if is_instance_valid(camera) else "n/a",
+        "camera_projection": camera.projection if is_instance_valid(camera) else -1,
+        "camera_far": camera.far if is_instance_valid(camera) else -1.0,
+        "flashlight": flashlight_info, "ground_layers": ground_layers,
+        "road_layers": road_layers, "ground_diffuse_mode": ground_diffuse,
+        "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
+        "active_accent_lights": active_accents, "total_lamps": lamps.size(),
+        "total_accent_lights": accent_lights.size(), "static_batches": _static_batch_count,
+        "static_shadow_batches": _static_shadow_batch_count,
+        "initial_static_batches": _static_initial_batch_count,
+        "merge_complete": _static_merge_complete, "merge_total_groups": _static_merge_total_groups,
+        "lod_meshes": _lod_generated_meshes, "lod_levels": _lod_generated_levels,
+        "interactables": get_tree().get_nodes_in_group("world_interactable").size(),
+        "sun_rotation": str(sun.rotation_degrees) if is_instance_valid(sun) else "n/a",
+        "sun_shadows": sun.shadow_enabled if is_instance_valid(sun) else false,
+        "sun_shadow_distance": sun.directional_shadow_max_distance if is_instance_valid(sun) else -1.0,
+        "fog_enabled": world_environment.fog_enabled if is_instance_valid(world_environment) else false,
+        "boundary_blur_start": float(post_effect_material.get_shader_parameter("depth_blur_start")) if is_instance_valid(post_effect_material) else -1.0,
+        "boundary_blur_end": float(post_effect_material.get_shader_parameter("depth_blur_end")) if is_instance_valid(post_effect_material) else -1.0,
+        "glasses_blur": glasses_blur_current, "scene_children": get_child_count()
+    }
 
 func _process(delta: float) -> void:
     if not _world_initialized:
@@ -216,19 +320,13 @@ render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_dis
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
+uniform float glasses_blur = 0.0;
+uniform float glasses_blur_scale = 0.42;
+uniform float depth_blur_start = 48.0;
+uniform float depth_blur_end = 73.0;
+uniform float boundary_haze_strength = 0.045;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
-uniform float camera_near = 0.1;
-uniform float camera_far = 74.0;
-uniform bool camera_perspective = false;
-uniform float depth_blur_start = 30.0;
-uniform float depth_blur_end = 68.0;
-uniform float glasses_blur = 0.0;
-uniform float glasses_blur_scale = 0.62;
-uniform float double_vision_strength = 0.025;
-uniform float boundary_haze_strength = 0.085;
-uniform float day_vignette_strength = 0.055;
-uniform float night_vignette_strength = 0.88;
 
 void vertex() {
     POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -236,31 +334,24 @@ void vertex() {
 
 void fragment() {
     float raw_depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
-    float safe_near = max(camera_near, 0.001);
-    float safe_far = max(camera_far, safe_near + 0.1);
-    float view_distance = camera_perspective
-        ? (safe_near * safe_far) / (safe_near + raw_depth * (safe_far - safe_near))
-        : safe_far - raw_depth * (safe_far - safe_near);
-    float depth_valid = step(0.00001, raw_depth);
-    // The streaming boundary is always softened, independently of glasses mode.
-    float edge_field = smoothstep(depth_blur_start, depth_blur_end, view_distance) * depth_valid;
-    // Glasses OFF intentionally defocuses the world behind the player, not the player sprite.
-    float glasses_field = smoothstep(7.0, 19.0, view_distance) * depth_valid;
+    vec2 ndc_xy = SCREEN_UV * 2.0 - 1.0;
+    vec4 view_position = INV_PROJECTION_MATRIX * vec4(ndc_xy, raw_depth, 1.0);
+    float view_distance = abs(view_position.z / max(abs(view_position.w), 0.000001));
+    float depth_valid = step(0.000001, raw_depth);
+
+    // Always-on blur runs through the final view band before the 74 m far plane.
+    float edge_field = smoothstep(depth_blur_start, depth_blur_end, view_distance);
+    float glasses_field = smoothstep(8.0, 22.0, view_distance);
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
-    float blur_mix = clamp(max(edge_field * 0.96, glasses_field * glasses_amount * 0.90), 0.0, 0.98);
+    float blur_mix = clamp(max(edge_field * 0.98, glasses_field * glasses_amount * 0.86), 0.0, 0.98);
+    blur_mix *= depth_valid;
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
     float radius = length(vec2(centered.x * 1.12, centered.y));
-    float inner_radius = mix(0.70, 0.48, night_amount);
-    float outer_radius = mix(1.38, 1.22, night_amount);
-    float vignette = smoothstep(inner_radius, outer_radius, radius);
-    float strength = mix(day_vignette_strength, night_vignette_strength, night_amount);
-    vec3 day_tint = vec3(0.98, 0.91, 0.79);
-    vec3 night_tint = vec3(0.006, 0.012, 0.030);
-    vec3 tint = mix(day_tint, night_tint, night_amount);
+    float night_vignette = smoothstep(0.48, 1.22, radius) * night_amount * 0.88;
 
-    float blur_radius = edge_field * 26.0 + glasses_field * glasses_amount * 34.0;
+    float blur_radius = edge_field * 30.0 + glasses_field * glasses_amount * 20.0;
     vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
     vec3 softened = center * 0.20;
@@ -274,21 +365,13 @@ void fragment() {
     softened += texture(screen_texture, SCREEN_UV - vec2(px.x, px.y)).rgb * 0.08;
     vec3 scene_color = mix(center, softened, blur_mix);
 
-    // Keep a barely visible displaced echo, while making defocus the dominant
-    // no-glasses effect instead of a conspicuous double image.
-    vec3 ghost = texture(screen_texture, SCREEN_UV + vec2(px.x * 0.25, 0.0)).rgb;
-    float ghost_mix = glasses_field * glasses_amount * double_vision_strength;
-    scene_color = mix(scene_color, ghost, ghost_mix);
-
-    // Localized aerial perspective only at the far draw boundary. This is not
-    // Environment fog and does not wash out nearby streets or the whole city.
-    float haze_field = smoothstep(50.0, 72.0, view_distance) * depth_valid;
-    vec3 haze_day = vec3(0.54, 0.62, 0.58);
-    vec3 haze_night = vec3(0.025, 0.040, 0.070);
-    vec3 haze_color = mix(haze_day, haze_night, night_amount);
+    // Restrained atmospheric perspective only in the final distance band.
+    // Environment fog remains disabled for the rest of the city.
+    float haze_field = smoothstep(59.0, 74.0, view_distance) * depth_valid;
+    vec3 haze_color = mix(vec3(0.54, 0.62, 0.58), vec3(0.025, 0.040, 0.070), night_amount);
     scene_color = mix(scene_color, haze_color, haze_field * boundary_haze_strength);
-
-    ALBEDO = mix(scene_color, tint, vignette * strength);
+    scene_color = mix(scene_color, vec3(0.006, 0.010, 0.020), night_vignette);
+    ALBEDO = scene_color;
     ALPHA = 1.0;
 }
 """
@@ -299,17 +382,11 @@ void fragment() {
     # returns null for shader defaults until a value is assigned.
     post_effect_material.set_shader_parameter("night_amount", 0.0)
     post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
-    post_effect_material.set_shader_parameter("camera_near", camera.near)
-    post_effect_material.set_shader_parameter("camera_far", camera.far)
-    post_effect_material.set_shader_parameter("camera_perspective", camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
-    post_effect_material.set_shader_parameter("depth_blur_start", 30.0)
-    post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+    post_effect_material.set_shader_parameter("depth_blur_end", 73.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
-    post_effect_material.set_shader_parameter("glasses_blur_scale", 0.62)
-    post_effect_material.set_shader_parameter("double_vision_strength", 0.025)
-    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.085)
-    post_effect_material.set_shader_parameter("day_vignette_strength", 0.055)
-    post_effect_material.set_shader_parameter("night_vignette_strength", 0.88)
+    post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
+    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.045)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
     # spatial quad, which can read both screen and depth textures on Mobile.
@@ -342,15 +419,9 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
     if post_effect_material != null:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
-        post_effect_material.set_shader_parameter("camera_near", camera.near)
-        post_effect_material.set_shader_parameter("camera_far", camera.far)
-        post_effect_material.set_shader_parameter(
-            "camera_perspective",
-            camera.projection == Camera3D.PROJECTION_PERSPECTIVE
-        )
-        post_effect_material.set_shader_parameter("depth_blur_start", 30.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
+        post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 73.0)
 
 
 
@@ -2503,6 +2574,7 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     batch.name = "StaticMergedBatch_%s" % key
     batch.mesh = optimized_mesh
     batch.layers = 1
+    batch.add_to_group("static_merged_batch")
     batch.material_override = material
     batch.set_meta("background_lod_deferred", not generate_lod)
     batch.position = origin
@@ -2592,6 +2664,11 @@ func _combine_static_geometry() -> Dictionary:
         _static_initial_batch_count, _static_merge_total_groups, remaining_groups.size(), total_meshes,
         _lod_generated_meshes, STATIC_INITIAL_LOD_BUDGET
     ])
+    _record_diagnostic_event("STATIC_INITIAL_READY", {
+        "batches": _static_initial_batch_count, "total_groups": _static_merge_total_groups,
+        "remaining_groups": remaining_groups.size(), "source_meshes": total_meshes,
+        "lod_meshes": _lod_generated_meshes, "lod_budget": STATIC_INITIAL_LOD_BUDGET
+    })
     if remaining_groups.is_empty():
         _static_merge_complete = true
     return remaining_groups
@@ -2624,3 +2701,8 @@ func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
         _static_batch_count, _static_shadow_batch_count, _lod_generated_meshes,
         _lod_generated_levels, elapsed
     ])
+    _record_diagnostic_event("STATIC_MERGE_COMPLETE", {
+        "batches": _static_batch_count, "shadow_batches": _static_shadow_batch_count,
+        "lod_meshes": _lod_generated_meshes, "lod_levels": _lod_generated_levels,
+        "seconds": elapsed
+    })

@@ -5,6 +5,10 @@ extends CharacterBody3D
 @export var run_speed: float = 4.25
 
 const SPRITE_HEIGHT: float = 1.85
+const WORLD_HALF_EXTENT: float = 148.0
+const RESPAWN_EDGE_MARGIN: float = 5.0
+const FALL_RECOVERY_HEIGHT: float = -4.0
+const RESPAWN_POSITION := Vector3(0.0, 1.15, 0.0)
 const WALK_FPS: float = 24.0
 const RUN_FPS: float = 30.0
 const ROTATION_BASE_TIME: float = 0.36
@@ -102,9 +106,9 @@ func _ready() -> void:
     add_child(flashlight)
 
 func initialize_visuals() -> void:
+    # Physics stays disabled until WorldController has built terrain collision.
     await _load_original_sheets()
     _update_sprite(false)
-    set_physics_process(true)
 
 func _create_shadow_proxy() -> void:
     # The old flattened sphere sat almost entirely inside the pavement and
@@ -233,7 +237,37 @@ func _alpha_bounds(image: Image) -> Rect2i:
     # Image.get_used_rect() is native code and avoids a costly GDScript pixel scan.
     return image.get_used_rect()
 
+func _is_outside_world() -> bool:
+    return (
+        global_position.y < FALL_RECOVERY_HEIGHT
+        or absf(global_position.x) > WORLD_HALF_EXTENT + RESPAWN_EDGE_MARGIN
+        or absf(global_position.z) > WORLD_HALF_EXTENT + RESPAWN_EDGE_MARGIN
+    )
+
+func _recover_to_start() -> void:
+    global_position = RESPAWN_POSITION
+    velocity = Vector3.ZERO
+    moving = false
+    actions["walk"] = false
+    actions["run"] = false
+    heading_from_steps = 0.0
+    heading_steps = 0.0
+    heading_target_steps = 0.0
+    heading_elapsed = 0.0
+    heading_anim_active = false
+    face_turn_active = false
+    face_turn_blocks_movement = false
+    side_turn_active = false
+    side_turn_uses_movement_sheet = false
+    animation_frame = 0
+    animation_accumulator = 0.0
+    if sprite != null and not direction_frames.is_empty():
+        _update_sprite(false)
+    push_warning("Player fell outside the playable area; moved back to the starting point.")
+
 func _physics_process(delta: float) -> void:
+    if _is_outside_world():
+        _recover_to_start()
     _update_heading_animation(delta)
     _update_turn_animations(delta)
     _update_flashlight_facing_animation(delta)

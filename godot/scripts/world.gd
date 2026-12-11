@@ -101,7 +101,7 @@ func _ready() -> void:
     _make_street_furniture()
     await get_tree().process_frame
 
-    _set_loading_progress("Оптимизация геометрии...", 0.92)
+    _set_loading_progress("Группировка одинаковых моделей...", 0.92)
     await _combine_static_geometry()
 
     _make_camera()
@@ -1813,12 +1813,16 @@ func _combine_static_geometry() -> void:
         if transforms.is_empty():
             continue
 
+        var source_mesh: Mesh = group["mesh"]
+        var group_material: Material = group["material"]
+        var group_origin: Vector3 = group["origin"]
         var multi_mesh := MultiMesh.new()
         multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
-        multi_mesh.mesh = group["mesh"] as Mesh
+        multi_mesh.mesh = source_mesh
         multi_mesh.instance_count = transforms.size()
         for index in transforms.size():
-            multi_mesh.set_instance_transform(index, transforms[index] as Transform3D)
+            var instance_transform: Transform3D = transforms[index]
+            multi_mesh.set_instance_transform(index, instance_transform)
 
         # Generous chunk bounds include overhangs from roofs and foliage while
         # retaining spatial culling between neighboring chunks.
@@ -1830,8 +1834,8 @@ func _combine_static_geometry() -> void:
         var batch := MultiMeshInstance3D.new()
         batch.name = "StaticMultiBatch_%s" % key
         batch.multimesh = multi_mesh
-        batch.material_override = group["material"] as Material
-        batch.position = group["origin"] as Vector3
+        batch.material_override = group_material
+        batch.position = group_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
         add_child(batch)
 

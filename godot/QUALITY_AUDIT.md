@@ -178,3 +178,12 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 82. The loading overlay reports the active generation phase and progress; the HUD displays smoothed FPS and frame time after launch.
 83. Existing static batch size, city geometry, materials, textures, active light budgets and shadow settings are unchanged.
 84. CI cannot measure real cold-start time, frame pacing, thermal throttling or memory use on the target Android device. Those require an install-and-launch test on that device.
+
+
+## 0.9.0 geometry instancing and recovery
+
+86. **Static geometry path:** removed the SurfaceTool vertex append/commit loop from startup. Primitive meshes are canonicalized by stored shape properties, then identical mesh/material pairs are instanced in 36 m spatial chunks using MultiMeshInstance3D.
+87. **Visual preservation:** no detail mesh is deleted or downscaled. Per-instance transforms preserve node position, rotation and scale. Per-instance material overrides and shadow casting remain enabled. MultiMesh bounds are padded around each chunk for roof/tree overhangs.
+88. **Player startup race:** physics is now left disabled after sprite-sheet initialization. WorldController enables the player only after terrain collision and the entire playable scene are constructed.
+89. **Fall recovery:** when Y drops below -4 m or horizontal position exceeds the 158 m playable boundary, the controller resets position to (0, 1.15, 0), velocity, movement buttons and turn state.
+90. **Verification limitation:** headless startup and APK export cannot prove target-GPU MultiMesh rendering/culling or device performance. Confirm material appearance, shadows, chunk-edge culling and forced-fall recovery on Android.

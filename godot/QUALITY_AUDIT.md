@@ -195,3 +195,16 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 92. **Respawn consistency:** player recovery now uses the exact same safe road-intersection coordinate and resets physics interpolation before continuing.
 93. **Physics-server readiness:** after scene construction, wait for two physics frames before starting CharacterBody3D physics; reapply spawn position and zero velocity once static colliders are registered.
 94. **Device verification:** confirm the spawn point is visually clear, player settles onto the road, and forced-fall recovery returns to that location without repeating.
+
+
+## 1.1.0 material and interaction verification
+
+95. **Atlas semantic mapping:** atlas top-right is the red terracotta roof tile, bottom-right is the grey paving surface. These are no longer bound as asphalt/roof in reverse.
+96. **Separate surface materials:** plaster, roof, asphalt, paving, grass and fabric use a surface-aware cache key. Applying paving can no longer mutate a cached plaster material sharing the same albedo tint.
+97. **Asphalt distinction:** roads use their own fine-grain periodic 64×64 texture rather than roof shingles.
+98. **Sidewalk distinction:** sidewalks and park paths use staggered stone-slab joints, not plaster.
+99. **Roof-family consistency:** roof decks and alternate shingles all use terracotta; church roof uses the same texture family with a cooler dark tint.
+100. **First interaction pass:** HUD inspect action selects a nearby target in front of the player; fountain jet stays as a dynamic mesh outside static MultiMesh batching.
+101. **Interaction marker budget:** only a small set of invisible Node3D markers is added; they do not add render draw calls or physics shapes.
+102. **Remaining content:** full NPC movement/schedules, weather state and dynamic city-wide social consequences are specified in LEVEL_DESIGN.md but are not claimed as implemented.
+

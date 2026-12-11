@@ -32,3 +32,11 @@ The Godot scripts are separated by runtime responsibility. `world.gd` is still t
 Open this directory in Godot 4.4.1 or newer. The Android export preset is named **Android** and targets ARM64. CI performs editor/script validation, a headless scene-start smoke test and an Android APK export.
 
 This is still a migration prototype, not a replacement for the production APK. Test controls, sprite orientation, collision and performance on-device before changing the main release workflow.
+
+## 1.1.0 world material and interaction pass
+
+- Surface atlas mapping is semantic: plaster, terracotta roof tile and grass; asphalt grain, paving slabs and canvas weave are generated as 64×64 periodic tiles.
+- Roads, sidewalks, park paths, house walls, roofs and market cloth use isolated surface materials with texture-aware cache keys.
+- The HUD includes an inspect action. Nearby targets in front of the player can trigger fountain, stall, bench, noticeboard and church feedback.
+- See LEVEL_DESIGN.md for zone logic, a content plan, interaction matrix, NPC schedules, mobile budgets and playtest gates.
+

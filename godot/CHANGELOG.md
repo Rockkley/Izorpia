@@ -1,3 +1,16 @@
+## 1.1.0 — material separation and first world interactions
+
+- Fixed the atlas quadrant mapping: the red tile image is now terracotta roof material, the grey surface is paving, and asphalt is a separate generated fine-grain tile.
+- Separated material instances by surface type so a shared colour cache can no longer cause a roof/sidewalk/facade texture to overwrite another object using the same tint.
+- Added repeating paving slabs, fine asphalt grain and woven canvas textures with low-cost 64×64 generated images and normal maps.
+- Applied dedicated plaster, terracotta, paving, asphalt and fabric materials to buildings, roof variants, roads, sidewalks, park paths and the market awning.
+- Kept alternative roof shingles in the same terracotta texture family and applied the roof material to the church.
+- Added an on-screen inspect action with a 3.6 m facing-aware target search. Fountain jet can be toggled; market stalls, park benches, the noticeboard and church door produce contextual feedback.
+- Excluded the fountain jet from static MultiMesh batching so its visibility can change at runtime.
+- Added godot/LEVEL_DESIGN.md with an audit, zone plan, 32 micro-details, 20 interactions, reactivity matrix, 12 NPC archetypes, mobile budgets and playtest checklist.
+- Android prototype version 1.1.0 (version code 22).
+- CI validation and Android export required; verify texture scale, inspect targeting and frame time on the target handset.
+
 ## 1.0.0-prototype — safe open-road spawn and collision-ready startup
 
 - Moved the initial player position from (0, 0.1, 0), which is inside the church hall and its full-volume StaticBody3D collider, to the open road junction at (18, 1.15, 18).

@@ -64,6 +64,7 @@ var camera_attributes: CameraAttributesPractical
 # batches after generation, limiting draw calls without losing coarse culling.
 var _static_mesh_instances: Array[MeshInstance3D] = []
 var _material_cache: Dictionary = {}
+var _surface_material_cache: Dictionary = {}
 var _primitive_mesh_cache: Dictionary = {}
 var _unit_box_mesh: BoxMesh
 var loading_hud: CanvasLayer
@@ -305,6 +306,70 @@ func set_camera_perspective(value: float) -> void:
 func get_camera_perspective() -> float:
     return camera_perspective_strength
 
+
+func _add_world_interactable(parent: Node3D, local_position: Vector3,
+        action_id: String, title: String, message: String, target: Node = null) -> void:
+    var marker := Node3D.new()
+    marker.name = "Interactable_" + action_id
+    marker.position = local_position
+    parent.add_child(marker)
+    marker.add_to_group("world_interactable")
+    marker.set_meta("action_id", action_id)
+    marker.set_meta("title", title)
+    marker.set_meta("message", message)
+    if target != null:
+        marker.set_meta("target", target)
+
+
+func interact_nearby() -> void:
+    if player == null:
+        return
+    var facing_step: float = player.heading_steps + (4.0 if player.facing_backward else 0.0)
+    var facing_angle: float = (facing_step - 1.0) * PI / 4.0
+    var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
+    var nearest: Node3D
+    var nearest_distance := 3.6
+    for candidate in get_tree().get_nodes_in_group("world_interactable"):
+        if not (candidate is Node3D):
+            continue
+        var marker := candidate as Node3D
+        var offset: Vector3 = marker.global_position - player.global_position
+        offset.y = 0.0
+        var distance := offset.length()
+        if distance < 0.15 or distance > nearest_distance:
+            continue
+        if forward.dot(offset / distance) < -0.20:
+            continue
+        nearest = marker
+        nearest_distance = distance
+
+    if nearest == null:
+        if is_instance_valid(loading_hud):
+            loading_hud.call("show_interaction_message", "Рядом нет объектов для взаимодействия.")
+        return
+
+    var action_id := str(nearest.get_meta("action_id", ""))
+    var message := str(nearest.get_meta("message", ""))
+    match action_id:
+        "fountain":
+            var target := nearest.get_meta("target", null) as Node3D
+            if is_instance_valid(target):
+                target.visible = not target.visible
+                message = "Вы отключили струю фонтана." if not target.visible else "Вы снова включили фонтан."
+        "market_stall":
+            var visits := int(nearest.get_meta("visits", 0)) + 1
+            nearest.set_meta("visits", visits)
+            message = "Продавец предлагает сезонные фрукты. Запах цитрусов тянется до перекрёстка." if visits % 2 == 1 else "Вы оставили монету в жестяной кассе. Продавец кивает."
+        "bench":
+            message = "Вы присели и перевели дыхание. Шум улицы становится тише."
+        "noticeboard":
+            message = "На доске: рынок до 18:00; вечером во дворе церкви будет музыка."
+        "church":
+            message = "Дверь закрыта, но изнутри доносится тихое пение."
+    if is_instance_valid(loading_hud):
+        loading_hud.call("show_interaction_message", message)
+
+
 func _make_environment() -> void:
     world_environment = Environment.new()
     var env: Environment = world_environment
@@ -368,8 +433,7 @@ func _street_segments(crossing_half_width: float) -> Array[Vector2]:
     return segments
 
 func _make_terrain() -> void:
-    var grass := _mat(Color("#536f42"), 1.0)
-    _apply_surface_texture(grass, "grass")
+    var grass := _surface_mat(Color("#536f42"), 1.0, "grass")
     _box(self, Vector3(0, -0.22, 0), Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0), grass, "Ground")
 
     var ground_body := StaticBody3D.new()
@@ -381,12 +445,9 @@ func _make_terrain() -> void:
     ground_body.add_child(ground_shape)
     add_child(ground_body)
 
-    var road := _mat(Color("#77746a"), 0.96)
-    _apply_surface_texture(road, "asphalt")
-    var sidewalk := _mat(Color("#aaa697"), 0.92)
-    _apply_surface_texture(sidewalk, "plaster")
-    var curb := _mat(Color("#c2bcae"), 0.9)
-    _apply_surface_texture(curb, "plaster")
+    var road := _surface_mat(Color("#77746a"), 0.96, "asphalt")
+    var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
+    var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
 
     var lanes: Array = CITY_LANES
     var road_segments: Array[Vector2] = _street_segments(3.4)
@@ -521,7 +582,7 @@ func _build_church(center: Vector2) -> void:
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
     var stone := _mat(Color("#c1b79f"), 0.9)
-    var roof := _mat(Color("#514d4a"), 0.84)
+    var roof := _surface_mat(Color("#514d4a"), 0.84, "terracotta")
     var dark := _mat(Color("#49382c"), 0.85)
     var glass := _mat(Color("#668b91"), 0.25)
     _box(root, Vector3(0, 2.6, 0), Vector3(9.5, 5.2, 12.0), stone, "ChurchHall")
@@ -563,16 +624,16 @@ func _build_church(center: Vector2) -> void:
     _mesh(root, tower_roof, Vector3(0, 10.7, -3.7), roof, "BellTowerRoof")
     _box(root, Vector3(0, 12.9, -3.7), Vector3(0.22, 1.4, 0.22), dark, "ChurchCrossVertical")
     _box(root, Vector3(0, 13.15, -3.7), Vector3(0.85, 0.20, 0.22), dark, "ChurchCrossHorizontal")
+    _add_world_interactable(root, Vector3(0.0, 1.0, -7.2), "church",
+        "Дверь церкви", "Дверь закрыта, но внутри слышны голоса.")
 
 func _build_park(center: Vector2) -> void:
     var root := Node3D.new()
     root.name = "TownPark"
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
-    var grass := _mat(Color("#66804a"), 1.0)
-    _apply_surface_texture(grass, "grass")
-    var path := _mat(Color("#b4aa92"), 0.95)
-    _apply_surface_texture(path, "plaster")
+    var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
+    var path := _surface_mat(Color("#b4aa92"), 0.95, "paving")
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
     water.metallic = 0.15
@@ -594,11 +655,17 @@ func _build_park(center: Vector2) -> void:
     jet.top_radius = 0.06
     jet.bottom_radius = 0.11
     jet.height = 1.3
-    _mesh(root, jet, Vector3(0, 1.55, 0), water, "FountainJet")
+    var fountain_jet := _mesh(root, jet, Vector3(0, 1.55, 0), water, "FountainJet")
+    fountain_jet.set_meta("preserve_runtime", true)
+    _add_world_interactable(root, Vector3(2.5, 0.75, 0.0), "fountain",
+        "Фонтан", "Фонтан работает.", fountain_jet)
     for side in [-1.0, 1.0]:
         for axis in [-1.0, 1.0]:
-            var bench := _box(root, Vector3(side * 6.8, 0.55, axis * 5.2), Vector3(2.5, 0.22, 0.65), _mat(Color("#70513a"), 0.8), "ParkBench")
+            var bench_position := Vector3(side * 6.8, 0.55, axis * 5.2)
+            var bench := _box(root, bench_position, Vector3(2.5, 0.22, 0.65), _mat(Color("#70513a"), 0.8), "ParkBench")
             bench.rotation.y = 0.4 if side == axis else -0.4
+            _add_world_interactable(root, Vector3(bench_position.x, 0.25, bench_position.z + 0.9),
+                "bench", "Скамейка", "Вы присели и перевели дыхание.")
     var park_tree_index := 100
     for x in [-8.0, 8.0]:
         for z in [-8.0, 8.0]:
@@ -610,12 +677,9 @@ func _build_market(center: Vector2) -> void:
     root.name = "MarketSquare"
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
-    var wall := _mat(Color("#bca27c"), 0.9)
-    _apply_surface_texture(wall, "plaster")
-    var roof := _mat(Color("#6f4435"), 0.85)
-    _apply_surface_texture(roof, "terracotta")
-    var awning := _mat(Color("#b34f3c"), 0.8)
-    _apply_surface_texture(awning, "terracotta")
+    var wall := _surface_mat(Color("#bca27c"), 0.9, "plaster")
+    var roof := _surface_mat(Color("#6f4435"), 0.85, "terracotta")
+    var awning := _surface_mat(Color("#b34f3c"), 0.96, "fabric")
     var wood := _mat(Color("#6a4d35"), 0.9)
     _box(root, Vector3(0, 1.8, 0), Vector3(12, 3.6, 8), wall, "MarketHall")
     _box(root, Vector3(0, 3.75, 0), Vector3(12.8, 0.35, 8.8), roof, "MarketRoof")
@@ -632,6 +696,8 @@ func _build_market(center: Vector2) -> void:
         _box(root, Vector3(x, 1.55, -5.8), Vector3(3.0, 0.16, 1.4), awning, "MarketStallCanopy")
         for item_x in [-0.55, 0.0, 0.55]:
             var crate := _box(root, Vector3(x + item_x, 1.55, -5.78), Vector3(0.35, 0.28, 0.35), _mat(Color("#8c754c")), "ProduceCrate")
+        _add_world_interactable(root, Vector3(x, 0.65, -6.85), "market_stall",
+            "Прилавок", "Продавец перебирает ящики с сезонными фруктами.")
     var collision := StaticBody3D.new()
     var shape := CollisionShape3D.new()
     var box := BoxShape3D.new()
@@ -642,12 +708,9 @@ func _build_market(center: Vector2) -> void:
     root.add_child(collision)
 
 func _build_house(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
-    var wall := _mat(WALL_COLORS[index % WALL_COLORS.size()], 0.92)
-    _apply_surface_texture(wall, "plaster")
-    var roof := _mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.86)
-    _apply_surface_texture(roof, "terracotta")
-    var roof_alt := _mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22), 0.88)
-    _apply_surface_texture(roof_alt, "terracotta")
+    var wall := _surface_mat(WALL_COLORS[index % WALL_COLORS.size()], 0.92, "plaster")
+    var roof := _surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.86, "terracotta")
+    var roof_alt := _surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22), 0.88, "terracotta")
 
     var trim := _mat(Color("#594b3d"), 0.92)
     var stone := _mat(Color("#c9b99a"), 0.94)
@@ -714,7 +777,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         var right := _box(root, Vector3(width * 0.235, roof_y, 0),
             Vector3(panel_w, 0.18, depth + 0.72), roof, "RoofRight")
         right.rotation.z = -slope
-        _add_roof_shingles(root, width, depth, panel_w, roof_y, slope, roof_alt, index)
+        _add_roof_shingles(root, width, depth, panel_w, roof_y, slope, roof, roof_alt, index)
         var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
         _box(root, Vector3(0, ridge_y + 0.08, 0),
             Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
@@ -846,7 +909,8 @@ func _add_gable_end(parent: Node3D, width: float, base_y: float,
     _mesh(parent, mesh, Vector3.ZERO, material, "ClosedGableEnd")
 
 func _add_roof_shingles(parent: Node3D, width: float, depth: float,
-        panel_width: float, roof_y: float, slope: float, tile_material: Material, variant: int) -> void:
+        panel_width: float, roof_y: float, slope: float, tile_material: Material,
+        alternate_material: Material, variant: int) -> void:
     var columns: int = 5
     var rows: int = 5
     var tile_width: float = panel_width / float(columns)
@@ -858,9 +922,7 @@ func _add_roof_shingles(parent: Node3D, width: float, depth: float,
             var local_x: float = -panel_width * 0.5 + (float(column) + 0.5) * tile_width
             for row in range(rows):
                 var local_z: float = -(depth + 0.55) * 0.5 + (float(row) + 0.5) * tile_depth
-                var material: Material = tile_material
-                if (column + row + variant) % 4 == 0:
-                    material = _mat(Color("#8a5038"), 0.9)
+                var material: Material = alternate_material if (column + row + variant) % 4 == 0 else tile_material
                 var tile := _box(parent,
                     Vector3(panel_center_x + local_x, roof_y + sin(angle) * local_x + 0.13, local_z),
                     Vector3(tile_width - 0.045, 0.045, tile_depth - 0.045),
@@ -1287,6 +1349,31 @@ func _make_signal_bulb(parent: Node3D, position: Vector3,
     parent.add_child(bulb)
     return bulb
 
+
+func _make_noticeboard(world_position: Vector3) -> void:
+    var board := Node3D.new()
+    board.name = "ParkNoticeboard"
+    board.position = world_position
+    add_child(board)
+    var timber := _mat(Color("#684b35"), 0.9)
+    var paper := _mat(Color("#dfd2b5"), 0.98)
+    var iron := _mat(Color("#343c3a"), 0.55, 0.45)
+    for side in [-1.0, 1.0]:
+        _box(board, Vector3(side * 0.72, 0.88, 0.0), Vector3(0.12, 1.75, 0.12), timber, "NoticeboardPost")
+        var foot := _mesh(board, CylinderMesh.new(), Vector3(side * 0.72, 0.12, 0.0), iron, "NoticeboardFoot")
+        foot.scale = Vector3(1.2, 0.25, 1.2)
+    _box(board, Vector3(0.0, 1.58, 0.0), Vector3(1.62, 0.12, 0.16), timber, "NoticeboardCap")
+    _box(board, Vector3(0.0, 1.05, -0.06), Vector3(1.48, 0.92, 0.10), paper, "NoticeboardPaper")
+    for sheet_x in [-0.42, 0.0, 0.40]:
+        var sheet_color := Color("#eee2c7") if sheet_x != 0.0 else Color("#c9d5c4")
+        _box(board, Vector3(sheet_x, 1.08, -0.125), Vector3(0.28, 0.58, 0.018),
+            _mat(sheet_color, 1.0), "NoticeSheet")
+        var pin := _mesh(board, SphereMesh.new(), Vector3(sheet_x, 1.34, -0.15), iron, "NoticePin")
+        pin.scale = Vector3(0.045, 0.045, 0.025)
+    _add_world_interactable(board, Vector3(0.0, 1.0, -0.65), "noticeboard",
+        "Доска объявлений", "Рынок до 18:00; вечером у церкви будет музыка.")
+
+
 func _make_street_furniture() -> void:
     var wood := _mat(Color("#765238"), 0.86)
     var dark_wood := _mat(Color("#503b2d"), 0.9)
@@ -1320,6 +1407,7 @@ func _make_street_furniture() -> void:
     _make_wayfinding_sign(Vector3(5.35, 0, 29), sign_color, sign_face, metal)
     _make_wayfinding_sign(Vector3(-29, 0, 5.35), sign_color, sign_face, metal)
     _make_wayfinding_sign(Vector3(29, 0, -5.35), sign_color, sign_face, metal)
+    _make_noticeboard(Vector3(23.2, 0.0, 36.0))
 
 func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3) -> void:
     var body := StaticBody3D.new()
@@ -1678,28 +1766,77 @@ func _load_surface_textures() -> void:
     var atlas_texture := load("res://assets/textures/world_surface_atlas.png") as Texture2D
     if atlas_texture == null:
         push_warning("World surface atlas not found; using procedural fallback materials.")
+        _create_generated_surface_textures()
         return
     var atlas_image: Image = atlas_texture.get_image()
     if atlas_image == null or atlas_image.get_width() < 128 or atlas_image.get_height() < 128:
         push_warning("World surface atlas has invalid dimensions.")
+        _create_generated_surface_textures()
         return
 
-    _create_surface_texture(atlas_image, Rect2i(0, 0, 64, 64), "plaster", 0.72)
-    _create_surface_texture(atlas_image, Rect2i(64, 0, 64, 64), "asphalt", 0.34)
+    # Atlas quadrants: plaster / terracotta roof / grass / grey paving.
+    # The previous mapping used red roof tiles as asphalt and grey paving as roofs.
+    _create_surface_texture(atlas_image, Rect2i(0, 0, 64, 64), "plaster", 0.48)
+    _create_surface_texture(atlas_image, Rect2i(64, 0, 64, 64), "terracotta", 0.82)
     _create_surface_texture(atlas_image, Rect2i(0, 64, 64, 64), "grass", 0.68)
-    _create_surface_texture(atlas_image, Rect2i(64, 64, 64, 64), "terracotta", 0.82)
+    _create_surface_texture(atlas_image, Rect2i(64, 64, 64, 64), "paving", 0.42)
+    _create_generated_surface_textures()
 
 func _create_surface_texture(atlas_image: Image, region: Rect2i,
         texture_name: String, bump_scale: float) -> void:
-    var tile: Image = atlas_image.get_region(region)
+    _store_surface_image(atlas_image.get_region(region), texture_name, bump_scale)
+
+
+func _store_surface_image(tile: Image, texture_name: String, bump_scale: float) -> void:
     tile.generate_mipmaps()
     surface_textures[texture_name] = ImageTexture.create_from_image(tile)
-
     var bump := tile.duplicate()
     bump.convert(Image.FORMAT_L8)
     bump.bump_map_to_normal_map(bump_scale)
     bump.generate_mipmaps()
     surface_normal_textures[texture_name] = ImageTexture.create_from_image(bump)
+
+
+func _create_generated_surface_textures() -> void:
+    # Periodic deterministic tiles: asphalt grain, staggered paving slabs and
+    # subtle canvas weave. This adds no external assets or runtime draw calls.
+    var asphalt := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    for y in range(64):
+        for x in range(64):
+            var xf := float(x) * TAU / 64.0
+            var yf := float(y) * TAU / 64.0
+            var grain := sin(xf * 11.0 + yf * 7.0) * 0.035
+            grain += cos(xf * 17.0 - yf * 13.0) * 0.022
+            grain += sin(xf * 23.0 + yf * 19.0) * 0.012
+            var value := clampf(0.62 + grain, 0.48, 0.74)
+            asphalt.set_pixel(x, y, Color(value * 0.96, value * 0.98, value * 0.94, 1.0))
+    _store_surface_image(asphalt, "asphalt", 0.18)
+
+    var paving := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    for y in range(64):
+        var row := floori(float(y) / 16.0)
+        var row_offset := 8 if row % 2 == 1 else 0
+        for x in range(64):
+            var shifted_x := posmod(x + row_offset, 64)
+            var column := floori(float(shifted_x) / 16.0)
+            var local_x := posmod(shifted_x, 16)
+            var local_y := posmod(y, 16)
+            var joint := local_x <= 1 or local_x >= 14 or local_y <= 1 or local_y >= 14
+            var variation := sin(float(x) * TAU / 64.0 * 9.0 + float(y) * TAU / 64.0 * 5.0) * 0.025
+            var tone := 0.68 + float(posmod(row * 7 + column * 11, 5)) * 0.025 + variation
+            var pixel := Color(0.27, 0.27, 0.25, 1.0) if joint else Color(tone, tone * 0.98, tone * 0.93, 1.0)
+            paving.set_pixel(x, y, pixel)
+    _store_surface_image(paving, "paving", 0.34)
+
+    var fabric := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    for y in range(64):
+        for x in range(64):
+            var weave := sin(float(x) * TAU / 4.0) * 0.025
+            weave += cos(float(y) * TAU / 4.0) * 0.025
+            weave += sin(float(x + y) * TAU / 16.0) * 0.012
+            var value := clampf(0.82 + weave, 0.72, 0.92)
+            fabric.set_pixel(x, y, Color(value, value, value, 1.0))
+    _store_surface_image(fabric, "fabric", 0.10)
 
 func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) -> void:
     if not surface_textures.has(texture_name):
@@ -1710,11 +1847,23 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     material.uv1_triplanar = true
     material.uv1_world_triplanar = true
     material.uv1_triplanar_sharpness = 12.0
-    material.uv1_scale = Vector3(0.28, 0.28, 0.28)
+    match texture_name:
+        "asphalt":
+            material.uv1_scale = Vector3(0.44, 0.44, 0.44)
+        "paving":
+            material.uv1_scale = Vector3(0.52, 0.52, 0.52)
+        "terracotta":
+            material.uv1_scale = Vector3(0.30, 0.30, 0.30)
+        "plaster":
+            material.uv1_scale = Vector3(0.24, 0.24, 0.24)
+        "fabric":
+            material.uv1_scale = Vector3(0.36, 0.36, 0.36)
+        _:
+            material.uv1_scale = Vector3(0.28, 0.28, 0.28)
     if surface_normal_textures.has(texture_name):
         material.normal_enabled = true
         material.normal_texture = surface_normal_textures[texture_name] as Texture2D
-        material.normal_scale = 0.24
+        material.normal_scale = 0.18 if texture_name == "asphalt" else 0.24
 
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a
@@ -1753,17 +1902,24 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
     material.albedo_texture = pixel_art_texture
     material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     material.texture_repeat = true
-    # Larger texel blocks make the procedural surfaces read as pixel-art
-    # material rather than high-frequency dithering.
     material.uv1_scale = Vector3(2.0, 2.0, 2.0)
-    # Toon diffuse shading and a restrained rim keep the 3D environment within
-    # the same illustrated visual language as the untouched pixel-art sprites.
     material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
     material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     material.rim_enabled = true
     material.rim = 0.10
     material.rim_tint = 0.18
     _material_cache[key] = material
+    return material
+
+
+func _surface_mat(color: Color, roughness: float, texture_name: String,
+        metallic: float = 0.0) -> StandardMaterial3D:
+    var key := "%s|%.3f|%.3f|%s" % [color.to_html(true), roughness, metallic, texture_name]
+    if _surface_material_cache.has(key):
+        return _surface_material_cache[key] as StandardMaterial3D
+    var material := _mat(color, roughness, metallic).duplicate() as StandardMaterial3D
+    _apply_surface_texture(material, texture_name)
+    _surface_material_cache[key] = material
     return material
 
 func _combine_static_geometry() -> void:
@@ -1777,6 +1933,9 @@ func _combine_static_geometry() -> void:
         if not is_instance_valid(instance) or instance.mesh == null:
             continue
 
+        if instance.has_meta("preserve_runtime") and bool(instance.get_meta("preserve_runtime")):
+            processed_meshes += 1
+            continue
         var source_mesh: Mesh = instance.mesh
         var material: Material = instance.material_override
         if material == null:

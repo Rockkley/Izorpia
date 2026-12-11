@@ -19,6 +19,8 @@ var buttons: Dictionary = {}
 var touch_buttons: Dictionary = {}
 var fps_panel: PanelContainer
 var fps_label: Label
+var interaction_message: Label
+var interaction_message_time: float = 0.0
 var loading_overlay: Control
 var loading_status: Label
 var loading_bar: ProgressBar
@@ -31,6 +33,10 @@ func setup(target_player: PlayerController, target_world: WorldController) -> vo
     _build_ui()
 
 func _process(delta: float) -> void:
+    if interaction_message != null and interaction_message.visible:
+        interaction_message_time -= delta
+        if interaction_message_time <= 0.0:
+            interaction_message.visible = false
     if compass != null and player != null:
         var facing_step: int = roundi(player.heading_steps) + (4 if player.facing_backward else 0)
         compass.text = COMPASS_DIRECTIONS[posmod(facing_step, 8)] + "\n↑"
@@ -43,6 +49,14 @@ func _process(delta: float) -> void:
             fps_label.text = "FPS %d  |  %.1f ms" % [
                 roundi(smoothed_fps), 1000.0 / maxf(smoothed_fps, 0.1)
             ]
+
+func show_interaction_message(message: String) -> void:
+    if interaction_message == null:
+        return
+    interaction_message.text = message
+    interaction_message.visible = true
+    interaction_message_time = 3.2
+
 
 func set_loading_progress(message: String, progress: float) -> void:
     if loading_overlay == null:
@@ -75,6 +89,7 @@ func _build_ui() -> void:
     light_button.toggle_mode = true
     light_button.button_pressed = world.flashlight_on
     light_button.pressed.connect(_on_light_button_pressed)
+    _make_button("interact", "ОСМОТР", func(): world.interact_nearby())
     var glasses_button := _make_button("glasses", "ОЧКИ")
     glasses_button.toggle_mode = true
     glasses_button.button_pressed = world.glasses_enabled
@@ -95,6 +110,20 @@ func _build_ui() -> void:
     panel.set_corner_radius_all(22)
     compass.add_theme_stylebox_override("normal", panel)
     root.add_child(compass)
+
+    interaction_message = Label.new()
+    interaction_message.name = "InteractionMessage"
+    interaction_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    interaction_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    interaction_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    interaction_message.add_theme_color_override("font_color", Color("#fff2d8"))
+    interaction_message.add_theme_color_override("font_shadow_color", Color(0.03, 0.05, 0.04, 0.95))
+    interaction_message.add_theme_constant_override("shadow_offset_x", 2)
+    interaction_message.add_theme_constant_override("shadow_offset_y", 2)
+    interaction_message.add_theme_font_size_override("font_size", 18)
+    interaction_message.visible = false
+    root.add_child(interaction_message)
+
     _build_camera_pitch_control()
     _build_fps_counter()
     root.resized.connect(_layout_controls)
@@ -422,6 +451,10 @@ func _layout_controls() -> void:
     var around_diameter: float = diameter * 0.88
     var around_y: float = row_y - radius - around_diameter * 0.5 - gap
     _place("around", Vector2(right_run_x, around_y), around_diameter)
+    _place("interact", Vector2(w * 0.5, h * 0.42), diameter * 0.64)
+    if interaction_message != null:
+        interaction_message.position = Vector2(margin, h * 0.34)
+        interaction_message.size = Vector2(w - margin * 2.0, 48.0 * scale_factor)
     var light_diameter: float = diameter * 0.82
     _place("light", Vector2(w - margin - light_diameter * 0.5,
         margin + light_diameter * 0.5), light_diameter)

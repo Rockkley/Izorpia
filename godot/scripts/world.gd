@@ -444,7 +444,7 @@ func _make_environment() -> void:
     # Fog is reserved for the last part of the view distance. It should hide
     # chunk transitions, not wash out streets and buildings near the player.
     env.fog_depth_begin = 82.0
-    env.fog_depth_end = 100.0
+    env.fog_depth_end = 96.0
     env.fog_depth_curve = 1.05
     var we := WorldEnvironment.new()
     we.environment = env
@@ -2124,10 +2124,11 @@ func _combine_static_geometry() -> void:
         batch.position = group_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         batch.visibility_range_end = 100.0
-        batch.visibility_range_end_margin = 18.0
-        # Dither-fade batches across the same distance band where depth fog
-        # becomes visible, avoiding a hard object-pop boundary on mobile.
-        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+        # In Godot's Mobile renderer, self-fade is unsupported. Use the fog
+        # to fully mask the batch before this range cutoff; the margin here
+        # is only a small hysteresis band to prevent visibility flicker.
+        batch.visibility_range_end_margin = 3.0
+        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
         add_child(batch)
 
         created_groups += 1

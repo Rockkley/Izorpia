@@ -212,8 +212,8 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 
 ## 1.3.0 audit
 
-103. **Fog boundary:** depth fog starts at 82 m and reaches full strength at 100 m; the camera far plane is 104 m. Fog tint follows the sky horizon through the day/night cycle.
-104. **Streaming transition:** static 36 m MultiMesh chunks use self-fade from 82–100 m, aligned with the fog band, rather than abrupt visibility cut-off.
+103. **Fog boundary:** depth fog starts at 82 m and reaches full strength at 96 m; the camera far plane is 104 m. Fog tint follows the sky horizon through the day/night cycle.
+104. **Streaming transition:** static 36 m MultiMesh chunks are culled at 100 m with a 3 m hysteresis margin. The Godot Mobile renderer does not support GeometryInstance self-fading, so full-strength depth fog masks the visibility cutoff.
 105. **Pedestrian routes:** large planters, bins, benches and the noticeboard are placed inside the park rather than on road/sidewalk coordinates. A guard rejects street furniture within 1 m of the defined road/curb/sidewalk corridor.
 106. **Street lamps:** posts are shifted beyond the sidewalk's outer boundary, retaining a continuous central walking strip.
 107. **Flashlight:** stronger, wider and lower-aimed SpotLight3D; road material uses Lambert diffuse response and a subtle specular component.

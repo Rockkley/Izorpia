@@ -1,7 +1,7 @@
 ## 1.3.0 — edge-only fog, clear pedestrian paths and flashlight road response
 
-- Moved depth fog from 42–88 m to 82–100 m and matched its tint to the changing sky horizon. The camera far plane is 104 m.
-- Enabled self-fading on static MultiMesh chunks, with an 18 m fade band aligned to the fog boundary, so distant geometry fades instead of popping in abruptly.
+- Moved depth fog from 42–88 m to 82–96 m and matched its tint to the changing sky horizon. The camera far plane is 104 m.
+- Set static MultiMesh chunk culling to 100 m, after the fog has reached full strength. The 3 m visibility margin is only hysteresis; the mobile renderer does not support GeometryInstance self-fading, so fog masks the cutoff instead of relying on an unsupported fade mode.
 - Moved street lamps from the middle of the 1.55 m sidewalks to the outer edge, beyond the clear walking strip.
 - Removed roadside furniture placements that crossed the carriageway or pinched footways. Benches, planters and bins now sit inside the park, outside the cross paths; a placement guard rejects props within the road/curb/sidewalk corridor.
 - Replaced the park's placeholder bench meshes with detailed benches while retaining their interactions.

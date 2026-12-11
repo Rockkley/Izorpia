@@ -8,6 +8,9 @@ var player: PlayerController
 var world: WorldController
 var root: Control
 var compass: Label
+var pitch_panel: PanelContainer
+var pitch_slider: HSlider
+var pitch_label: Label
 var buttons: Dictionary = {}
 var touch_buttons: Dictionary = {}
 
@@ -50,8 +53,55 @@ func _build_ui() -> void:
     panel.set_corner_radius_all(22)
     compass.add_theme_stylebox_override("normal", panel)
     root.add_child(compass)
+    _build_camera_pitch_control()
     root.resized.connect(_layout_controls)
     _layout_controls()
+
+func _build_camera_pitch_control() -> void:
+    pitch_panel = PanelContainer.new()
+    pitch_panel.name = "CameraPitchPanel"
+    pitch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+    var panel_style := StyleBoxFlat.new()
+    panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.88)
+    panel_style.border_color = Color(0.72, 0.78, 0.66, 0.72)
+    panel_style.set_border_width_all(1)
+    panel_style.set_corner_radius_all(12)
+    panel_style.content_margin_left = 10.0
+    panel_style.content_margin_right = 10.0
+    panel_style.content_margin_top = 5.0
+    panel_style.content_margin_bottom = 5.0
+    pitch_panel.add_theme_stylebox_override("panel", panel_style)
+    root.add_child(pitch_panel)
+
+    var layout := VBoxContainer.new()
+    layout.add_theme_constant_override("separation", 1)
+    pitch_panel.add_child(layout)
+
+    pitch_label = Label.new()
+    pitch_label.name = "CameraPitchValue"
+    pitch_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    pitch_label.add_theme_color_override("font_color", Color("#f4eed7"))
+    pitch_label.add_theme_font_size_override("font_size", 13)
+    layout.add_child(pitch_label)
+
+    pitch_slider = HSlider.new()
+    pitch_slider.name = "CameraPitchSlider"
+    pitch_slider.min_value = 25.0
+    pitch_slider.max_value = 60.0
+    pitch_slider.step = 1.0
+    pitch_slider.value = world.get_camera_pitch_degrees()
+    pitch_slider.focus_mode = Control.FOCUS_NONE
+    pitch_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    pitch_slider.custom_minimum_size = Vector2(190.0, 22.0)
+    layout.add_child(pitch_slider)
+    pitch_slider.value_changed.connect(_on_camera_pitch_changed)
+    _on_camera_pitch_changed(pitch_slider.value)
+
+func _on_camera_pitch_changed(value: float) -> void:
+    if world != null:
+        world.set_camera_pitch_degrees(value)
+    if pitch_label != null:
+        pitch_label.text = "НАКЛОН Y: %d°" % roundi(value)
 
 func _make_hold_button(key: String, label: String) -> void:
     var button := _make_button(key, label)
@@ -154,6 +204,13 @@ func _layout_controls() -> void:
         margin + light_diameter * 0.5), light_diameter)
 
     compass.position = Vector2(margin, h * 0.44)
+
+    if pitch_panel != null:
+        var panel_width: float = minf(320.0, maxf(180.0, w - margin * 2.0))
+        pitch_panel.size = Vector2(panel_width, 66.0 * scale_factor)
+        pitch_panel.position = Vector2((w - panel_width) * 0.5, margin * 0.55)
+        if pitch_slider != null:
+            pitch_slider.custom_minimum_size.x = maxf(150.0, panel_width - 28.0)
 
 func _place(key: String, center: Vector2, diameter: float) -> void:
     var button: Button = buttons[key]

@@ -80,7 +80,7 @@ func _run() -> void:
         quit(1)
         return
     var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D
-    if character_light == null or character_light.cull_mask != 2:
+    if character_light == null or character_light.light_cull_mask != 2:
         push_error("Character colored fill light is missing or has the wrong cull mask.")
         quit(1)
         return

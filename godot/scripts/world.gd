@@ -18,7 +18,7 @@ const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 54.0
-const STATIC_INITIAL_RADIUS := 88.0
+const STATIC_INITIAL_RADIUS := 78.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -556,7 +556,7 @@ func _make_environment() -> void:
     sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
     sun.shadow_enabled = true
     # Player sprite uses render layer 2 and receives the sun as well as ambient fill.
-    sun.cull_mask = 3
+    sun.light_cull_mask = 3
     # Restore the pre-fog directional shadow setup from the original scene.
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     # Keep the shadow camera focused around the playable view. The previous
@@ -2568,7 +2568,7 @@ func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
         var group_key: String = String(entry["key"])
         _merge_static_group(group_key, remaining_groups[group_key])
         completed += 1
-        if completed % 4 == 0:
+        if completed % 2 == 0:
             await get_tree().process_frame
 
     _static_merge_complete = true

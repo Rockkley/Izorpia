@@ -1,3 +1,11 @@
+# Mobile visual and startup correction — 1.7.1
+
+- Light3D uses `light_cull_mask`, not `cull_mask`. The player fill light and sun now use the correct property. Character Sprite3D remains on render layer 2; sun culls layers 1+2, while the player-only colored fill culls layer 2.
+- Initial merge radius reduced to 78 m (camera far plane 74 m); remaining groups merge at two groups per rendered frame to reduce background CPU spikes.
+- Initial full-world run reached playable state in 14.76 s. The prior all-at-once flow required ~31 s. This does not yet include the remaining distant merge time.
+- Shadow-casting batches, protected lamp/signal poles, tighter 26° flashlight, strong depth-aware boundary/glasses blur and phase timing remain as documented in 1.7.0.
+- CI must confirm all runtime checks and APK export. Actual visuals and FPS must still be verified on the handset.
+
 # Mobile visual and startup correction — 1.7.0
 
 - Root cause of missing shadows: `_combine_static_geometry()` set every merged `MeshInstance3D.cast_shadow` to OFF. All merged static batches now cast the directional shadow; near-field shadow distance is 28 m with 0.45 blur and 0.90 opacity.

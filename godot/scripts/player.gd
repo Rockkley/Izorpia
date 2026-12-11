@@ -98,7 +98,7 @@ func _ready() -> void:
     local_light_fill = OmniLight3D.new()
     local_light_fill.name = "CharacterColoredLight"
     local_light_fill.position = Vector3(0.0, 0.0, 0.45)
-    local_light_fill.cull_mask = 2
+    local_light_fill.light_cull_mask = 2
     local_light_fill.light_color = Color.WHITE
     local_light_fill.light_energy = 0.0
     local_light_fill.omni_range = 2.8

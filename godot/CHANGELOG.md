@@ -1,3 +1,9 @@
+## 1.7.1 — correct Godot light masks and tighter initial streaming region
+
+- Corrected the Godot 4 Light3D property to `light_cull_mask` for both the character fill light and directional sun. The player-only colored fill now uses render layer 2 and the sun illuminates layers 1 and 2.
+- Reduced the initial static merge radius from 88 m to 78 m, aligned more closely with the 74 m camera far plane. The initial region is merged before control is released; remaining chunks are now merged two at a time per frame to reduce background frame spikes.
+- The first full-world smoke run reached playable `WORLD_READY` in 14.76 s, down from 30.99 s in 1.6.2. This is the measured startup of the initial-area approach, not the full background merge time.
+
 ## 1.7.0 — restored shadows, supports, focused flashlight and streamed startup
 
 - Static merged building/tree/prop batches cast directional shadows again. The former mobile optimization explicitly disabled casting on every merged batch.

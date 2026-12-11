@@ -615,6 +615,7 @@ func _update_sun(delta: float) -> void:
     daylight = daylight * daylight * (3.0 - 2.0 * daylight)
     var twilight: float = 1.0 - clampf(absf(elevation) / 0.48, 0.0, 1.0)
     var night: float = 1.0 - daylight
+    player.set_world_illumination(daylight)
 
     var day_top := Color("#466d8b")
     var dusk_top := Color("#263553")
@@ -692,9 +693,13 @@ func _create_pixel_art_texture() -> void:
     var image := Image.create(8, 8, false, Image.FORMAT_RGBA8)
     for y in range(8):
         for x in range(8):
-            var shade: float = 0.88 + 0.12 * float(bayer[y][x]) / 63.0
+            # Expand each Bayer cell into a 2x2 block. The stronger four-tone
+            # ramp reads as deliberate pixel-art dithering, not fine grey noise.
+            var source_x: int = x / 2
+            var source_y: int = y / 2
+            var threshold: float = float(bayer[source_y][source_x]) / 63.0
+            var shade: float = 0.76 + 0.24 * threshold
             image.set_pixel(x, y, Color(shade, shade, shade, 1.0))
-    image.generate_mipmaps()
     pixel_art_texture = ImageTexture.create_from_image(image)
 
 func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
@@ -707,9 +712,11 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
     material.roughness = roughness
     material.metallic = metallic
     material.albedo_texture = pixel_art_texture
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     material.texture_repeat = true
-    material.uv1_scale = Vector3(8.0, 8.0, 8.0)
+    # Larger texel blocks make the procedural surfaces read as pixel-art
+    # material rather than high-frequency dithering.
+    material.uv1_scale = Vector3(2.0, 2.0, 2.0)
     # Toon diffuse shading and a restrained rim keep the 3D environment within
     # the same illustrated visual language as the untouched pixel-art sprites.
     material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON

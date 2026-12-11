@@ -1825,12 +1825,8 @@ func _combine_static_geometry() -> void:
             var instance_transform: Transform3D = transforms[index]
             multi_mesh.set_instance_transform(index, instance_transform)
 
-        # Generous chunk bounds include overhangs from roofs and foliage while
-        # retaining spatial culling between neighboring chunks.
-        multi_mesh.custom_aabb = AABB(
-            Vector3(-12.0, -3.0, -12.0),
-            Vector3(STATIC_CHUNK_SIZE + 24.0, 40.0, STATIC_CHUNK_SIZE + 24.0)
-        )
+        # Leave custom_aabb empty so Godot calculates bounds from every instance.
+        # This matters for the single large ground mesh as well as roof overhangs.
 
         var batch := MultiMeshInstance3D.new()
         batch.name = "StaticMultiBatch_%s" % key

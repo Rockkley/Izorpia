@@ -37,7 +37,7 @@ func _run() -> void:
         quit(1)
         return
 
-    if get_root().mesh_lod_threshold < 3.0:
+    if root.mesh_lod_threshold < 3.0:
         push_error("Mobile viewport LOD threshold was not applied.")
         quit(1)
         return

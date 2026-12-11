@@ -224,12 +224,6 @@ func _on_camera_perspective_changed(value: float) -> void:
     if label != null:
         label.text = "ПЕРСПЕКТ.: %d%%" % roundi(value)
 
-func _on_camera_pitch_changed(value: float) -> void:
-    if world != null:
-        world.set_camera_pitch_degrees(value)
-    if pitch_label != null:
-        pitch_label.text = "НАКЛОН Y: %d°" % roundi(value)
-
 func _make_hold_button(key: String, label: String) -> void:
     var button := _make_button(key, label)
     var touch_button: TouchScreenButton = touch_buttons[key]

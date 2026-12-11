@@ -985,20 +985,6 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
         material.normal_texture = surface_normal_textures[texture_name] as Texture2D
         material.normal_scale = 0.24
 
-func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) -> void:
-    if not surface_textures.has(texture_name):
-        return
-    material.albedo_texture = surface_textures[texture_name] as Texture2D
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-    material.texture_repeat = true
-    # World-space triplanar projection gives differently sized meshes the same
-    # physical texel density. It prevents a single small tile stretching over
-    # the entire side of a house, road segment or ground plane.
-    material.uv1_triplanar = true
-    material.uv1_world_triplanar = true
-    material.uv1_triplanar_sharpness = 12.0
-    material.uv1_scale = Vector3(0.28, 0.28, 0.28)
-
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a
     # restrained, nearest-filtered pixel texture without adding image assets.

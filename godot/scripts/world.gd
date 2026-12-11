@@ -11,7 +11,8 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
-const MOBILE_VIEW_DISTANCE := 104.0
+const MOBILE_VIEW_DISTANCE := 80.0
+const WORLD_DAY_DURATION_SECONDS := 5400.0
 const INTERACTION_SCAN_INTERVAL := 0.12
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
@@ -138,7 +139,7 @@ func _set_loading_progress(message: String, progress: float) -> void:
 func _process(delta: float) -> void:
     if not _world_initialized:
         return
-    world_time = fmod(world_time + delta * 0.02, 24.0)
+    world_time = fmod(world_time + delta * (24.0 / WORLD_DAY_DURATION_SECONDS), 24.0)
     _update_sun(delta)
     _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
@@ -443,9 +444,9 @@ func _make_environment() -> void:
     env.fog_depth_enabled = true
     # Fog is reserved for the last part of the view distance. It should hide
     # chunk transitions, not wash out streets and buildings near the player.
-    env.fog_depth_begin = 58.0
-    env.fog_depth_end = 90.0
-    env.fog_depth_curve = 1.10
+    env.fog_depth_begin = 20.0
+    env.fog_depth_end = 42.0
+    env.fog_depth_curve = 1.15
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
@@ -1713,7 +1714,7 @@ func _update_sun(delta: float) -> void:
     # Ambient color and energy can change smoothly every frame without
     # requiring the sky's reflection/radiance cubemap to be regenerated.
     world_environment.ambient_light_color = Color("#182237").lerp(Color("#66504c"), twilight).lerp(Color("#b2c1ad"), daylight)
-    world_environment.ambient_light_energy = lerpf(0.12, 0.74, daylight)
+    world_environment.ambient_light_energy = lerpf(0.16, 0.88, daylight)
     # Match distance fog to the current sky horizon so the far edge blends
     # into the environment instead of forming a fixed green-grey haze.
     world_environment.fog_light_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
@@ -1729,12 +1730,12 @@ func _update_sun(delta: float) -> void:
         sky_material.ground_horizon_color = night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
         sky_material.sky_energy_multiplier = lerpf(0.24, 1.0, daylight)
         sky_material.ground_energy_multiplier = lerpf(0.16, 1.0, daylight)
-    world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
+    world_environment.tonemap_exposure = lerpf(0.82, 1.05, daylight)
     world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)
 
     sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
     sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
-    sun.light_energy = 1.45 * daylight
+    sun.light_energy = 1.65 * daylight
     sun.shadow_enabled = false
 
     # Keep a bounded lighting budget for mobile GPUs: twelve nearby street
@@ -2068,9 +2069,9 @@ func _combine_static_geometry() -> void:
                 "mesh": source_mesh,
                 "material": material,
                 "origin": Vector3(
-                    float(chunk_x) * STATIC_CHUNK_SIZE,
+                    float(chunk_x) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5,
                     0.0,
-                    float(chunk_z) * STATIC_CHUNK_SIZE
+                    float(chunk_z) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5
                 ),
                 "transforms": []
             }
@@ -2123,10 +2124,11 @@ func _combine_static_geometry() -> void:
         batch.material_override = group_material
         batch.position = group_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        batch.visibility_range_end = 100.0
-        # In Godot's Mobile renderer, self-fade is unsupported. Use the fog
-        # to fully mask the batch before this range cutoff; the margin here
-        # is only a small hysteresis band to prevent visibility flicker.
+        batch.visibility_range_end = 72.0
+        # Batches are positioned at the center of their 36 m chunk, so the
+        # nearest geometry remains at least 4.5 m beyond the 42 m fog endpoint
+        # when the chunk reaches this culling distance. Mobile does not support
+        # GeometryInstance self-fade; depth fog hides the geometry before culling.
         batch.visibility_range_end_margin = 3.0
         batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
         add_child(batch)

@@ -1,3 +1,12 @@
+## 1.3.2 — visible edge fog, centered chunk culling and balanced flashlight
+
+- Moved depth fog to 20–42 m, so its transition is inside the actual mobile camera view instead of beyond the visible scene. Sun scattering remains disabled: this is a distance mask, not weather.
+- Re-centered each 36 m MultiMesh batch at its spatial chunk center. Visibility is now culled at 72 m; with the chunk's 25.5 m maximum radius, the nearest geometry is still at least 4.5 m beyond the full-fog endpoint before the batch disappears.
+- Reduced the camera far plane from 104 m to 80 m, leaving a small far-plane buffer after chunk culling and avoiding needless distant rendering.
+- Slowed the full day/night cycle to 90 real minutes and retained a noon start. Raised daylight ambient fill to 0.88 and direct sun energy to 1.65; exposure now ranges from 0.82 to 1.05.
+- Reduced flashlight energy from 3.0 to 1.35, range from 11 m to 10 m, cone from 46° to 42°, and specular output from 0.70 to 0.35. Road diffuse response remains enabled.
+- Android prototype version 1.3.2 (version code 26). CI verifies parsing, scene startup and APK export; final fog/lighting balance still requires visual confirmation on the phone.
+
 ## 1.3.1 — дальняя маскировка подгрузки и читаемое дневное освещение
 
 - Перенёс depth fog на дальнюю полосу 58–90 м: рядом с персонажем и на ближайших улицах изображение остаётся чётким, а дальние объекты успевают скрыться до отсечения чанков на 100 м.

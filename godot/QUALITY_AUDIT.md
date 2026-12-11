@@ -212,12 +212,13 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 
 ## 1.3.0 audit
 
-103. **Fog boundary:** depth fog starts at 58 m and reaches full strength at 90 m; no sun scattering is used. The camera far plane remains 104 m.
-104. **Streaming transition:** static 36 m MultiMesh chunks are culled at 100 m with a 3 m hysteresis margin, leaving a 10 m fully fogged buffer before the visibility cutoff on the Mobile renderer.
+103. **Fog boundary:** depth fog starts at 20 m and reaches full strength at 42 m; sun scattering is disabled and the camera far plane is 80 m.
+104. **Streaming transition:** each 36 m MultiMesh batch is positioned at its chunk center and culled at 72 m. The 25.5 m chunk radius leaves at least 4.5 m between the full-fog endpoint and the nearest geometry at cull time; the 3 m visibility margin is hysteresis only on Mobile.
 105. **Pedestrian routes:** large planters, bins, benches and the noticeboard are placed inside the park rather than on road/sidewalk coordinates. A guard rejects street furniture within 1 m of the defined road/curb/sidewalk corridor.
 106. **Street lamps:** posts are shifted beyond the sidewalk's outer boundary, retaining a continuous central walking strip.
 107. **Flashlight:** stronger, wider and lower-aimed SpotLight3D; road material uses Lambert diffuse response and a subtle specular component.
 108. **Validation limitation:** headless CI can catch script/resource errors and export the APK, but cannot visually prove that the fog fade hides all pop-in, that every pedestrian route is clear, or that the flashlight hotspot is visible on the target GPU. Those checks still require in-device playtesting.
-109. **Daylight duration:** the world clock now runs a complete 24-hour cycle in 20 real minutes and starts at noon, rather than reaching dusk shortly after launch.
-110. **Ambient readability:** ambient energy ranges from 0.12 at night to 0.74 in daylight; direct sun energy is 1.45 at full daylight.
-111. **Night edge treatment:** the fullscreen vignette is reduced to avoid suppressing scene detail; it remains a subtle peripheral night effect rather than a scene-wide darkening pass.
+109. **Daylight duration:** the world clock runs a complete 24-hour cycle in 90 real minutes and starts at noon.
+110. **Ambient readability:** ambient energy ranges from 0.16 at night to 0.88 in daylight; direct sun energy is 1.65 and exposure ranges from 0.82 to 1.05.
+111. **Night edge treatment:** the fullscreen vignette remains a subtle peripheral night effect rather than a scene-wide darkening pass.
+112. **Flashlight balance:** energy 1.35, range 10 m, cone 42° and specular output 0.35; Lambert road response remains enabled to preserve a visible but controlled ground pool.

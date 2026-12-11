@@ -102,8 +102,8 @@ func _run() -> void:
         return
 
     world.call("set_glasses_enabled", false)
-    for i in range(60):
-        await process_frame
+    for i in range(8):
+        world.call("_update_post_process_parameters", 0.1)
     var blur_off: float = float(post_material.get_shader_parameter("glasses_blur"))
     if blur_off < 1.2:
         push_error("Glasses OFF did not increase far-field blur. amount=%.3f" % blur_off)

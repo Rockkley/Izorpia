@@ -939,35 +939,6 @@ func _make_trees() -> void:
     for i in positions.size():
         _create_tree_model(self, Vector3(positions[i].x, 0.0, positions[i].y), i)
 
-    var trunk_mat := _mat(Color("#604630"), 1.0)
-    var leaf_mats := [_mat(Color("#34583a"), 1.0), _mat(Color("#496e43"), 1.0), _mat(Color("#627b48"), 1.0)]
-    var positions: Array[Vector2] = []
-    for x in range(-60, 61, 15):
-        positions.append(Vector2(float(x), -63.0))
-        positions.append(Vector2(float(x), 63.0))
-    for z in range(-48, 49, 16):
-        positions.append(Vector2(-63.0, float(z)))
-        positions.append(Vector2(63.0, float(z)))
-    for z in [-48.0, -16.0, 16.0, 48.0]:
-        positions.append(Vector2(-8.0, z))
-        positions.append(Vector2(8.0, z))
-    for i in positions.size():
-        var p: Vector2 = positions[i]
-        var tree := Node3D.new()
-        tree.position = Vector3(p.x, 0, p.y)
-        add_child(tree)
-        var trunk := CylinderMesh.new()
-        trunk.top_radius = 0.14
-        trunk.bottom_radius = 0.21
-        trunk.height = 2.2
-        _mesh(tree, trunk, Vector3(0, 1.1, 0), trunk_mat, "Trunk")
-        var crown := SphereMesh.new()
-        crown.radius = 1.3
-        crown.height = 2.6
-        var crown_node := _mesh(tree, crown, Vector3(0, 2.8, 0), leaf_mats[i % 3], "Crown")
-        crown_node.scale = Vector3(1.0, 1.1, 0.95)
-        var crown2 := _mesh(tree, crown, Vector3(0.62, 3.05, 0.22), leaf_mats[(i+1) % 3], "CrownDetail")
-        crown2.scale = Vector3(0.70, 0.75, 0.75)
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)

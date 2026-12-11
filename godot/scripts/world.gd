@@ -2045,7 +2045,17 @@ func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
         _lod_mesh_cache[cache_key] = source_mesh
         return source_mesh
 
-    var import_mesh: ImporterMesh = ImporterMesh.from_mesh(source_mesh)
+    # ImporterMesh.from_mesh() is unavailable in the project's Godot 4.4.1.
+    # Copy each static triangle surface explicitly before generating LODs.
+    var import_mesh := ImporterMesh.new()
+    for surface_index in source_mesh.get_surface_count():
+        import_mesh.add_surface(
+            Mesh.PRIMITIVE_TRIANGLES,
+            source_mesh.surface_get_arrays(surface_index),
+            [],
+            {},
+            source_mesh.surface_get_material(surface_index)
+        )
     import_mesh.generate_lods(25.0, 60.0, [])
 
     var generated_levels := 0

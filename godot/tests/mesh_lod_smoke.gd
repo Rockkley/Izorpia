@@ -7,7 +7,15 @@ func _initialize() -> void:
     source_mesh.rings = 16
 
     var source_triangles: int = int(source_mesh.get_faces().size() / 3)
-    var import_mesh: ImporterMesh = ImporterMesh.from_mesh(source_mesh)
+    var import_mesh := ImporterMesh.new()
+    for surface_index in source_mesh.get_surface_count():
+        import_mesh.add_surface(
+            Mesh.PRIMITIVE_TRIANGLES,
+            source_mesh.surface_get_arrays(surface_index),
+            [],
+            {},
+            source_mesh.surface_get_material(surface_index)
+        )
     import_mesh.generate_lods(25.0, 60.0, [])
 
     var lod_levels := 0

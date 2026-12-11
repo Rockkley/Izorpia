@@ -234,11 +234,8 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 - **Diagnostics:** startup log reports generated LOD mesh/level counts and lowest-LOD triangle reduction. Device-side visual and FPS validation remains required.
 
 
-## 1.4.1 lighting, LOD and glasses verification
+## 1.4.1 verification correction
 
-- **Lighting baseline:** restored from pre-fog commit `831d339311c56213c88249c0ea544cfda4844163`: start clock 09:00, day-cycle rate 0.08 game-hours/second, ambient energy 0.08–0.68, exposure 0.76–1.0, sun energy 1.35, original vignette values.
-- **Flashlight baseline:** energy 1.25, range 8.5 m, cone 33°, original height/aim transform.
-- **No fog:** both `Environment.fog_enabled` and `fog_depth_enabled` remain false.
-- **Local LOD:** spatial MultiMesh cells 12 m; viewport mesh LOD threshold 4 px; `lod_bias` 0.65; generation applies to source meshes with at least 32 triangles.
-- **Glasses:** ON disables far DOF and sets blur to zero; OFF enables far DOF with amount 0.30, starting 6 m beyond focus and transitioning over 18 m.
-- **Runtime validation:** the CI loads the complete main scene, waits for `WORLD_READY`, verifies nonzero generated LOD mesh count, and toggles CameraAttributes DOF OFF/ON with assertions.
+- The actual pre-fog baseline is commit `507134d`; commit `831d339` already had distance fog enabled.
+- Godot 4.4.1 does not expose `Environment.fog_depth_enabled`. Assigning it aborted `_make_environment()`, leaving `sun` null and preventing day/night lighting from updating.
+- Mobile camera DOF was not a reliable glasses effect. A screen-texture blur shader now responds directly to the button state and is asserted by the runtime smoke test.

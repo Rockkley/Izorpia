@@ -191,15 +191,15 @@ func _create_post_processing() -> void:
 shader_type canvas_item;
 render_mode blend_mix;
 
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
+uniform float glasses_blur = 0.0;
 
 void fragment() {
     vec2 centered = (UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
     float radius = length(vec2(centered.x * 1.12, centered.y));
-    // Keep the edge treatment visible on bright daytime scenes too.
-    // The center remains clear; the falloff is broad enough to read on phones.
     float inner_radius = mix(0.70, 0.48, night_amount);
     float outer_radius = mix(1.38, 1.22, night_amount);
     float vignette = smoothstep(inner_radius, outer_radius, radius);
@@ -207,23 +207,34 @@ void fragment() {
     vec3 day_tint = vec3(0.98, 0.91, 0.79);
     vec3 night_tint = vec3(0.006, 0.012, 0.030);
     vec3 tint = mix(day_tint, night_tint, night_amount);
-    COLOR = vec4(tint, vignette * strength);
+    vec2 px = SCREEN_PIXEL_SIZE * glasses_blur;
+    vec3 sharp = texture(screen_texture, SCREEN_UV).rgb;
+    vec3 blurred = sharp * 0.20;
+    blurred += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV + px).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV - px).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV + vec2(px.x, -px.y)).rgb * 0.10;
+    blurred += texture(screen_texture, SCREEN_UV + vec2(-px.x, px.y)).rgb * 0.10;
+    float far_mask = smoothstep(0.28, 0.92, 1.0 - UV.y);
+    float blur_mix = clamp(glasses_blur / 2.0, 0.0, 1.0) * far_mask;
+    vec3 scene_color = mix(sharp, blurred, blur_mix);
+    COLOR = vec4(mix(scene_color, tint, vignette * strength), 1.0);
 }
 """
     post_effect_material = ShaderMaterial.new()
     post_effect_material.shader = shader
+    post_effect_material.set_shader_parameter("glasses_blur", 0.0)
     overlay.material = post_effect_material
     post_effect_layer.add_child(overlay)
 
-    # Use Godot's native Mobile-renderer depth of field instead of sampling
-    # screen/depth textures in a fullscreen shader. Focus stays on the player.
+    # Mobile camera DOF is not relied on; the glasses effect runs in the
+    # screen shader above so it remains visible on Android.
     camera_attributes = CameraAttributesPractical.new()
     camera_attributes.dof_blur_near_enabled = false
-    # Glasses are ON by default: keep the entire scene sharp until the player
-    # deliberately disables them. The touch toggle updates this live state.
     camera_attributes.dof_blur_far_enabled = false
-    camera_attributes.dof_blur_far_distance = 20.0
-    camera_attributes.dof_blur_far_transition = 18.0
     camera_attributes.dof_blur_amount = 0.0
     if camera != null:
         camera.attributes = camera_attributes
@@ -240,18 +251,16 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
 
-    # Glasses ON = optically clear scene. Glasses OFF = a deliberately visible
-    # far-field blur. Do not merely vary two nonzero strengths: that was too
-    # subtle to notice on the phone and made the button appear broken.
-    var target_blur: float = 0.0 if glasses_enabled else 0.30
+    # Glasses ON = sharp far field. OFF = visible blur on distant scenery,
+    # leaving the player and lower foreground comparatively clear.
+    var target_blur: float = 0.0 if glasses_enabled else 2.2
     var blend: float = 1.0 - exp(-delta * 12.0)
     glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
-
+    if post_effect_material != null:
+        post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
     if camera_attributes != null:
-        camera_attributes.dof_blur_far_enabled = not glasses_enabled
-        camera_attributes.dof_blur_amount = glasses_blur_current
-        camera_attributes.dof_blur_far_distance = focus_distance + 6.0
-        camera_attributes.dof_blur_far_transition = 18.0
+        camera_attributes.dof_blur_far_enabled = false
+        camera_attributes.dof_blur_amount = 0.0
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
@@ -445,7 +454,6 @@ func _make_environment() -> void:
     env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
     # No distance fog: distant detail is handled by mesh LOD and optical blur.
     env.fog_enabled = false
-    env.fog_depth_enabled = false
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
@@ -454,8 +462,8 @@ func _make_environment() -> void:
     sun.name = "Sun"
     # The sun lights geometry but does not invalidate the slowly changing sky.
     sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-    sun.shadow_enabled = false
-    # Real-time sun shadows are disabled for the mobile performance budget.
+    sun.shadow_enabled = true
+    # Restore the pre-fog directional shadow setup from the original scene.
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     # Keep the shadow camera focused around the playable view. The previous
     # 48-unit range spread the mobile shadow map too thinly across the town.
@@ -1732,20 +1740,20 @@ func _update_sun(delta: float) -> void:
     sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
     sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
     sun.light_energy = 1.35 * daylight
-    sun.shadow_enabled = false
+    sun.shadow_enabled = daylight > 0.035
 
-    # Keep a bounded lighting budget for mobile GPUs: twelve nearby street
-    # lamps and six nearby window/sign lights illuminate the visible block.
+    # Restore the pre-fog local-light budget: sixteen nearby street lamps
+    # and fourteen nearby window/sign lights illuminate the visible blocks.
     var lamp_distances: Array[float] = []
     for lamp in lamps:
         lamp_distances.append(lamp.global_position.distance_to(player.global_position))
     lamp_distances.sort()
     var active_lamp_distance := 0.0
     if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(7, lamp_distances.size() - 1)]
+        active_lamp_distance = lamp_distances[mini(15, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        lamp.light_energy = 2.15 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+        lamp.light_energy = 1.65 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
 
     var accent_distances: Array[float] = []
     for light in accent_lights:
@@ -1753,7 +1761,7 @@ func _update_sun(delta: float) -> void:
     accent_distances.sort()
     var active_accent_distance := 0.0
     if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(5, accent_distances.size() - 1)]
+        active_accent_distance = accent_distances[mini(13, accent_distances.size() - 1)]
     for light in accent_lights:
         var distance_to_player: float = light.global_position.distance_to(player.global_position)
         var source_energy: float = float(light.get_meta("night_energy", 0.0))

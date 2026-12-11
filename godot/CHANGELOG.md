@@ -1,3 +1,13 @@
+## 0.2.6-prototype — Night-darkened player, mounted flashlight and clearer pixel-art surfaces
+
+- Added a daylight-driven cool night tint to the shaded player sprite. The sprite continues to receive 3D lighting and building shadows, but no longer stays bright against the dark night environment.
+- Moved the flashlight emitter back to the torso center (0.025 units forward, 0.92 units high), reduced energy from 1.7 to 1.25 and range from 10.5 to 8.5, and slightly widened its cone.
+- Increased gait-linked flashlight sway so both walking and running produce visible yaw, pitch, lateral and vertical motion. Running has a faster cycle and larger amplitude; sway fades smoothly when the character stops.
+- Kept the camera elevation slider and live degree readout (25°–60°).
+- Reworked the procedural surface tile into larger, higher-contrast 2×2 pixel clusters, switched to strict nearest filtering and reduced UV repetition. This makes the dither texture read as intentional pixel-art shading rather than fine noise, while retaining toon lighting.
+- Increased Android prototype version to 0.2.6 (version code 8).
+- Validation: Godot editor parse, headless scene-start smoke test and ARM64 Android export are required in CI. Actual night visibility, beam attachment/sway, texture scale and mobile frame pacing still need on-device review.
+
 ## 0.2.5-prototype — Lit player, moving flashlight, adjustable camera and pixel-textured world
 
 - Enabled environment lighting on the player Sprite3D so its original pixel-art texture now receives world light and can become dark at night. Kept alpha-discard and nearest filtering unchanged.

@@ -568,7 +568,6 @@ func _make_lamps() -> void:
         Vector2(-18,4.2), Vector2(0,-4.2),
         Vector2(18,4.2), Vector2(36,-4.2),
         Vector2(54,4.2),
-        // Intermediate posts fill the long dark gaps between intersections.
         Vector2(-4.2,-45), Vector2(4.2,-45),
         Vector2(-4.2,-27), Vector2(4.2,-27),
         Vector2(-4.2,-9), Vector2(4.2,-9),

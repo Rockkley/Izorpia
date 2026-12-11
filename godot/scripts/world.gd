@@ -58,7 +58,6 @@ var daylight_level := 1.0
 var glasses_enabled := true
 var glasses_blur_current := 0.045
 var post_effect_layer: CanvasLayer
-var post_effect_layer: CanvasLayer
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
 

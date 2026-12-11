@@ -11,6 +11,7 @@ var compass: Label
 var pitch_panel: PanelContainer
 var pitch_slider: HSlider
 var pitch_label: Label
+var pitch_touch_index: int = -1
 var buttons: Dictionary = {}
 var touch_buttons: Dictionary = {}
 
@@ -38,6 +39,11 @@ func _build_ui() -> void:
     _make_button("back", "НАЗАД", func(): world.toggle_facing_direction())
     _make_button("around", "↻\n180°", func(): world.turn_around())
     _make_button("light", "СВЕТ", func(): world.toggle_flashlight())
+    var glasses_button := _make_button("glasses", "ОЧКИ")
+    glasses_button.toggle_mode = true
+    glasses_button.button_pressed = world.glasses_enabled
+    glasses_button.toggled.connect(_on_glasses_toggled)
+    touch_buttons["glasses"].pressed.connect(_on_glasses_touch_pressed)
 
     compass = Label.new()
     compass.name = "Compass"
@@ -56,6 +62,49 @@ func _build_ui() -> void:
     _build_camera_pitch_control()
     root.resized.connect(_layout_controls)
     _layout_controls()
+
+func _input(event: InputEvent) -> void:
+    if pitch_panel == null or pitch_slider == null:
+        return
+
+    if event is InputEventScreenTouch:
+        var touch := event as InputEventScreenTouch
+        if touch.pressed:
+            if pitch_panel.get_global_rect().grow(12.0).has_point(touch.position):
+                pitch_touch_index = touch.index
+                _set_pitch_from_touch(touch.position.x)
+                get_viewport().set_input_as_handled()
+        elif touch.index == pitch_touch_index:
+            pitch_touch_index = -1
+            get_viewport().set_input_as_handled()
+    elif event is InputEventScreenDrag:
+        var drag := event as InputEventScreenDrag
+        if drag.index == pitch_touch_index:
+            _set_pitch_from_touch(drag.position.x)
+            get_viewport().set_input_as_handled()
+
+func _set_pitch_from_touch(screen_x: float) -> void:
+    var slider_rect := pitch_slider.get_global_rect()
+    var left_edge: float = slider_rect.position.x + 12.0
+    var usable_width: float = maxf(1.0, slider_rect.size.x - 24.0)
+    var ratio: float = clampf((screen_x - left_edge) / usable_width, 0.0, 1.0)
+    pitch_slider.value = lerpf(
+        pitch_slider.min_value,
+        pitch_slider.max_value,
+        ratio
+    )
+
+func _on_glasses_toggled(enabled: bool) -> void:
+    if world != null:
+        world.set_glasses_enabled(enabled)
+
+func _on_glasses_touch_pressed() -> void:
+    if world == null:
+        return
+    world.toggle_glasses()
+    var glasses_button := buttons.get("glasses") as Button
+    if glasses_button != null:
+        glasses_button.set_pressed_no_signal(world.glasses_enabled)
 
 func _build_camera_pitch_control() -> void:
     pitch_panel = PanelContainer.new()
@@ -202,13 +251,20 @@ func _layout_controls() -> void:
     var light_diameter: float = diameter * 0.82
     _place("light", Vector2(w - margin - light_diameter * 0.5,
         margin + light_diameter * 0.5), light_diameter)
+    _place("glasses", Vector2(margin + light_diameter * 0.5,
+        margin + light_diameter * 0.5), light_diameter)
 
     compass.position = Vector2(margin, h * 0.44)
 
     if pitch_panel != null:
         var panel_width: float = minf(320.0, maxf(180.0, w - margin * 2.0))
-        pitch_panel.size = Vector2(panel_width, 66.0 * scale_factor)
-        pitch_panel.position = Vector2((w - panel_width) * 0.5, margin * 0.55)
+        pitch_panel.size = Vector2(panel_width, 76.0 * scale_factor)
+        # Leave the very top edge clear and place the slider in a broad,
+        # predictable touch target above the movement buttons.
+        pitch_panel.position = Vector2(
+            (w - panel_width) * 0.5,
+            maxf(margin, h * 0.12)
+        )
         if pitch_slider != null:
             pitch_slider.custom_minimum_size.x = maxf(150.0, panel_width - 28.0)
 

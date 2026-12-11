@@ -461,9 +461,24 @@ func _build_church(center: Vector2) -> void:
     left.rotation.z = -0.55
     var right := _box(root, Vector3(2.25, 5.65, 0), Vector3(5.7, 0.2, 12.5), roof, "ChurchRoofRight")
     right.rotation.z = 0.55
-    _box(root, Vector3(0, 1.2, -6.08), Vector3(1.55, 2.4, 0.14), dark, "ChurchDoor")
+    _add_detailed_door(root, Vector3(0, 1.25, -6.18), 1.55, 2.42, dark, stone,
+        _mat(Color("#b28e52"), 0.4, 0.6))
     for side in [-1.0, 1.0]:
-        _box(root, Vector3(side * 3.0, 3.2, -6.12), Vector3(1.0, 1.7, 0.12), glass, "ChurchWindow")
+        var window_pos := Vector3(side * 3.0, 3.2, -6.15)
+        _box(root, window_pos, Vector3(1.0, 1.7, 0.13), glass, "ChurchStainedGlass")
+        _box(root, window_pos + Vector3(0, 0.88, -0.10),
+            Vector3(1.18, 0.12, 0.20), stone, "ChurchWindowLintel")
+        _box(root, window_pos + Vector3(0, -0.88, -0.10),
+            Vector3(1.18, 0.12, 0.20), stone, "ChurchWindowSill")
+        _box(root, window_pos + Vector3(0, 0, -0.12),
+            Vector3(0.08, 1.56, 0.08), dark, "ChurchWindowMullion")
+    for side in [-1.0, 1.0]:
+        _box(root, Vector3(side * 4.45, 2.7, -6.10),
+            Vector3(0.34, 5.0, 0.40), stone, "ChurchFacadePilaster")
+        _box(root, Vector3(side * 4.45, 5.25, -6.14),
+            Vector3(0.62, 0.22, 0.52), dark, "ChurchPilasterCapital")
+    _box(root, Vector3(0, 2.65, -6.30), Vector3(2.25, 0.20, 0.36),
+        stone, "ChurchDoorCanopy")
     _box(root, Vector3(0, 7.2, -3.7), Vector3(3.1, 4.0, 3.1), stone, "BellTower")
     var tower_roof := CylinderMesh.new()
     tower_roof.bottom_radius = 2.15
@@ -508,20 +523,11 @@ func _build_park(center: Vector2) -> void:
         for axis in [-1.0, 1.0]:
             var bench := _box(root, Vector3(side * 6.8, 0.55, axis * 5.2), Vector3(2.5, 0.22, 0.65), _mat(Color("#70513a"), 0.8), "ParkBench")
             bench.rotation.y = 0.4 if side == axis else -0.4
+    var park_tree_index := 100
     for x in [-8.0, 8.0]:
         for z in [-8.0, 8.0]:
-            var tree := Node3D.new()
-            tree.position = Vector3(x, 0, z)
-            root.add_child(tree)
-            var trunk := CylinderMesh.new()
-            trunk.top_radius = 0.14
-            trunk.bottom_radius = 0.21
-            trunk.height = 2.2
-            _mesh(tree, trunk, Vector3(0, 1.1, 0), _mat(Color("#604630")), "ParkTreeTrunk")
-            var crown := SphereMesh.new()
-            crown.radius = 1.45
-            crown.height = 2.9
-            _mesh(tree, crown, Vector3(0, 2.85, 0), _mat(Color("#3e663e")), "ParkTreeCrown")
+            _create_tree_model(root, Vector3(x, 0.0, z), park_tree_index)
+            park_tree_index += 1
 
 func _build_market(center: Vector2) -> void:
     var root := Node3D.new()
@@ -560,12 +566,24 @@ func _build_market(center: Vector2) -> void:
     root.add_child(collision)
 
 func _build_house(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
-    var wall := _mat(WALL_COLORS[index % WALL_COLORS.size()], 0.9)
+    var wall := _mat(WALL_COLORS[index % WALL_COLORS.size()], 0.92)
     _apply_surface_texture(wall, "plaster")
-    var roof := _mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.82)
+    var roof := _mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.86)
     _apply_surface_texture(roof, "terracotta")
-    var trim := _mat(Color("#594b3d"), 0.9)
-    _box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, depth), wall, "Walls")
+    var roof_alt := _mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22), 0.88)
+    _apply_surface_texture(roof_alt, "terracotta")
+
+    var trim := _mat(Color("#594b3d"), 0.92)
+    var stone := _mat(Color("#c9b99a"), 0.94)
+    var dark_stone := _mat(Color("#75624d"), 0.96)
+    var wood := _mat(Color("#725039"), 0.9)
+    var shutter := _mat(Color("#496254") if index % 2 == 0 else Color("#6b503c"), 0.9)
+    var metal := _mat(Color("#343c3a"), 0.5, 0.45)
+
+    _box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, depth), wall, "MasonryBody")
+    _box(root, Vector3(0, 0.11, 0), Vector3(width + 0.22, 0.22, depth + 0.22), dark_stone, "StoneFoundation")
+    _box(root, Vector3(0, 0.25, 0), Vector3(width + 0.12, 0.08, depth + 0.12), stone, "FoundationCap")
+
     var collision_body := StaticBody3D.new()
     collision_body.name = "BuildingCollision"
     root.add_child(collision_body)
@@ -575,59 +593,123 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     collision_shape.shape = building_box
     collision_shape.position.y = height * 0.5
     collision_body.add_child(collision_shape)
-    _box(root, Vector3(0, 0.08, 0), Vector3(width + 0.18, 0.16, depth + 0.18), trim, "Foundation")
-    var panel_w := width * 0.61
-    var slope := 0.58
-    var roof_y := height + width * 0.14
-    var left := _box(root, Vector3(-width * 0.235, roof_y, 0), Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofLeft")
-    left.rotation.z = -slope
-    var right := _box(root, Vector3(width * 0.235, roof_y, 0), Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofRight")
-    right.rotation.z = slope
-    var door_mat := _mat(Color("#49372b"), 0.8)
-    _box(root, Vector3(0, 0.98, -depth * 0.5 - 0.025), Vector3(0.92, 1.92, 0.08), door_mat, "Door")
+
+    # Layered stone pilasters, corner quoins and cornices break the large flat wall planes.
+    for sx in [-1.0, 1.0]:
+        for sz in [-1.0, 1.0]:
+            _box(root, Vector3(sx * (width * 0.5 - 0.14), height * 0.53,
+                sz * (depth * 0.5 - 0.12)), Vector3(0.22, height * 0.93, 0.22),
+                stone, "CornerQuoin")
+            _box(root, Vector3(sx * (width * 0.5 - 0.15), height - 0.12,
+                sz * (depth * 0.5 - 0.12)), Vector3(0.30, 0.16, 0.30),
+                dark_stone, "CapitalBlock")
+
+    _box(root, Vector3(0, height * 0.36, -depth * 0.5 - 0.035),
+        Vector3(width - 0.34, 0.075, 0.09), stone, "FrontStringCourse")
+    _box(root, Vector3(0, height * 0.36, depth * 0.5 + 0.035),
+        Vector3(width - 0.34, 0.075, 0.09), stone, "RearStringCourse")
+    _box(root, Vector3(0, height - 0.14, -depth * 0.5 - 0.07),
+        Vector3(width + 0.24, 0.22, 0.18), stone, "FrontCornice")
+    _box(root, Vector3(0, height - 0.14, depth * 0.5 + 0.07),
+        Vector3(width + 0.24, 0.22, 0.18), stone, "RearCornice")
+    for side in [-1.0, 1.0]:
+        _box(root, Vector3(side * (width * 0.5 + 0.07), height - 0.14, 0),
+            Vector3(0.18, 0.22, depth + 0.16), stone, "SideCornice")
+
+    # Gable roof panels slope upward to the ridge and receive individual tile plates.
+    var panel_w: float = width * 0.61
+    var slope: float = 0.58
+    var roof_y: float = height + width * 0.14
+    var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
+        Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofLeft")
+    left.rotation.z = slope
+    var right := _box(root, Vector3(width * 0.235, roof_y, 0),
+        Vector3(panel_w, 0.18, depth + 0.55), roof, "RoofRight")
+    right.rotation.z = -slope
+    _add_roof_shingles(root, width, depth, panel_w, roof_y, slope, roof_alt, index)
+    var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
+    _box(root, Vector3(0, ridge_y + 0.08, 0),
+        Vector3(0.18, 0.18, depth + 0.88), dark_stone, "RoofRidgeCap")
+
+    _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
+        1.00, 2.02, wood, stone, metal)
+
     var window_colors: Array[Color] = [
         Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
         Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
     ]
     var window_color: Color = window_colors[posmod(index, window_colors.size())]
-    var glass: StandardMaterial3D = (_mat(Color("#7fa6a5"), 0.2, 0.25) as StandardMaterial3D).duplicate()
+    var glass: StandardMaterial3D = (_mat(Color("#7fa6a5"), 0.18, 0.22) as StandardMaterial3D).duplicate()
     glass.emission_enabled = true
     glass.emission = window_color
-    glass.emission_energy_multiplier = 0.85
+    glass.emission_energy_multiplier = 0.95
     window_glow_materials.append(glass)
-    _create_accent_light(root, Vector3(0.0, height * 0.62, -depth * 0.5 - 0.28),
-        window_color, 0.34, 4.8)
-    _create_accent_light(root, Vector3(0.0, height * 0.62, depth * 0.5 + 0.28),
-        window_color, 0.34, 4.8)
-    for side in [-1.0, 1.0]:
-        _box(root, Vector3(side * width * 0.27, height * 0.62, -depth * 0.5 - 0.035),
-            Vector3(0.98, 0.88, 0.06), glass, "Window")
-        _box(root, Vector3(side * width * 0.27, height * 0.62, depth * 0.5 + 0.035),
-            Vector3(0.78, 0.62, 0.06), glass, "WindowBack")
-    var chimney := _mat(Color("#76695c"), 1.0)
-    _box(root, Vector3(width * 0.28, height + width * 0.28, depth * 0.2),
-        Vector3(0.38, 0.9, 0.42), chimney, "Chimney")
 
-    # Every third facade becomes a small shopfront with a projecting signboard.
+    for side in [-1.0, 1.0]:
+        var wx: float = side * width * 0.27
+        _add_detailed_window(root, Vector3(wx, height * 0.66, -depth * 0.5 - 0.025),
+            0.96, 0.88, stone, glass, shutter, -1.0, index)
+        _add_detailed_window(root, Vector3(wx, height * 0.66, depth * 0.5 + 0.025),
+            0.82, 0.66, stone, glass, shutter, 1.0, index + 1)
+
+    # Rain pipes, gutter outlets and an illuminated wall sconce.
+    for side in [-1.0, 1.0]:
+        var pipe := CylinderMesh.new()
+        pipe.top_radius = 0.045
+        pipe.bottom_radius = 0.055
+        pipe.height = height + 0.55
+        pipe.radial_segments = 7
+        _mesh(root, pipe, Vector3(side * (width * 0.5 - 0.18), height * 0.5,
+            -depth * 0.5 - 0.13), metal, "RainDownpipe")
+        _box(root, Vector3(side * width * 0.27, height + 0.04, -depth * 0.5 - 0.13),
+            Vector3(0.36, 0.06, 0.10), metal, "GutterOutlet")
+    _create_wall_sconce(root, Vector3(-0.72, 1.85, -depth * 0.5 - 0.15), metal, window_color)
+
+    if index % 3 == 0:
+        _add_house_balcony(root, width, depth, height, stone, metal)
+    if index % 4 == 2:
+        _add_flower_box(root, Vector3(width * 0.27, height * 0.66 - 0.64,
+            -depth * 0.5 - 0.28), stone, shutter)
+
+    # Shopfronts get a projecting framed sign and striped awning.
     if index % 3 == 1:
         var sign_frame := _mat(Color("#493d32"), 0.8)
         var sign_colors: Array[Color] = [
             Color("#ffbd68"), Color("#65d7ff"), Color("#ff7fba"),
             Color("#a5ec83"), Color("#b59aff"), Color("#ff7c55")
         ]
+        var sign_color: Color = sign_colors[posmod(index, sign_colors.size())]
         var sign_face: StandardMaterial3D = (_mat(Color("#d8c49a"), 0.82) as StandardMaterial3D).duplicate()
         sign_face.emission_enabled = true
-        sign_face.emission = sign_colors[posmod(index, sign_colors.size())]
-        sign_face.emission_energy_multiplier = 0.8
+        sign_face.emission = sign_color
+        sign_face.emission_energy_multiplier = 0.95
         sign_glow_materials.append(sign_face)
-        _create_accent_light(root, Vector3(0.0, height * 0.76, -depth * 0.52 - 0.42),
-            sign_colors[posmod(index, sign_colors.size())], 0.46, 5.2)
-        _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.12),
-            Vector3(width * 0.62, 0.48, 0.14), sign_frame, "ShopSignFrame")
-        _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.205),
-            Vector3(width * 0.53, 0.31, 0.035), sign_face, "ShopSignFace")
-        _box(root, Vector3(0, height * 0.76 + 0.13, -depth * 0.5 - 0.23),
-            Vector3(width * 0.40, 0.035, 0.025), roof, "ShopSignStripe")
+        _create_accent_light(root, Vector3(0.0, height * 0.78, -depth * 0.52 - 0.46),
+            sign_color, 0.46, 5.2)
+        _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.15),
+            Vector3(width * 0.66, 0.56, 0.20), sign_frame, "ShopSignFrame")
+        _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.27),
+            Vector3(width * 0.56, 0.36, 0.035), sign_face, "ShopSignFace")
+        for stripe_x in range(5):
+            var sx: float = -width * 0.23 + float(stripe_x) * width * 0.115
+            _box(root, Vector3(sx, height * 0.78 - 0.25, -depth * 0.5 - 0.31),
+                Vector3(width * 0.11, 0.045, 0.035),
+                _mat(Color("#f3dfb9") if stripe_x % 2 == 0 else sign_color), "SignLetteringBlock")
+        for stripe in range(6):
+            var sx: float = -width * 0.30 + float(stripe) * width * 0.12
+            var canopy_color: Color = Color("#f1d7aa") if stripe % 2 == 0 else sign_color
+            _box(root, Vector3(sx, height * 0.53, -depth * 0.5 - 0.43),
+                Vector3(width * 0.12, 0.12, 0.78), _mat(canopy_color), "StripedAwning")
+        _box(root, Vector3(0, height * 0.53 - 0.07, -depth * 0.5 - 0.80),
+            Vector3(width * 0.73, 0.09, 0.10), sign_frame, "AwningFrontBar")
+
+    var chimney_mat := _mat(Color("#76695c"), 1.0)
+    _box(root, Vector3(width * 0.28, height + width * 0.28, depth * 0.2),
+        Vector3(0.48, 0.90, 0.50), chimney_mat, "ChimneyStack")
+    _box(root, Vector3(width * 0.28, height + width * 0.76, depth * 0.2),
+        Vector3(0.62, 0.14, 0.64), dark_stone, "ChimneyCap")
+    _box(root, Vector3(width * 0.28, height + width * 0.84, depth * 0.2),
+        Vector3(0.18, 0.025, 0.18), _mat(Color("#272827")), "ChimneyOpening")
 
 func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
         night_energy: float, light_range: float) -> void:
@@ -644,7 +726,219 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
     parent.add_child(light)
     accent_lights.append(light)
 
+func _add_roof_shingles(parent: Node3D, width: float, depth: float,
+        panel_width: float, roof_y: float, slope: float, tile_material: Material, variant: int) -> void:
+    var columns: int = 5
+    var rows: int = 5
+    var tile_width: float = panel_width / float(columns)
+    var tile_depth: float = (depth + 0.55) / float(rows)
+    for side in [-1.0, 1.0]:
+        var angle: float = slope if side < 0.0 else -slope
+        var panel_center_x: float = side * width * 0.235
+        for column in range(columns):
+            var local_x: float = -panel_width * 0.5 + (float(column) + 0.5) * tile_width
+            for row in range(rows):
+                var local_z: float = -(depth + 0.55) * 0.5 + (float(row) + 0.5) * tile_depth
+                var material: Material = tile_material
+                if (column + row + variant) % 4 == 0:
+                    material = _mat(Color("#8a5038"), 0.9)
+                var tile := _box(parent,
+                    Vector3(panel_center_x + local_x, roof_y + sin(angle) * local_x + 0.13, local_z),
+                    Vector3(tile_width - 0.045, 0.045, tile_depth - 0.045),
+                    material, "RoofShingle")
+                tile.rotation.z = angle
+
+func _add_detailed_window(parent: Node3D, center: Vector3, width: float, height: float,
+        frame: Material, glass: Material, shutter: Material, outward: float,
+        variant: int) -> void:
+    var face_offset: float = outward * 0.075
+    _box(parent, center + Vector3(0, 0, outward * 0.045),
+        Vector3(width - 0.10, height - 0.10, 0.055), glass, "WindowGlass")
+    _box(parent, center + Vector3(0, height * 0.5 + 0.065, face_offset),
+        Vector3(width + 0.20, 0.13, 0.16), frame, "WindowLintel")
+    _box(parent, center + Vector3(0, -height * 0.5 - 0.065, face_offset),
+        Vector3(width + 0.26, 0.14, 0.24), frame, "WindowSill")
+    for sx in [-1.0, 1.0]:
+        _box(parent, center + Vector3(sx * (width * 0.5 + 0.035), 0, face_offset),
+            Vector3(0.13, height + 0.08, 0.16), frame, "WindowJamb")
+        var shutter_center := center + Vector3(sx * (width * 0.5 + 0.13), 0, outward * 0.14)
+        _box(parent, shutter_center, Vector3(0.15, height * 0.88, 0.10), shutter, "WoodenShutter")
+        for slat in range(4):
+            var sy: float = -height * 0.32 + float(slat) * height * 0.21
+            _box(parent, shutter_center + Vector3(0, sy, outward * 0.065),
+                Vector3(0.18, 0.045, 0.035), frame, "ShutterLouvre")
+        _box(parent, center + Vector3(sx * (width * 0.5 + 0.13), -height * 0.48,
+            outward * 0.15), Vector3(0.20, 0.10, 0.18), frame, "ShutterHinge")
+    _box(parent, center + Vector3(0, 0, outward * 0.11),
+        Vector3(0.055, height - 0.12, 0.055), frame, "WindowMullion")
+    _box(parent, center + Vector3(0, height * 0.06, outward * 0.12),
+        Vector3(width - 0.12, 0.055, 0.055), frame, "WindowCrossbar")
+    var latch := SphereMesh.new()
+    latch.radius = 0.035
+    latch.height = 0.07
+    _mesh(parent, latch, center + Vector3(0.045, -0.02, outward * 0.16),
+        _mat(Color("#c8a66a"), 0.48, 0.65), "WindowLatch")
+    if variant % 3 == 0 and outward < 0.0:
+        _box(parent, center + Vector3(0, -height * 0.62, outward * 0.22),
+            Vector3(width + 0.22, 0.12, 0.42), frame, "WindowFlowerShelf")
+
+func _add_detailed_door(parent: Node3D, center: Vector3, width: float, height: float,
+        wood: Material, frame: Material, metal: Material) -> void:
+    _box(parent, center, Vector3(width, height, 0.12), wood, "DoorLeaf")
+    for sx in [-1.0, 1.0]:
+        _box(parent, center + Vector3(sx * (width * 0.5 + 0.07), 0, -0.02),
+            Vector3(0.14, height + 0.16, 0.18), frame, "DoorJamb")
+    _box(parent, center + Vector3(0, height * 0.5 + 0.08, -0.02),
+        Vector3(width + 0.28, 0.16, 0.18), frame, "DoorLintel")
+    _box(parent, center + Vector3(0, -height * 0.5 - 0.08, -0.04),
+        Vector3(width + 0.30, 0.14, 0.24), frame, "DoorThreshold")
+    for panel_y in [-0.48, 0.34]:
+        _box(parent, center + Vector3(0, panel_y, -0.08),
+            Vector3(width * 0.64, 0.57, 0.045), _mat(Color("#513923")), "DoorInset")
+        _box(parent, center + Vector3(0, panel_y, -0.108),
+            Vector3(width * 0.53, 0.45, 0.025), wood, "DoorRaisedPanel")
+    var handle := SphereMesh.new()
+    handle.radius = 0.055
+    handle.height = 0.11
+    _mesh(parent, handle, center + Vector3(width * 0.32, -0.02, -0.15), metal, "DoorHandle")
+    var keyhole := SphereMesh.new()
+    keyhole.radius = 0.025
+    keyhole.height = 0.05
+    _mesh(parent, keyhole, center + Vector3(width * 0.32, -0.18, -0.15),
+        _mat(Color("#171d1b")), "DoorKeyhole")
+
+func _add_house_balcony(parent: Node3D, width: float, depth: float, height: float,
+        stone: Material, metal: Material) -> void:
+    var balcony_y: float = minf(height * 0.48, 1.42)
+    var balcony_z: float = -depth * 0.5 - 0.62
+    _box(parent, Vector3(0, balcony_y - 0.08, balcony_z),
+        Vector3(width * 0.72, 0.18, 0.86), stone, "BalconySlab")
+    for sx in [-1.0, 1.0]:
+        _box(parent, Vector3(sx * width * 0.29, balcony_y - 0.28, -depth * 0.5 - 0.27),
+            Vector3(0.15, 0.48, 0.30), stone, "BalconyBracket")
+    var rail_width: float = width * 0.68
+    var rail_z: float = balcony_z - 0.30
+    _box(parent, Vector3(0, balcony_y + 0.48, rail_z),
+        Vector3(rail_width, 0.09, 0.09), metal, "BalconyTopRail")
+    _box(parent, Vector3(0, balcony_y + 0.10, rail_z),
+        Vector3(rail_width, 0.07, 0.07), metal, "BalconyLowerRail")
+    for i in range(7):
+        var x: float = -rail_width * 0.46 + float(i) * rail_width * 0.153
+        var baluster := CylinderMesh.new()
+        baluster.top_radius = 0.026
+        baluster.bottom_radius = 0.036
+        baluster.height = 0.38
+        _mesh(parent, baluster, Vector3(x, balcony_y + 0.28, rail_z), metal, "BalconyBaluster")
+
+func _add_flower_box(parent: Node3D, center: Vector3, stone: Material, wood: Material) -> void:
+    _box(parent, center, Vector3(1.18, 0.24, 0.34), stone, "WindowFlowerBox")
+    _box(parent, center + Vector3(0, 0.13, 0),
+        Vector3(1.04, 0.08, 0.24), _mat(Color("#443b2e")), "WindowFlowerSoil")
+    var colors: Array[Color] = [Color("#b85e75"), Color("#e0b76a"), Color("#8b9f72")]
+    for i in range(5):
+        var x: float = -0.42 + float(i) * 0.21
+        var stem := CylinderMesh.new()
+        stem.top_radius = 0.012
+        stem.bottom_radius = 0.018
+        stem.height = 0.28
+        _mesh(parent, stem, center + Vector3(x, 0.28, 0), _mat(Color("#53704a")), "FlowerStem")
+        var bloom := SphereMesh.new()
+        bloom.radius = 0.09
+        bloom.height = 0.14
+        var bloom_node := _mesh(parent, bloom, center + Vector3(x, 0.45, 0),
+            _mat(colors[i % colors.size()]), "FlowerBloom")
+        bloom_node.scale = Vector3(1.0, 0.7, 1.0)
+
+func _create_wall_sconce(parent: Node3D, position: Vector3,
+        metal: Material, glow_color: Color) -> void:
+    _box(parent, position + Vector3(0, -0.08, 0.06),
+        Vector3(0.10, 0.14, 0.28), metal, "WallLightBracket")
+    var shade := CylinderMesh.new()
+    shade.top_radius = 0.08
+    shade.bottom_radius = 0.17
+    shade.height = 0.18
+    _mesh(parent, shade, position + Vector3(0, -0.18, -0.04), metal, "WallLightShade")
+    var bulb_material := (_mat(glow_color, 0.35) as StandardMaterial3D).duplicate()
+    bulb_material.emission_enabled = true
+    bulb_material.emission = glow_color
+    bulb_material.emission_energy_multiplier = 1.1
+    var bulb := SphereMesh.new()
+    bulb.radius = 0.085
+    bulb.height = 0.17
+    _mesh(parent, bulb, position + Vector3(0, -0.14, -0.14), bulb_material, "WallLightBulb")
+
+func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void:
+    var root := Node3D.new()
+    root.name = "LowPolyTree_%02d" % variant
+    root.position = position
+    parent.add_child(root)
+    var bark := _mat(Color("#5c402d") if variant % 2 == 0 else Color("#6e5038"), 1.0)
+    var branch_bark := _mat(Color("#745638"), 1.0)
+
+    var trunk := CylinderMesh.new()
+    trunk.top_radius = 0.12
+    trunk.bottom_radius = 0.23
+    trunk.height = 2.65
+    trunk.radial_segments = 7
+    _mesh(root, trunk, Vector3(0, 1.32, 0), bark, "FacetedTrunk")
+
+    for branch_index in range(4):
+        var angle: float = float(branch_index) * TAU / 4.0 + float(variant % 5) * 0.18
+        var branch := CylinderMesh.new()
+        branch.top_radius = 0.045
+        branch.bottom_radius = 0.095
+        branch.height = 1.05
+        branch.radial_segments = 6
+        var branch_node := _mesh(root, branch,
+            Vector3(cos(angle) * 0.36, 2.10, sin(angle) * 0.36),
+            branch_bark, "Branch")
+        branch_node.rotation.z = cos(angle) * 0.68
+        branch_node.rotation.x = sin(angle) * 0.68
+
+    var leaf_palette: Array[Color] = [
+        Color("#31573b"), Color("#406b43"), Color("#557a48"),
+        Color("#6b874d"), Color("#3a6247")
+    ]
+    for cluster in range(7):
+        var angle: float = float(cluster) * TAU / 7.0 + float(variant % 3) * 0.22
+        var radius: float = 0.62 if cluster < 6 else 0.0
+        var crown_y: float = 2.75 + (0.55 if cluster % 2 == 0 else 0.0)
+        var leaves := SphereMesh.new()
+        leaves.radius = 0.92 if cluster == 6 else 0.72
+        leaves.height = 1.35 if cluster == 6 else 1.12
+        leaves.radial_segments = 8
+        leaves.rings = 5
+        var crown := _mesh(root, leaves,
+            Vector3(cos(angle) * radius, crown_y, sin(angle) * radius),
+            _mat(leaf_palette[(variant + cluster) % leaf_palette.size()]), "LeafCluster")
+        crown.scale = Vector3(1.0 + float((variant + cluster) % 3) * 0.08,
+            1.0, 0.92 + float(cluster % 2) * 0.10)
+
+    if variant % 4 == 1:
+        for fruit_index in range(4):
+            var fruit_angle: float = float(fruit_index) * TAU / 4.0
+            var fruit := SphereMesh.new()
+            fruit.radius = 0.085
+            fruit.height = 0.13
+            _mesh(root, fruit,
+                Vector3(cos(fruit_angle) * 0.82, 2.65 + float(fruit_index % 2) * 0.35,
+                    sin(fruit_angle) * 0.82),
+                _mat(Color("#ba8650")), "TreeFruit")
+
 func _make_trees() -> void:
+    var positions: Array[Vector2] = []
+    for x in range(-60, 61, 15):
+        positions.append(Vector2(float(x), -63.0))
+        positions.append(Vector2(float(x), 63.0))
+    for z in range(-48, 49, 16):
+        positions.append(Vector2(-63.0, float(z)))
+        positions.append(Vector2(63.0, float(z)))
+    for z in [-48.0, -16.0, 16.0, 48.0]:
+        positions.append(Vector2(-8.0, z))
+        positions.append(Vector2(8.0, z))
+    for i in positions.size():
+        _create_tree_model(self, Vector3(positions[i].x, 0.0, positions[i].y), i)
+
     var trunk_mat := _mat(Color("#604630"), 1.0)
     var leaf_mats := [_mat(Color("#34583a"), 1.0), _mat(Color("#496e43"), 1.0), _mat(Color("#627b48"), 1.0)]
     var positions: Array[Vector2] = []
@@ -676,47 +970,96 @@ func _make_trees() -> void:
         crown2.scale = Vector3(0.70, 0.75, 0.75)
 
 func _make_lamps() -> void:
-    var metal := _mat(Color("#333b3a"), 0.45, 0.7)
-    var glow := _mat(Color("#ffe0a0"), 0.25)
-    glow.emission_enabled = true
-    glow.emission = Color("#ffbf70")
-    lamp_glow_material = glow
+    var metal := _mat(Color("#303938"), 0.42, 0.55)
+    var metal_edge := _mat(Color("#66706a"), 0.50, 0.45)
+    var glass := _mat(Color("#f1c987"), 0.26)
+    glass.emission_enabled = true
+    glass.emission = Color("#ffbf70")
+    glass.emission_energy_multiplier = 1.35
+    lamp_glow_material = glass
 
-    # 48 lamps on sidewalk midpoints. No post is placed on a carriageway
-    # or in the clear area at the center of an intersection.
     var lanes: Array[float] = [-36.0, 0.0, 36.0]
     var block_centers: Array[float] = [-51.0, -18.0, 18.0, 51.0]
-    var coords: Array[Vector2] = []
+    var lamp_specs: Array[Dictionary] = []
     for lane in lanes:
         for side in [-1.0, 1.0]:
             for block_center in block_centers:
-                coords.append(Vector2(lane + side * 4.55, block_center))
-                coords.append(Vector2(block_center, lane + side * 4.55))
+                var yaw_x: float = 0.0 if side < 0.0 else PI
+                var yaw_z: float = -PI * 0.5 if side < 0.0 else PI * 0.5
+                lamp_specs.append({"position": Vector2(lane + side * 4.55, block_center), "yaw": yaw_x})
+                lamp_specs.append({"position": Vector2(block_center, lane + side * 4.55), "yaw": yaw_z})
 
-    for i in coords.size():
-        var p: Vector2 = coords[i]
+    for i in lamp_specs.size():
+        var spec: Dictionary = lamp_specs[i]
+        var p: Vector2 = spec["position"]
         var post := Node3D.new()
-        post.name = "StreetLamp_%02d" % i
+        post.name = "DetailedStreetLamp_%02d" % i
         post.position = Vector3(p.x, 0.0, p.y)
+        post.rotation.y = float(spec["yaw"])
         add_child(post)
 
+        var plinth := CylinderMesh.new()
+        plinth.top_radius = 0.16
+        plinth.bottom_radius = 0.24
+        plinth.height = 0.30
+        plinth.radial_segments = 10
+        _mesh(post, plinth, Vector3(0, 0.15, 0), metal_edge, "CastIronFoot")
+
+        var base_ring := CylinderMesh.new()
+        base_ring.top_radius = 0.14
+        base_ring.bottom_radius = 0.16
+        base_ring.height = 0.12
+        base_ring.radial_segments = 10
+        _mesh(post, base_ring, Vector3(0, 0.34, 0), metal, "BaseCollar")
+
         var pole := CylinderMesh.new()
-        pole.top_radius = 0.055
-        pole.bottom_radius = 0.09
-        pole.height = 3.2
-        _mesh(post, pole, Vector3(0, 1.6, 0), metal, "Pole")
+        pole.top_radius = 0.052
+        pole.bottom_radius = 0.105
+        pole.height = 2.64
+        pole.radial_segments = 8
+        _mesh(post, pole, Vector3(0, 1.68, 0), metal, "TaperedPole")
 
-        var arm := BoxMesh.new()
-        arm.size = Vector3(0.62, 0.075, 0.075)
-        _mesh(post, arm, Vector3(0.28, 3.12, 0), metal, "Arm")
+        for ring_y in [0.52, 2.82, 3.02]:
+            var ring := TorusMesh.new()
+            ring.inner_radius = 0.065
+            ring.outer_radius = 0.075 if ring_y > 1.0 else 0.095
+            ring.rings = 6
+            ring.ring_segments = 10
+            _mesh(post, ring, Vector3(0, ring_y, 0), metal_edge, "PoleRing")
 
-        var bulb := SphereMesh.new()
-        bulb.radius = 0.23
-        bulb.height = 0.46
-        _mesh(post, bulb, Vector3(0.52, 3.14, 0), glow, "Bulb")
+        var arm := CylinderMesh.new()
+        arm.top_radius = 0.045
+        arm.bottom_radius = 0.07
+        arm.height = 0.82
+        arm.radial_segments = 7
+        var arm_node := _mesh(post, arm, Vector3(0.28, 3.12, 0), metal, "LanternArm")
+        arm_node.rotation.z = -PI * 0.5
+        var brace := CylinderMesh.new()
+        brace.top_radius = 0.025
+        brace.bottom_radius = 0.035
+        brace.height = 0.48
+        var brace_node := _mesh(post, brace, Vector3(0.12, 2.92, 0), metal_edge, "ArmBrace")
+        brace_node.rotation.z = -0.72
+
+        var lantern_glass := _box(post, Vector3(0.68, 3.06, 0),
+            Vector3(0.28, 0.34, 0.26), glass, "LanternGlass")
+        lantern_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        for pane_side in [-1.0, 1.0]:
+            _box(post, Vector3(0.68, 3.06, pane_side * 0.15),
+                Vector3(0.30, 0.36, 0.035), metal_edge, "LanternGlassDivider")
+        var canopy := CylinderMesh.new()
+        canopy.top_radius = 0.02
+        canopy.bottom_radius = 0.26
+        canopy.height = 0.18
+        canopy.radial_segments = 8
+        _mesh(post, canopy, Vector3(0.68, 3.39, 0), metal, "LanternCanopy")
+        var finial := SphereMesh.new()
+        finial.radius = 0.075
+        finial.height = 0.15
+        _mesh(post, finial, Vector3(0.68, 3.50, 0), metal_edge, "LanternFinial")
 
         var light := OmniLight3D.new()
-        light.position = Vector3(0.52, 3.12, 0.0)
+        light.position = Vector3(0.68, 3.06, 0.0)
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
         light.omni_range = 8.8
@@ -774,16 +1117,35 @@ func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3)
 func _make_bench(position: Vector3, rotation_y: float, wood: Material,
         dark_wood: Material, metal: Material) -> void:
     var root := Node3D.new()
-    root.name = "StreetBench"
+    root.name = "SlattedCastIronBench"
     root.position = position
     root.rotation.y = rotation_y
     add_child(root)
-    _box(root, Vector3(0, 0.48, 0), Vector3(1.85, 0.14, 0.52), wood, "Seat")
-    _box(root, Vector3(0, 0.91, 0.20), Vector3(1.85, 0.62, 0.12), dark_wood, "Backrest")
-    for x in [-0.68, 0.68]:
-        _box(root, Vector3(x, 0.22, 0), Vector3(0.12, 0.46, 0.42), metal, "Leg")
-        _box(root, Vector3(x, 0.69, 0.18), Vector3(0.12, 0.48, 0.10), metal, "BackSupport")
-    _add_prop_collision(root, Vector3(0, 0.50, 0), Vector3(1.95, 1.10, 0.72))
+
+    for i in range(5):
+        var z: float = -0.20 + float(i) * 0.10
+        _box(root, Vector3(0, 0.51, z), Vector3(1.90, 0.10, 0.085),
+            wood if i % 2 == 0 else dark_wood, "SeatSlat")
+    for i in range(5):
+        var z: float = 0.08 + float(i) * 0.105
+        _box(root, Vector3(0, 0.88, z), Vector3(1.90, 0.09, 0.075),
+            wood if i % 2 == 0 else dark_wood, "BackSlat")
+
+    for x in [-0.72, 0.72]:
+        var leg := CylinderMesh.new()
+        leg.top_radius = 0.055
+        leg.bottom_radius = 0.095
+        leg.height = 0.54
+        leg.radial_segments = 7
+        var leg_node := _mesh(root, leg, Vector3(x, 0.27, -0.02), metal, "CastIronBenchLeg")
+        leg_node.rotation.z = -0.12 if x < 0.0 else 0.12
+        _box(root, Vector3(x, 0.55, 0.12), Vector3(0.10, 0.62, 0.10),
+            metal, "BackSupport")
+        _box(root, Vector3(x, 0.07, 0), Vector3(0.28, 0.08, 0.55),
+            metal, "BenchFoot")
+    _box(root, Vector3(0, 0.55, 0.0), Vector3(1.42, 0.08, 0.08),
+        metal, "SeatSupport")
+    _add_prop_collision(root, Vector3(0, 0.54, 0.04), Vector3(2.0, 1.12, 0.75))
 
 func _make_planter(position: Vector3, stone: Material, soil: Material,
         leaves: Array) -> void:
@@ -807,13 +1169,39 @@ func _make_planter(position: Vector3, stone: Material, soil: Material,
 
 func _make_trash_bin(position: Vector3, metal: Material, stone: Material) -> void:
     var root := Node3D.new()
-    root.name = "StreetWasteBin"
+    root.name = "RibbedStreetBin"
     root.position = position
     add_child(root)
-    _box(root, Vector3(0, 0.48, 0), Vector3(0.52, 0.92, 0.52), metal, "BinBody")
-    _box(root, Vector3(0, 0.97, 0), Vector3(0.62, 0.12, 0.62), stone, "BinLid")
-    _box(root, Vector3(0, 0.78, -0.267), Vector3(0.22, 0.08, 0.025), stone, "BinSlot")
-    _add_prop_collision(root, Vector3(0, 0.50, 0), Vector3(0.68, 1.08, 0.68))
+    var body := CylinderMesh.new()
+    body.top_radius = 0.27
+    body.bottom_radius = 0.31
+    body.height = 0.92
+    body.radial_segments = 12
+    _mesh(root, body, Vector3(0, 0.50, 0), metal, "BinCanister")
+    var top_rim := TorusMesh.new()
+    top_rim.inner_radius = 0.25
+    top_rim.outer_radius = 0.32
+    top_rim.rings = 6
+    top_rim.ring_segments = 12
+    _mesh(root, top_rim, Vector3(0, 0.98, 0), stone, "BinLip")
+    var lid := CylinderMesh.new()
+    lid.top_radius = 0.28
+    lid.bottom_radius = 0.31
+    lid.height = 0.12
+    lid.radial_segments = 12
+    _mesh(root, lid, Vector3(0, 1.01, 0), stone, "BinLid")
+    for rib in range(10):
+        var angle: float = float(rib) * TAU / 10.0
+        var rib_mesh := BoxMesh.new()
+        rib_mesh.size = Vector3(0.035, 0.78, 0.055)
+        var rib_node := _mesh(root, rib_mesh,
+            Vector3(cos(angle) * 0.286, 0.50, sin(angle) * 0.286),
+            _mat(Color("#66716b"), 0.48, 0.45), "BinRib")
+        rib_node.rotation.y = -angle
+    _box(root, Vector3(0, 0.77, -0.292), Vector3(0.24, 0.11, 0.035),
+        _mat(Color("#1b2221")), "WasteOpening")
+    _box(root, Vector3(0, 0.05, 0), Vector3(0.55, 0.10, 0.55), metal, "BinFoot")
+    _add_prop_collision(root, Vector3(0, 0.52, 0), Vector3(0.68, 1.16, 0.68))
 
 func _make_wayfinding_sign(position: Vector3, board_material: Material,
         face_material: Material, metal: Material) -> void:

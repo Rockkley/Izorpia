@@ -134,3 +134,13 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 54. **Streetlamp placement:** 48 lamps are generated at sidewalk mid-block positions. Only twelve nearest lamps illuminate the environment at a time.
 55. **Texture relief and stability:** material tiles generate mipmaps plus bump-derived normal maps. Nearest-with-mipmap filtering reduces distant pixel shimmer; world-space triplanar mapping keeps consistent texture density. The normal map is a lighting illusion, not extra geometry.
 56. **Device testing:** verify touch controls, perspective range, window/sign light radius, normal-map strength, intersection seams and mobile frame rate on the target Android device.
+
+
+## 0.5.0 environment model pass
+
+57. **Architecture:** houses now have layered masonry trim, corner quoins, framed glazing, shutters/louvres, inset doors, projecting balconies, roof shingle meshes, ridge caps and shop awnings.
+58. **Roof silhouette:** gable panels slope upward toward the central ridge with visible tile plates and ridge caps.
+59. **Vegetation:** trees use faceted trunks, branches and multi-cluster canopies with several foliage tones; park and street trees share one model builder.
+60. **Street props:** streetlights have lantern housings, collars, braces and finials; benches use separate timber slats and metal supports; bins and planters have visible structure.
+61. **Mobile performance:** static additions remain in the existing material/chunk batching pass; point lights and character remain separate.
+62. **Device testing:** inspect facades, collision clearances, roof surfaces, lamp orientation and frame rate on the target Android device.

@@ -1,3 +1,15 @@
+## 0.5.0-prototype — Detailed stylized low-poly environment models
+
+- Rebuilt house facades with stone plinths, corner quoins, string courses, cornices, paneled doors, deep framed windows, shutters, louvres, mullions, flower boxes, wall sconces, downpipes and shopfront awnings.
+- Corrected the gable roof silhouette and added individually modelled roof shingles and ridge caps.
+- Added projecting balconies with stone slabs, brackets, metal rails and balusters on selected houses.
+- Replaced simple spherical trees with faceted multi-cluster canopies, branching trunks, multiple foliage tones and occasional fruit. Park and roadside trees share the same model builder.
+- Rebuilt streetlights as cast-iron lantern assemblies with plinths, tapered poles, decorative collars, braces, glazed housings, canopies and finials. Arms are oriented toward the road.
+- Replaced flat benches with timber slats and cast-metal frames; rebuilt waste bins as ribbed cylindrical street props; added stems, leaves and flower heads to planters.
+- Kept static environmental geometry batched by material and spatial chunk for mobile performance.
+- Increased Android prototype version to 0.5.0 (version code 16).
+- Validation: GDScript parsing, scene startup and ARM64 APK export must pass. Visual style, collisions and FPS require in-game review.
+
 ## 0.4.1-prototype — Finalized non-overlapping road intersections
 
 - Rebuilt each junction from road strips plus one dedicated intersection square. The perpendicular road surfaces now meet edge-to-edge instead of overlapping in the depth buffer.

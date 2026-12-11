@@ -26,6 +26,8 @@ var moving: bool = false
 var flashlight: SpotLight3D
 var sprite: Sprite3D
 var contact_shadow: MeshInstance3D
+var flashlight_sway_phase := 0.0
+var flashlight_sway_strength := 0.0
 
 var direction_frames: Array = []
 var walk_away_frames: Array = []
@@ -73,7 +75,7 @@ func _ready() -> void:
     sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     # The original Android renderer drew the sprites without 3D lighting.
-    sprite.shaded = false
+    sprite.shaded = true
     sprite.centered = true
     # The sprite's tall billboard shadow was visibly displaced by the sun.
     # A small ground-plane shadow below the feet gives a stable contact cue.
@@ -84,11 +86,11 @@ func _ready() -> void:
     _load_original_sheets()
 
     flashlight = SpotLight3D.new()
-    flashlight.position = Vector3(0.0, 1.35, 0.28)
-    flashlight.rotation = Vector3(-0.18, 0.0, 0.0)
-    flashlight.light_energy = 3.0
-    flashlight.spot_range = 13.0
-    flashlight.spot_angle = 34.0
+    flashlight.position = Vector3(0.0, 1.08, 0.10)
+    flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
+    flashlight.light_energy = 1.7
+    flashlight.spot_range = 10.5
+    flashlight.spot_angle = 31.0
     flashlight.visible = false
     flashlight.shadow_enabled = false
     add_child(flashlight)
@@ -280,20 +282,44 @@ func _physics_process(delta: float) -> void:
         animation_frame = 0
         animation_accumulator = 0.0
 
-    _update_flashlight_aim()
+    _update_flashlight_aim(delta, running)
     _update_contact_shadow()
     _update_sprite(running)
 
-func _update_flashlight_aim() -> void:
+func _update_flashlight_aim(delta: float, running: bool) -> void:
     if flashlight == null:
         return
+
+    var target_sway := 0.0
+    if moving:
+        flashlight_sway_phase = fmod(
+            flashlight_sway_phase + delta * (10.0 if running else 6.8),
+            TAU
+        )
+        target_sway = 0.072 if running else 0.042
+    flashlight_sway_strength = lerpf(
+        flashlight_sway_strength,
+        target_sway,
+        1.0 - exp(-delta * (8.0 if moving else 5.0))
+    )
+
     var facing_step: float = heading_steps + (4.0 if facing_backward else 0.0)
     var facing_angle: float = (facing_step - 1.0) * PI / 4.0
     var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
-    flashlight.position = Vector3(forward.x * 0.28, 1.35, forward.z * 0.28)
-    # SpotLight3D emits along local -Z; rotate that axis to the current
-    # world-space facing direction, including reverse-facing mode.
-    flashlight.rotation = Vector3(-0.18, -facing_angle, 0.0)
+    var right := Vector3(cos(facing_angle), 0.0, sin(facing_angle))
+
+    var sway_yaw: float = sin(flashlight_sway_phase) * flashlight_sway_strength
+    var sway_pitch: float = cos(flashlight_sway_phase * 2.0) * flashlight_sway_strength * 0.42
+    var sway_side: float = sin(flashlight_sway_phase) * flashlight_sway_strength * 0.06
+    var body_bob: float = absf(cos(flashlight_sway_phase * 2.0)) * flashlight_sway_strength * 0.10
+
+    # Keep the emitter almost on the torso; its small lateral and vertical
+    # movement makes the beam follow the character's gait rather than float
+    # independently in front of the sprite.
+    flashlight.position = forward * 0.10 + right * sway_side + Vector3(0.0, 1.08 + body_bob, 0.0)
+    # SpotLight3D emits along local -Z, so yaw follows the player and the
+    # small pitch/yaw offsets create a restrained walk/run flashlight sway.
+    flashlight.rotation = Vector3(-0.12 + sway_pitch, -facing_angle + sway_yaw, 0.0)
 
 func _update_heading_animation(delta: float) -> void:
     if not heading_anim_active:

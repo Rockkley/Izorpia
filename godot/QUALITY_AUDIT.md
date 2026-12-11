@@ -187,3 +187,11 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 88. **Player startup race:** physics is now left disabled after sprite-sheet initialization. WorldController enables the player only after terrain collision and the entire playable scene are constructed.
 89. **Fall recovery:** when Y drops below -4 m or horizontal position exceeds the 158 m playable boundary, the controller resets position to (0, 1.15, 0), velocity, movement buttons and turn state.
 90. **Verification limitation:** headless startup and APK export cannot prove target-GPU MultiMesh rendering/culling or device performance. Confirm material appearance, shadows, chunk-edge culling and forced-fall recovery on Android.
+
+
+## 1.0.0 safe spawn audit
+
+91. **Initial spawn location:** changed from the church footprint at world origin to the open road intersection (18, 1.15, 18). The church hall has a full solid box collider extending across its interior; it is not a walk-through structure.
+92. **Respawn consistency:** player recovery now uses the exact same safe road-intersection coordinate and resets physics interpolation before continuing.
+93. **Physics-server readiness:** after scene construction, wait for two physics frames before starting CharacterBody3D physics; reapply spawn position and zero velocity once static colliders are registered.
+94. **Device verification:** confirm the spawn point is visually clear, player settles onto the road, and forced-fall recovery returns to that location without repeating.

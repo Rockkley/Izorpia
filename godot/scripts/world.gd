@@ -2,6 +2,7 @@ class_name WorldController
 extends Node3D
 
 const CITY_LIMIT := 148.0
+const PLAYER_SPAWN_POSITION := Vector3(18.0, 1.15, 18.0)
 const CITY_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
 const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
@@ -106,6 +107,19 @@ func _ready() -> void:
 
     _make_camera()
     _create_post_processing()
+
+    # (0, 0) is occupied by the church's solid hall collision. Start in the
+    # center of the open road junction at (18, 18), not inside a building.
+    player.global_position = PLAYER_SPAWN_POSITION
+    player.reset_physics_interpolation()
+    player.velocity = Vector3.ZERO
+    # Let Godot register all static collision shapes in the physics server
+    # before the CharacterBody3D starts simulating gravity.
+    await get_tree().physics_frame
+    await get_tree().physics_frame
+    player.global_position = PLAYER_SPAWN_POSITION
+    player.reset_physics_interpolation()
+    player.velocity = Vector3.ZERO
     _world_initialized = true
     player.set_physics_process(true)
     var load_seconds := float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0

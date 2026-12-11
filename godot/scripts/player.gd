@@ -8,7 +8,7 @@ const SPRITE_HEIGHT: float = 1.85
 const WORLD_HALF_EXTENT: float = 148.0
 const RESPAWN_EDGE_MARGIN: float = 5.0
 const FALL_RECOVERY_HEIGHT: float = -4.0
-const RESPAWN_POSITION := Vector3(0.0, 1.15, 0.0)
+const RESPAWN_POSITION := Vector3(18.0, 1.15, 18.0)
 const WALK_FPS: float = 24.0
 const RUN_FPS: float = 30.0
 const ROTATION_BASE_TIME: float = 0.36
@@ -246,6 +246,7 @@ func _is_outside_world() -> bool:
 
 func _recover_to_start() -> void:
     global_position = RESPAWN_POSITION
+    reset_physics_interpolation()
     velocity = Vector3.ZERO
     moving = false
     actions["walk"] = false

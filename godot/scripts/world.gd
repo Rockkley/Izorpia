@@ -43,6 +43,7 @@ var daylight_level := 1.0
 var glasses_enabled := true
 var post_effect_layer: CanvasLayer
 var post_effect_material: ShaderMaterial
+var camera_attributes: CameraAttributesPractical
 
 # Static environment meshes are combined into material- and location-based
 # batches after generation, limiting draw calls without losing coarse culling.
@@ -92,99 +93,82 @@ func _update_camera_rotation(delta: float) -> void:
         camera_yaw_animating = false
 
 func _create_post_processing() -> void:
+    # Keep the screen overlay transparent. The previous implementation sampled
+    # SCREEN_TEXTURE and wrote alpha=1 from a separate CanvasLayer; on some
+    # Android drivers this produced a white full-screen rectangle. Vignette
+    # now only blends its own alpha over the already-rendered 3D scene.
     post_effect_layer = CanvasLayer.new()
     post_effect_layer.name = "WorldPostProcessing"
     post_effect_layer.layer = 1
     add_child(post_effect_layer)
 
     var overlay := ColorRect.new()
-    overlay.name = "DepthOfFieldAndVignette"
+    overlay.name = "NightVignette"
     overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
     var shader := Shader.new()
     shader.code = """
 shader_type canvas_item;
+render_mode blend_mix;
 
-uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
-uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
-uniform float player_view_depth = 14.0;
-uniform float camera_near = 0.1;
-uniform float camera_far = 120.0;
-uniform float glasses_enabled = 1.0;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
 
 void fragment() {
-    vec3 sharp_color = texture(screen_texture, SCREEN_UV).rgb;
-
-    // Godot 4's reversed-Z orthographic depth is linear after inversion.
-    float raw_depth = texture(depth_texture, SCREEN_UV).r;
-    float view_depth = camera_far - raw_depth * (camera_far - camera_near);
-    float player_distance = abs(view_depth - player_view_depth);
-    float distance_factor = 0.18 + 0.82 * smoothstep(1.5, 22.0, player_distance);
-
-    // Glasses on: restrained depth softness. Glasses off: deliberately
-    // stronger blur, increasing with distance from the player.
-    float max_blur_lod = mix(3.2, 0.9, glasses_enabled);
-    float blur_lod = max_blur_lod * distance_factor;
-    vec3 blurred_color = textureLod(screen_texture, SCREEN_UV, blur_lod).rgb;
-    float blur_mix = mix(0.92, 0.34, glasses_enabled) *
-        (0.28 + 0.72 * distance_factor);
-    vec3 scene_color = mix(sharp_color, blurred_color, blur_mix);
-
-    // A faint white edge haze remains during daytime. As night approaches,
-    // the vignette expands toward the center and becomes deep blue-black.
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect;
     float radius = length(centered);
     float inner_radius = mix(1.68, 0.62, night_amount);
     float vignette = smoothstep(inner_radius, 2.08, radius);
-    float vignette_strength = mix(0.055, 0.72, night_amount);
-    vec3 vignette_color = mix(
+    float strength = mix(0.045, 0.72, night_amount);
+    vec3 tint = mix(
         vec3(1.0, 1.0, 1.0),
         vec3(0.012, 0.018, 0.040),
         night_amount
     );
-    vec3 final_color = mix(
-        scene_color,
-        vignette_color,
-        vignette * vignette_strength
-    );
-    COLOR = vec4(final_color, 1.0);
+    COLOR = vec4(tint, vignette * strength);
 }
 """
     post_effect_material = ShaderMaterial.new()
     post_effect_material.shader = shader
-    post_effect_material.set_shader_parameter(
-        "glasses_enabled",
-        1.0 if glasses_enabled else 0.0
-    )
     overlay.material = post_effect_material
     post_effect_layer.add_child(overlay)
 
+    # Use Godot's native Mobile-renderer depth of field instead of sampling
+    # screen/depth textures in a fullscreen shader. Focus stays on the player.
+    camera_attributes = CameraAttributesPractical.new()
+    camera_attributes.dof_blur_near_enabled = true
+    camera_attributes.dof_blur_far_enabled = true
+    camera_attributes.dof_blur_near_transition = 8.0
+    camera_attributes.dof_blur_far_transition = 28.0
+    camera_attributes.dof_blur_amount = 0.045
+    if camera != null:
+        camera.attributes = camera_attributes
+
 func _update_post_process_parameters() -> void:
-    if post_effect_material == null or camera == null or player == null:
+    if camera == null or player == null:
         return
-    var camera_local_player: Vector3 = camera.global_transform.affine_inverse() * player.global_position
-    var player_depth: float = maxf(0.1, -camera_local_player.z)
     var viewport_size: Vector2 = get_viewport().get_visible_rect().size
     var aspect: float = viewport_size.x / maxf(1.0, viewport_size.y)
-    post_effect_material.set_shader_parameter("player_view_depth", player_depth)
-    post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
-    post_effect_material.set_shader_parameter("viewport_aspect", aspect)
-    post_effect_material.set_shader_parameter(
-        "glasses_enabled",
-        1.0 if glasses_enabled else 0.0
+    var focus_distance: float = camera.global_position.distance_to(
+        player.global_position + Vector3(0.0, 0.8, 0.0)
     )
+    if post_effect_material != null:
+        post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
+        post_effect_material.set_shader_parameter("viewport_aspect", aspect)
+    if camera_attributes != null:
+        # A restrained default depth of field keeps the player readable.
+        # Disabling glasses makes distant and foreground geometry noticeably softer.
+        camera_attributes.dof_blur_amount = 0.045 if glasses_enabled else 0.20
+        camera_attributes.dof_blur_near_distance = maxf(0.1, focus_distance - 1.0)
+        camera_attributes.dof_blur_far_distance = focus_distance + (
+            1.2 if glasses_enabled else 0.35
+        )
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
-    if post_effect_material != null:
-        post_effect_material.set_shader_parameter(
-            "glasses_enabled",
-            1.0 if glasses_enabled else 0.0
-        )
+    _update_post_process_parameters()
 
 func toggle_glasses() -> void:
     set_glasses_enabled(not glasses_enabled)

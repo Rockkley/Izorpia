@@ -197,7 +197,7 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 94. **Device verification:** confirm the spawn point is visually clear, player settles onto the road, and forced-fall recovery returns to that location without repeating.
 
 
-## 1.1.0 material and interaction verification
+## 1.2.0 audit\n\n95. **Roof UV stability:** dedicated UV material avoids triplanar projection on sloped roof faces.\n96. **Architectural variety:** brick facades, flat/gabled/mono-pitch roof silhouettes and varied roof pitch.\n97. **Mobile rendering:** 96 m far plane, 42–88 m fog, 90 m chunk culling, disabled sun shadows/DOF and static batch shadows.\n98. **Interaction affordance:** proximity-gated inspect control and target ring.\n99. **Reverse camera:** 35-degree pitch while moving backward.\n\n## 1.1.0 material and interaction verification
 
 95. **Atlas semantic mapping:** atlas top-right is the red terracotta roof tile, bottom-right is the grey paving surface. These are no longer bound as asphalt/roof in reverse.
 96. **Separate surface materials:** plaster, roof, asphalt, paving, grass and fabric use a surface-aware cache key. Applying paving can no longer mutate a cached plaster material sharing the same albedo tint.

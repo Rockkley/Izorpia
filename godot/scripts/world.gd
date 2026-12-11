@@ -11,6 +11,8 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
+const MOBILE_VIEW_DISTANCE := 96.0
+const INTERACTION_SCAN_INTERVAL := 0.12
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
@@ -70,6 +72,8 @@ var _unit_box_mesh: BoxMesh
 var loading_hud: CanvasLayer
 var _world_initialized := false
 var _load_started_usec := 0
+var _interaction_scan_timer := 0.0
+var _current_interactable: Node3D
 
 func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
@@ -140,6 +144,10 @@ func _process(delta: float) -> void:
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
     _update_camera(delta)
+    _interaction_scan_timer += delta
+    if _interaction_scan_timer >= INTERACTION_SCAN_INTERVAL:
+        _interaction_scan_timer = 0.0
+        _refresh_interaction_target()
     _update_post_process_parameters(delta)
 
 func _update_camera_rotation(delta: float) -> void:
@@ -204,8 +212,8 @@ void fragment() {
     # Use Godot's native Mobile-renderer depth of field instead of sampling
     # screen/depth textures in a fullscreen shader. Focus stays on the player.
     camera_attributes = CameraAttributesPractical.new()
-    camera_attributes.dof_blur_near_enabled = true
-    camera_attributes.dof_blur_far_enabled = true
+    camera_attributes.dof_blur_near_enabled = false
+    camera_attributes.dof_blur_far_enabled = false
     camera_attributes.dof_blur_near_transition = 8.0
     camera_attributes.dof_blur_far_transition = 28.0
     camera_attributes.dof_blur_amount = 0.045
@@ -319,11 +327,24 @@ func _add_world_interactable(parent: Node3D, local_position: Vector3,
     marker.set_meta("message", message)
     if target != null:
         marker.set_meta("target", target)
+    var ring_material := _mat(Color("#9ce9a4"), 0.35, 0.0) as StandardMaterial3D
+    ring_material.emission_enabled = true
+    ring_material.emission = Color("#7dff9a")
+    ring_material.emission_energy_multiplier = 1.35
+    var ring_mesh := TorusMesh.new()
+    ring_mesh.inner_radius = 0.48
+    ring_mesh.outer_radius = 0.58
+    ring_mesh.rings = 8
+    ring_mesh.ring_segments = 16
+    var indicator := _mesh(parent, ring_mesh, local_position + Vector3(0.0, 0.09, 0.0), ring_material, "InteractionHighlight")
+    indicator.visible = false
+    indicator.set_meta("preserve_runtime", true)
+    marker.set_meta("indicator", indicator)
 
 
-func interact_nearby() -> void:
+func _find_nearby_interactable() -> Node3D:
     if player == null:
-        return
+        return null
     var facing_step: float = player.heading_steps + (4.0 if player.facing_backward else 0.0)
     var facing_angle: float = (facing_step - 1.0) * PI / 4.0
     var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
@@ -338,16 +359,36 @@ func interact_nearby() -> void:
         var distance := offset.length()
         if distance < 0.15 or distance > nearest_distance:
             continue
-        if forward.dot(offset / distance) < -0.20:
+        if forward.dot(offset / distance) < 0.15:
             continue
         nearest = marker
         nearest_distance = distance
+    return nearest
 
-    if nearest == null:
-        if is_instance_valid(loading_hud):
-            loading_hud.call("show_interaction_message", "Рядом нет объектов для взаимодействия.")
+
+func _refresh_interaction_target() -> void:
+    var found := _find_nearby_interactable()
+    if found == _current_interactable:
         return
+    if is_instance_valid(_current_interactable):
+        var old_indicator := _current_interactable.get_meta("indicator", null) as MeshInstance3D
+        if is_instance_valid(old_indicator):
+            old_indicator.visible = false
+    _current_interactable = found
+    if is_instance_valid(_current_interactable):
+        var new_indicator := _current_interactable.get_meta("indicator", null) as MeshInstance3D
+        if is_instance_valid(new_indicator):
+            new_indicator.visible = true
+    if is_instance_valid(loading_hud):
+        loading_hud.call("set_interaction_available", is_instance_valid(_current_interactable))
 
+
+func interact_nearby() -> void:
+    if player == null:
+        return
+    var nearest := _find_nearby_interactable()
+    if nearest == null:
+        return
     var action_id := str(nearest.get_meta("action_id", ""))
     var message := str(nearest.get_meta("message", ""))
     match action_id:
@@ -396,6 +437,13 @@ func _make_environment() -> void:
     env.adjustment_saturation = 1.08
     env.adjustment_contrast = 1.04
     env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+    env.fog_enabled = true
+    env.fog_light_color = Color("#9aa99a")
+    env.fog_sun_scatter = 0.04
+    env.fog_depth_enabled = true
+    env.fog_depth_begin = 42.0
+    env.fog_depth_end = 88.0
+    env.fog_depth_curve = 1.35
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
@@ -404,8 +452,8 @@ func _make_environment() -> void:
     sun.name = "Sun"
     # The sun lights geometry but does not invalidate the slowly changing sky.
     sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-    sun.shadow_enabled = true
-    # One orthogonal shadow pass is much cheaper than four cascades on mobile.
+    sun.shadow_enabled = false
+    # Real-time sun shadows are disabled for the mobile performance budget.
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     # Keep the shadow camera focused around the playable view. The previous
     # 48-unit range spread the mobile shadow map too thinly across the town.
@@ -708,9 +756,15 @@ func _build_market(center: Vector2) -> void:
     root.add_child(collision)
 
 func _build_house(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
-    var wall := _surface_mat(WALL_COLORS[index % WALL_COLORS.size()], 0.92, "plaster")
-    var roof := _surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.86, "terracotta")
-    var roof_alt := _surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22), 0.88, "terracotta")
+    var wall_texture: String = "brick" if index % 5 == 2 else "plaster"
+    var wall_color: Color = WALL_COLORS[index % WALL_COLORS.size()]
+    if index % 5 == 3:
+        wall_color = wall_color.lerp(Color("#d4a37f"), 0.38)
+    elif index % 5 == 4:
+        wall_color = wall_color.lerp(Color("#8eaa9a"), 0.32)
+    var wall := _surface_mat(wall_color, 0.92, wall_texture)
+    var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
+    var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
 
     var trim := _mat(Color("#594b3d"), 0.92)
     var stone := _mat(Color("#c9b99a"), 0.94)
@@ -756,7 +810,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
             Vector3(0.18, 0.22, depth + 0.16), stone, "SideCornice")
 
     var roof_y: float = height + width * 0.14
-    if index % 4 == 1:
+    var roof_style: int = index % 5
+    if roof_style == 1:
         _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
             roof, "FlatRoofDeck")
         _box(root, Vector3(0, roof_y + 0.20, -depth * 0.5 - 0.10),
@@ -768,9 +823,15 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
                 Vector3(0.22, 0.52, depth + 0.42), stone, "SideRoofParapet")
         _box(root, Vector3(width * 0.27, roof_y + 0.34, depth * 0.18),
             Vector3(0.62, 0.42, 0.62), dark_stone, "RoofVent")
+    elif roof_style == 3:
+        var shed := _box(root, Vector3(0, roof_y + 0.18, 0),
+            Vector3(width + 0.55, 0.18, depth + 0.72), roof, "ShedRoof")
+        shed.rotation.z = -0.30
+        _box(root, Vector3(0, roof_y - 0.20, -depth * 0.5),
+            Vector3(width + 0.12, 0.30, 0.16), dark_stone, "ShedEave")
     else:
         var panel_w: float = width * (0.61 if index % 3 == 0 else 0.68)
-        var slope: float = 0.58 if index % 3 == 0 else 0.68
+        var slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
         var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
             Vector3(panel_w, 0.18, depth + 0.72), roof, "RoofLeft")
         left.rotation.z = slope
@@ -1532,7 +1593,7 @@ func _make_camera() -> void:
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
     camera.size = CAMERA_SIZE
     camera.near = 0.1
-    camera.far = 360.0
+    camera.far = MOBILE_VIEW_DISTANCE
     add_child(camera)
     camera.current = true
     _update_camera(1.0)
@@ -1556,10 +1617,8 @@ func _update_camera(delta: float) -> void:
     var offset := Vector3(horizontal_offset.x,
         CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_pitch_degrees)),
         horizontal_offset.z)
-    var desired_camera_height: float = (
-        3.0 if player.moving and player.facing_backward
-        else offset.y + camera_height_offset
-    )
+    var effective_pitch: float = 35.0 if player.moving and player.facing_backward else camera_pitch_degrees
+    var desired_camera_height: float = CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(effective_pitch)) + camera_height_offset
     if camera_height_current < 0.0:
         camera_height_current = desired_camera_height
     else:
@@ -1645,7 +1704,7 @@ func _update_sun(delta: float) -> void:
     sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
     sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
     sun.light_energy = 1.35 * daylight
-    sun.shadow_enabled = daylight > 0.035
+    sun.shadow_enabled = false
 
     # Keep a bounded lighting budget for mobile GPUs: twelve nearby street
     # lamps and six nearby window/sign lights illuminate the visible block.
@@ -1655,10 +1714,10 @@ func _update_sun(delta: float) -> void:
     lamp_distances.sort()
     var active_lamp_distance := 0.0
     if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(15, lamp_distances.size() - 1)]
+        active_lamp_distance = lamp_distances[mini(7, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        lamp.light_energy = 1.65 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+        lamp.light_energy = 2.15 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
 
     var accent_distances: Array[float] = []
     for light in accent_lights:
@@ -1666,7 +1725,7 @@ func _update_sun(delta: float) -> void:
     accent_distances.sort()
     var active_accent_distance := 0.0
     if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(13, accent_distances.size() - 1)]
+        active_accent_distance = accent_distances[mini(5, accent_distances.size() - 1)]
     for light in accent_lights:
         var distance_to_player: float = light.global_position.distance_to(player.global_position)
         var source_energy: float = float(light.get_meta("night_energy", 0.0))
@@ -1838,6 +1897,18 @@ func _create_generated_surface_textures() -> void:
             fabric.set_pixel(x, y, Color(value, value, value, 1.0))
     _store_surface_image(fabric, "fabric", 0.10)
 
+    var brick := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    for y in range(64):
+        for x in range(64):
+            var row := floori(float(y) / 8.0)
+            var offset := 16 if row % 2 == 1 else 0
+            var local_x := posmod(x + offset, 32)
+            var local_y := posmod(y, 8)
+            var mortar := local_y <= 1 or local_x <= 1
+            var base := Color("#9a6650") if posmod(row + floori(float(x) / 32), 2) == 0 else Color("#ad775b")
+            brick.set_pixel(x, y, Color("#d2c1ad") if mortar else base)
+    _store_surface_image(brick, "brick", 0.22)
+
 func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) -> void:
     if not surface_textures.has(texture_name):
         return
@@ -1909,6 +1980,20 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
     material.rim = 0.10
     material.rim_tint = 0.18
     _material_cache[key] = material
+    return material
+
+
+func _roof_surface_mat(color: Color) -> StandardMaterial3D:
+    var key := "roof_uv|%s" % color.to_html(true)
+    if _surface_material_cache.has(key):
+        return _surface_material_cache[key] as StandardMaterial3D
+    var material := _mat(color, 0.88) as StandardMaterial3D
+    material.albedo_texture = surface_textures.get("terracotta") as Texture2D
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    material.texture_repeat = true
+    material.uv1_triplanar = false
+    material.uv1_scale = Vector3(0.32, 0.32, 1.0)
+    _surface_material_cache[key] = material
     return material
 
 
@@ -2006,7 +2091,9 @@ func _combine_static_geometry() -> void:
         batch.multimesh = multi_mesh
         batch.material_override = group_material
         batch.position = group_origin
-        batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        batch.visibility_range_end = 90.0
+        batch.visibility_range_end_margin = 8.0
         add_child(batch)
 
         created_groups += 1

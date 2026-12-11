@@ -1,3 +1,14 @@
+## 1.2.0 — mobile performance, roof UVs and interaction affordance
+
+- Added a dedicated UV-mapped roof material to prevent triplanar projection from rotating the roof tile pattern on different slopes.
+- Added brick facades and mono-pitch roofs; existing flat and gabled roof families now have varied pitches.
+- Limited active street lamps to the eight nearest and accent lights to six nearest, with stronger local lamp output.
+- Added depth fog (42–88 m), a 96 m camera far plane and distance culling for 36 m static chunks.
+- Disabled real-time sun shadows and depth-of-field on the mobile preset; static MultiMesh batches no longer cast shadows.
+- The inspect button now appears only near a valid object in front of the player; a low-cost emissive ring marks the current target.
+- Reverse-facing movement now uses a 35-degree camera pitch.
+- Android prototype version 1.2.0 (version code 23). Tecno Camon 50 FPS must still be measured on-device.
+
 ## 1.1.0 — material separation and first world interactions
 
 - Fixed the atlas quadrant mapping: the red tile image is now terracotta roof material, the grey surface is paving, and asphalt is a separate generated fine-grain tile.

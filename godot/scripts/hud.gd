@@ -26,6 +26,7 @@ var loading_status: Label
 var loading_bar: ProgressBar
 var smoothed_fps: float = 60.0
 var fps_refresh_accumulator: float = 0.0
+var interaction_available := false
 
 func setup(target_player: PlayerController, target_world: WorldController) -> void:
     player = target_player
@@ -49,6 +50,16 @@ func _process(delta: float) -> void:
             fps_label.text = "FPS %d  |  %.1f ms" % [
                 roundi(smoothed_fps), 1000.0 / maxf(smoothed_fps, 0.1)
             ]
+
+func set_interaction_available(available: bool) -> void:
+    interaction_available = available
+    var inspect_button := buttons.get("interact") as Button
+    var inspect_touch := touch_buttons.get("interact") as TouchScreenButton
+    if inspect_button != null:
+        inspect_button.visible = available
+    if inspect_touch != null:
+        inspect_touch.visible = available
+
 
 func show_interaction_message(message: String) -> void:
     if interaction_message == null:
@@ -89,7 +100,9 @@ func _build_ui() -> void:
     light_button.toggle_mode = true
     light_button.button_pressed = world.flashlight_on
     light_button.pressed.connect(_on_light_button_pressed)
-    _make_button("interact", "ОСМОТР", func(): world.interact_nearby())
+    var inspect_button := _make_button("interact", "ОСМОТР", func(): world.interact_nearby())
+    inspect_button.visible = false
+    touch_buttons["interact"].visible = false
     var glasses_button := _make_button("glasses", "ОЧКИ")
     glasses_button.toggle_mode = true
     glasses_button.button_pressed = world.glasses_enabled

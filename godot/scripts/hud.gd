@@ -11,7 +11,10 @@ var compass: Label
 var pitch_panel: PanelContainer
 var pitch_slider: HSlider
 var pitch_label: Label
-var pitch_touch_index: int = -1
+var camera_slider_touch_index: int = -1
+var active_camera_slider: HSlider
+var camera_sliders: Dictionary = {}
+var camera_slider_labels: Dictionary = {}
 var buttons: Dictionary = {}
 var touch_buttons: Dictionary = {}
 
@@ -67,8 +70,6 @@ func _build_ui() -> void:
     _layout_controls()
 
 func _input(event: InputEvent) -> void:
-    # Android touch is not emulated as mouse input, so handle this button
-    # directly from screen coordinates rather than relying on Button.pressed.
     if event is InputEventScreenTouch:
         var touch := event as InputEventScreenTouch
         if touch.pressed:
@@ -78,23 +79,31 @@ func _input(event: InputEvent) -> void:
                 get_viewport().set_input_as_handled()
                 return
 
-        if pitch_panel == null or pitch_slider == null:
-            return
-        if touch.pressed:
-            if pitch_panel.get_global_rect().grow(12.0).has_point(touch.position):
-                pitch_touch_index = touch.index
-                _set_pitch_from_touch(touch.position.x)
-                get_viewport().set_input_as_handled()
-        elif touch.index == pitch_touch_index:
-            pitch_touch_index = -1
+            for key in ["pitch", "height", "perspective"]:
+                var slider := camera_sliders.get(key) as HSlider
+                if slider != null and slider.get_global_rect().grow(16.0).has_point(touch.position):
+                    camera_slider_touch_index = touch.index
+                    active_camera_slider = slider
+                    _set_camera_slider_from_touch(slider, touch.position.x)
+                    get_viewport().set_input_as_handled()
+                    return
+        elif touch.index == camera_slider_touch_index:
+            camera_slider_touch_index = -1
+            active_camera_slider = null
             get_viewport().set_input_as_handled()
+
     elif event is InputEventScreenDrag:
-        if pitch_panel == null or pitch_slider == null:
-            return
         var drag := event as InputEventScreenDrag
-        if drag.index == pitch_touch_index:
-            _set_pitch_from_touch(drag.position.x)
+        if drag.index == camera_slider_touch_index and active_camera_slider != null:
+            _set_camera_slider_from_touch(active_camera_slider, drag.position.x)
             get_viewport().set_input_as_handled()
+
+func _set_camera_slider_from_touch(slider: HSlider, screen_x: float) -> void:
+    var slider_rect := slider.get_global_rect()
+    var left_edge: float = slider_rect.position.x + 12.0
+    var usable_width: float = maxf(1.0, slider_rect.size.x - 24.0)
+    var ratio: float = clampf((screen_x - left_edge) / usable_width, 0.0, 1.0)
+    slider.value = lerpf(slider.min_value, slider.max_value, ratio)
 
 func _set_pitch_from_touch(screen_x: float) -> void:
     var slider_rect := pitch_slider.get_global_rect()
@@ -129,7 +138,7 @@ func _on_glasses_touch_pressed() -> void:
 
 func _build_camera_pitch_control() -> void:
     pitch_panel = PanelContainer.new()
-    pitch_panel.name = "CameraPitchPanel"
+    pitch_panel.name = "CameraSettingsPanel"
     pitch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
     var panel_style := StyleBoxFlat.new()
     panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.88)
@@ -138,34 +147,82 @@ func _build_camera_pitch_control() -> void:
     panel_style.set_corner_radius_all(12)
     panel_style.content_margin_left = 10.0
     panel_style.content_margin_right = 10.0
-    panel_style.content_margin_top = 5.0
-    panel_style.content_margin_bottom = 5.0
+    panel_style.content_margin_top = 7.0
+    panel_style.content_margin_bottom = 7.0
     pitch_panel.add_theme_stylebox_override("panel", panel_style)
     root.add_child(pitch_panel)
 
     var layout := VBoxContainer.new()
-    layout.add_theme_constant_override("separation", 1)
+    layout.add_theme_constant_override("separation", 3)
     pitch_panel.add_child(layout)
 
-    pitch_label = Label.new()
-    pitch_label.name = "CameraPitchValue"
-    pitch_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    pitch_label.add_theme_color_override("font_color", Color("#f4eed7"))
-    pitch_label.add_theme_font_size_override("font_size", 13)
-    layout.add_child(pitch_label)
+    _add_camera_slider(layout, "pitch", "НАКЛОН", 0.0, 65.0, 1.0,
+        world.get_camera_pitch_degrees())
+    _add_camera_slider(layout, "height", "ВЫСОТА", -1.5, 4.0, 0.1,
+        world.get_camera_height())
+    _add_camera_slider(layout, "perspective", "ПЕРСПЕКТ.", 0.0, 100.0, 1.0,
+        world.get_camera_perspective())
 
-    pitch_slider = HSlider.new()
-    pitch_slider.name = "CameraPitchSlider"
-    pitch_slider.min_value = 0.0
-    pitch_slider.max_value = 60.0
-    pitch_slider.step = 1.0
-    pitch_slider.value = world.get_camera_pitch_degrees()
-    pitch_slider.focus_mode = Control.FOCUS_NONE
-    pitch_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    pitch_slider.custom_minimum_size = Vector2(190.0, 22.0)
-    layout.add_child(pitch_slider)
-    pitch_slider.value_changed.connect(_on_camera_pitch_changed)
-    _on_camera_pitch_changed(pitch_slider.value)
+func _add_camera_slider(layout: VBoxContainer, key: String, caption: String,
+        minimum: float, maximum: float, step: float, initial_value: float) -> void:
+    var row := HBoxContainer.new()
+    row.name = "CameraSlider_" + key
+    row.custom_minimum_size.y = 28.0
+    row.add_theme_constant_override("separation", 8)
+    layout.add_child(row)
+
+    var value_label := Label.new()
+    value_label.name = "Label_" + key
+    value_label.custom_minimum_size.x = 112.0
+    value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    value_label.add_theme_color_override("font_color", Color("#f4eed7"))
+    value_label.add_theme_font_size_override("font_size", 12)
+    row.add_child(value_label)
+    camera_slider_labels[key] = value_label
+
+    var slider := HSlider.new()
+    slider.name = "Slider_" + key
+    slider.min_value = minimum
+    slider.max_value = maximum
+    slider.step = step
+    slider.value = initial_value
+    slider.focus_mode = Control.FOCUS_NONE
+    slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    slider.custom_minimum_size = Vector2(180.0, 26.0)
+    row.add_child(slider)
+    camera_sliders[key] = slider
+
+    if key == "pitch":
+        pitch_slider = slider
+        slider.value_changed.connect(_on_camera_pitch_changed)
+        _on_camera_pitch_changed(slider.value)
+    elif key == "height":
+        slider.value_changed.connect(_on_camera_height_changed)
+        _on_camera_height_changed(slider.value)
+    elif key == "perspective":
+        slider.value_changed.connect(_on_camera_perspective_changed)
+        _on_camera_perspective_changed(slider.value)
+
+func _on_camera_pitch_changed(value: float) -> void:
+    if world != null:
+        world.set_camera_pitch_degrees(value)
+    var label := camera_slider_labels.get("pitch") as Label
+    if label != null:
+        label.text = "НАКЛОН: %d°" % roundi(value)
+
+func _on_camera_height_changed(value: float) -> void:
+    if world != null:
+        world.set_camera_height(value)
+    var label := camera_slider_labels.get("height") as Label
+    if label != null:
+        label.text = "ВЫСОТА: %.1f м" % value
+
+func _on_camera_perspective_changed(value: float) -> void:
+    if world != null:
+        world.set_camera_perspective(value)
+    var label := camera_slider_labels.get("perspective") as Label
+    if label != null:
+        label.text = "ПЕРСПЕКТ.: %d%%" % roundi(value)
 
 func _on_camera_pitch_changed(value: float) -> void:
     if world != null:
@@ -279,12 +336,12 @@ func _layout_controls() -> void:
 
     if pitch_panel != null:
         var panel_width: float = minf(320.0, maxf(180.0, w - margin * 2.0))
-        pitch_panel.size = Vector2(panel_width, 76.0 * scale_factor)
+        pitch_panel.size = Vector2(panel_width, 158.0 * scale_factor)
         # Leave the very top edge clear and place the slider in a broad,
         # predictable touch target above the movement buttons.
         pitch_panel.position = Vector2(
             (w - panel_width) * 0.5,
-            maxf(margin, h * 0.12)
+            maxf(margin, h * 0.09)
         )
         if pitch_slider != null:
             pitch_slider.custom_minimum_size.x = maxf(150.0, panel_width - 28.0)

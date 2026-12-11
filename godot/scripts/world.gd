@@ -10,7 +10,7 @@ const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
 const CAMERA_PITCH_MIN := 0.0
-const CAMERA_PITCH_MAX := 60.0
+const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
@@ -20,15 +20,19 @@ var player: PlayerController
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
+var accent_lights: Array[OmniLight3D] = []
 var window_glow_materials: Array[StandardMaterial3D] = []
 var sign_glow_materials: Array[StandardMaterial3D] = []
 var surface_textures: Dictionary = {}
+var surface_normal_textures: Dictionary = {}
 var world_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
 var pixel_art_texture: ImageTexture
 var camera_pitch_degrees := 25.0
+var camera_height_offset := 0.0
+var camera_perspective_strength := 20.0
 var camera_yaw := 0.0
 var camera_yaw_steps := 0.0
 var camera_yaw_from_steps := 0.0
@@ -223,6 +227,22 @@ func set_camera_pitch_degrees(value: float) -> void:
 func get_camera_pitch_degrees() -> float:
     return camera_pitch_degrees
 
+func set_camera_height(value: float) -> void:
+    camera_height_offset = clampf(value, -1.5, 4.0)
+    if camera != null:
+        _update_camera(0.016)
+
+func get_camera_height() -> float:
+    return camera_height_offset
+
+func set_camera_perspective(value: float) -> void:
+    camera_perspective_strength = clampf(value, 0.0, 100.0)
+    if camera != null:
+        _update_camera(0.016)
+
+func get_camera_perspective() -> float:
+    return camera_perspective_strength
+
 func _make_environment() -> void:
     world_environment = Environment.new()
     var env: Environment = world_environment
@@ -277,6 +297,7 @@ func _make_terrain() -> void:
     var grass := _mat(Color("#536f42"), 1.0)
     _apply_surface_texture(grass, "grass")
     _box(self, Vector3(0, -0.22, 0), Vector3(138, 0.4, 138), grass, "Ground")
+
     var ground_body := StaticBody3D.new()
     ground_body.position.y = -0.22
     var ground_shape := CollisionShape3D.new()
@@ -292,20 +313,52 @@ func _make_terrain() -> void:
     _apply_surface_texture(sidewalk, "plaster")
     var curb := _mat(Color("#c2bcae"), 0.9)
     _apply_surface_texture(curb, "plaster")
-    for lane in [-36.0, 0.0, 36.0]:
+
+    var lanes: Array[float] = [-36.0, 0.0, 36.0]
+    # Horizontal strips stop outside the complete north-south corridor.
+    # No same-depth meshes occupy the same pixels at an intersection.
+    var segments: Array[Vector2] = [
+        Vector2(-66.0, -41.25),
+        Vector2(-30.75, -5.25),
+        Vector2(5.25, 30.75),
+        Vector2(41.25, 66.0)
+    ]
+
+    for lane in lanes:
         _box(self, Vector3(lane, 0.005, 0), Vector3(6.8, 0.05, 132), road, "NorthSouthRoad")
-        _box(self, Vector3(0, 0.008, lane), Vector3(132, 0.05, 6.8), road, "EastWestRoad")
         for side in [-1.0, 1.0]:
-            # A full pedestrian strip, not the narrow decorative sliver used before.
-            _box(self, Vector3(lane + side * 4.35, 0.025, 0), Vector3(1.55, 0.12, 132), sidewalk, "Sidewalk")
-            _box(self, Vector3(0, 0.025, lane + side * 4.35), Vector3(132, 0.12, 1.55), sidewalk, "Sidewalk")
-            _box(self, Vector3(lane + side * 3.48, 0.065, 0), Vector3(0.18, 0.16, 132), curb, "Curb")
-            _box(self, Vector3(0, 0.065, lane + side * 3.48), Vector3(132, 0.16, 0.18), curb, "Curb")
+            _box(self, Vector3(lane + side * 4.35, 0.025, 0),
+                Vector3(1.55, 0.12, 132), sidewalk, "NorthSouthSidewalk")
+            _box(self, Vector3(lane + side * 3.48, 0.065, 0),
+                Vector3(0.18, 0.16, 132), curb, "NorthSouthCurb")
+
+        for segment in segments:
+            var center_x: float = (segment.x + segment.y) * 0.5
+            var segment_width: float = segment.y - segment.x
+            _box(self, Vector3(center_x, 0.008, lane),
+                Vector3(segment_width, 0.05, 6.8), road, "EastWestRoadSegment")
+            for side in [-1.0, 1.0]:
+                _box(self, Vector3(center_x, 0.025, lane + side * 4.35),
+                    Vector3(segment_width, 0.12, 1.55), sidewalk, "EastWestSidewalkSegment")
+                _box(self, Vector3(center_x, 0.065, lane + side * 3.48),
+                    Vector3(segment_width, 0.16, 0.18), curb, "EastWestCurbSegment")
 
     var marking := _mat(Color("#d8d0b5"), 0.8)
-    for offset in range(-60, 61, 12):
-        _box(self, Vector3(0, 0.039, float(offset)), Vector3(0.16, 0.015, 4.5), marking, "RoadMark")
-        _box(self, Vector3(float(offset), 0.039, 0), Vector3(4.5, 0.015, 0.16), marking, "RoadMark")
+    for lane in lanes:
+        for offset in range(-60, 61, 12):
+            var clear_of_junction: bool = true
+            for crossing_lane in lanes:
+                if absf(float(offset) - crossing_lane) <= 6.0:
+                    clear_of_junction = false
+                    break
+            if clear_of_junction:
+                _box(self, Vector3(lane, 0.039, float(offset)),
+                    Vector3(0.16, 0.015, 4.5), marking, "NorthSouthRoadMark")
+                for segment in segments:
+                    if float(offset) >= segment.x and float(offset) <= segment.y:
+                        _box(self, Vector3(float(offset), 0.042, lane),
+                            Vector3(4.5, 0.015, 0.16), marking, "EastWestRoadMark")
+                        break
 
 func _make_village() -> void:
     var index := 0
@@ -440,7 +493,13 @@ func _build_market(center: Vector2) -> void:
     _box(root, Vector3(0, 1.8, 0), Vector3(12, 3.6, 8), wall, "MarketHall")
     _box(root, Vector3(0, 3.75, 0), Vector3(12.8, 0.35, 8.8), roof, "MarketRoof")
     _box(root, Vector3(0, 2.65, -4.15), Vector3(13.0, 0.18, 1.2), awning, "MarketAwning")
-    _box(root, Vector3(0, 4.25, -4.0), Vector3(3.2, 0.6, 0.16), roof, "MarketSign")
+    var market_sign := (_mat(Color("#d9bb7c"), 0.82) as StandardMaterial3D).duplicate()
+    market_sign.emission_enabled = true
+    market_sign.emission = Color("#ffbd68")
+    market_sign.emission_energy_multiplier = 0.8
+    sign_glow_materials.append(market_sign)
+    _box(root, Vector3(0, 4.25, -4.0), Vector3(3.2, 0.6, 0.16), market_sign, "MarketSign")
+    _create_accent_light(root, Vector3(0.0, 4.15, -4.55), Color("#ffbd68"), 0.52, 6.0)
     for x in [-4.0, 0.0, 4.0]:
         _box(root, Vector3(x, 0.8, -5.8), Vector3(2.7, 1.3, 1.1), wood, "MarketStall")
         _box(root, Vector3(x, 1.55, -5.8), Vector3(3.0, 0.16, 1.4), awning, "MarketStallCanopy")
@@ -485,11 +544,16 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
         Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
     ]
+    var window_color: Color = window_colors[posmod(index, window_colors.size())]
     var glass: StandardMaterial3D = (_mat(Color("#7fa6a5"), 0.2, 0.25) as StandardMaterial3D).duplicate()
     glass.emission_enabled = true
-    glass.emission = window_colors[posmod(index, window_colors.size())]
+    glass.emission = window_color
     glass.emission_energy_multiplier = 0.85
     window_glow_materials.append(glass)
+    _create_accent_light(root, Vector3(0.0, height * 0.62, -depth * 0.5 - 0.28),
+        window_color, 0.34, 4.8)
+    _create_accent_light(root, Vector3(0.0, height * 0.62, depth * 0.5 + 0.28),
+        window_color, 0.34, 4.8)
     for side in [-1.0, 1.0]:
         _box(root, Vector3(side * width * 0.27, height * 0.62, -depth * 0.5 - 0.035),
             Vector3(0.98, 0.88, 0.06), glass, "Window")
@@ -511,12 +575,29 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         sign_face.emission = sign_colors[posmod(index, sign_colors.size())]
         sign_face.emission_energy_multiplier = 0.8
         sign_glow_materials.append(sign_face)
+        _create_accent_light(root, Vector3(0.0, height * 0.76, -depth * 0.52 - 0.42),
+            sign_colors[posmod(index, sign_colors.size())], 0.46, 5.2)
         _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.12),
             Vector3(width * 0.62, 0.48, 0.14), sign_frame, "ShopSignFrame")
         _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.205),
             Vector3(width * 0.53, 0.31, 0.035), sign_face, "ShopSignFace")
         _box(root, Vector3(0, height * 0.76 + 0.13, -depth * 0.5 - 0.23),
             Vector3(width * 0.40, 0.035, 0.025), roof, "ShopSignStripe")
+
+func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
+        night_energy: float, light_range: float) -> void:
+    var light := OmniLight3D.new()
+    light.name = "WindowOrSignLight"
+    light.position = local_position
+    light.light_color = color
+    light.light_energy = 0.0
+    light.omni_range = light_range
+    light.omni_attenuation = 1.45
+    light.light_specular = 0.22
+    light.shadow_enabled = false
+    light.set_meta("night_energy", night_energy)
+    parent.add_child(light)
+    accent_lights.append(light)
 
 func _make_trees() -> void:
     var trunk_mat := _mat(Color("#604630"), 1.0)
@@ -555,49 +636,47 @@ func _make_lamps() -> void:
     glow.emission_enabled = true
     glow.emission = Color("#ffbf70")
     lamp_glow_material = glow
-    # Denser street-light coverage along both main street axes.
-    var coords := [
-        Vector2(-4.2,-54), Vector2(4.2,-54),
-        Vector2(-4.2,-36), Vector2(4.2,-36),
-        Vector2(-4.2,-18), Vector2(4.2,-18),
-        Vector2(-4.2,0), Vector2(4.2,0),
-        Vector2(-4.2,18), Vector2(4.2,18),
-        Vector2(-4.2,36), Vector2(4.2,36),
-        Vector2(-4.2,54), Vector2(4.2,54),
-        Vector2(-54,4.2), Vector2(-36,-4.2),
-        Vector2(-18,4.2), Vector2(0,-4.2),
-        Vector2(18,4.2), Vector2(36,-4.2),
-        Vector2(54,4.2),
-        Vector2(-4.2,-45), Vector2(4.2,-45),
-        Vector2(-4.2,-27), Vector2(4.2,-27),
-        Vector2(-4.2,-9), Vector2(4.2,-9),
-        Vector2(-4.2,9), Vector2(4.2,9),
-        Vector2(-4.2,27), Vector2(4.2,27),
-        Vector2(-4.2,45), Vector2(4.2,45)
-    ]
+
+    # 48 lamps on sidewalk midpoints. No post is placed on a carriageway
+    # or in the clear area at the center of an intersection.
+    var lanes: Array[float] = [-36.0, 0.0, 36.0]
+    var block_centers: Array[float] = [-51.0, -18.0, 18.0, 51.0]
+    var coords: Array[Vector2] = []
+    for lane in lanes:
+        for side in [-1.0, 1.0]:
+            for block_center in block_centers:
+                coords.append(Vector2(lane + side * 4.55, block_center))
+                coords.append(Vector2(block_center, lane + side * 4.55))
+
     for i in coords.size():
         var p: Vector2 = coords[i]
         var post := Node3D.new()
-        post.position = Vector3(p.x, 0, p.y)
+        post.name = "StreetLamp_%02d" % i
+        post.position = Vector3(p.x, 0.0, p.y)
         add_child(post)
+
         var pole := CylinderMesh.new()
         pole.top_radius = 0.055
         pole.bottom_radius = 0.09
         pole.height = 3.2
         _mesh(post, pole, Vector3(0, 1.6, 0), metal, "Pole")
+
+        var arm := BoxMesh.new()
+        arm.size = Vector3(0.62, 0.075, 0.075)
+        _mesh(post, arm, Vector3(0.28, 3.12, 0), metal, "Arm")
+
         var bulb := SphereMesh.new()
         bulb.radius = 0.23
         bulb.height = 0.46
-        _mesh(post, bulb, Vector3(0, 3.24, 0), glow, "Bulb")
-        # One unshadowed point light per post. Only the eight nearest sources
-        # are enabled below, which bounds the mobile per-pixel lighting cost.
+        _mesh(post, bulb, Vector3(0.52, 3.14, 0), glow, "Bulb")
+
         var light := OmniLight3D.new()
-        light.position.y = 3.2
+        light.position = Vector3(0.52, 3.12, 0.0)
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
-        light.omni_range = 9.0
-        light.omni_attenuation = 1.25
-        light.light_specular = 0.35
+        light.omni_range = 8.8
+        light.omni_attenuation = 1.35
+        light.light_specular = 0.28
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
@@ -725,20 +804,46 @@ func _update_camera(delta: float) -> void:
     if player.moving:
         camera_idle_time = 0.0
         var desired_anchor := -0.30 if player.facing_backward else 0.40
-        camera_anchor_offset = lerpf(camera_anchor_offset, desired_anchor, 1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
+        camera_anchor_offset = lerpf(camera_anchor_offset, desired_anchor,
+            1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
     else:
         camera_idle_time += delta
         if camera_idle_time >= 3.0:
-            camera_anchor_offset = lerpf(camera_anchor_offset, 0.0, 1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
+            camera_anchor_offset = lerpf(camera_anchor_offset, 0.0,
+                1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
 
-    var offset := Vector3(CAMERA_OFFSET.x, 0.0, CAMERA_OFFSET.z).rotated(Vector3.UP, -camera_yaw)
-    offset.y = CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_pitch_degrees))
+    var horizontal_offset := Vector3(CAMERA_OFFSET.x, 0.0, CAMERA_OFFSET.z)
+    horizontal_offset = horizontal_offset.rotated(Vector3.UP, -camera_yaw)
+    var offset := Vector3(horizontal_offset.x,
+        CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_pitch_degrees)),
+        horizontal_offset.z)
+
+    var perspective_amount: float = clampf(camera_perspective_strength / 100.0, 0.0, 1.0)
+    if perspective_amount <= 0.001:
+        camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+        camera.size = CAMERA_SIZE
+    else:
+        var base_fov: float = rad_to_deg(2.0 * atan(
+            (CAMERA_SIZE * 0.5) / maxf(offset.length(), 0.01)
+        ))
+        var perspective_fov: float = minf(70.0, base_fov + 24.0 * perspective_amount)
+        var distance_scale: float = tan(deg_to_rad(base_fov * 0.5)) / maxf(
+            tan(deg_to_rad(perspective_fov * 0.5)), 0.001
+        )
+        offset *= distance_scale
+        camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+        camera.fov = perspective_fov
+
+    offset.y += camera_height_offset
+
     var base_target: Vector3 = player.global_position + Vector3(0.0, 0.8, 0.0)
     camera.look_at(base_target, Vector3.UP)
     var screen_up := camera.global_transform.basis.y.normalized()
-    var target: Vector3 = base_target + screen_up * camera_anchor_offset * camera.size
+    var target: Vector3 = base_target + screen_up * camera_anchor_offset * CAMERA_SIZE
     var desired_position: Vector3 = target + offset
-    camera.global_position = camera.global_position.lerp(desired_position, 1.0 - exp(-5.5 * delta))
+    camera.global_position = camera.global_position.lerp(
+        desired_position, 1.0 - exp(-5.5 * delta)
+    )
     camera.look_at(target, Vector3.UP)
 
 func _update_sun(delta: float) -> void:
@@ -791,8 +896,8 @@ func _update_sun(delta: float) -> void:
     sun.light_energy = 1.35 * daylight
     sun.shadow_enabled = daylight > 0.035
 
-    # Keep only the eight nearest unshadowed point lights active. Every lamp
-    # bulb remains emissive, so the denser network is visible across the town.
+    # Keep a bounded lighting budget for mobile GPUs: twelve nearby street
+    # lamps and six nearby window/sign lights illuminate the visible block.
     var lamp_distances: Array[float] = []
     for lamp in lamps:
         lamp_distances.append(lamp.global_position.distance_to(player.global_position))
@@ -802,7 +907,19 @@ func _update_sun(delta: float) -> void:
         active_lamp_distance = lamp_distances[mini(11, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        lamp.light_energy = 0.55 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+        lamp.light_energy = 0.48 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+
+    var accent_distances: Array[float] = []
+    for light in accent_lights:
+        accent_distances.append(light.global_position.distance_to(player.global_position))
+    accent_distances.sort()
+    var active_accent_distance := 0.0
+    if not accent_distances.is_empty():
+        active_accent_distance = accent_distances[mini(5, accent_distances.size() - 1)]
+    for light in accent_lights:
+        var distance_to_player: float = light.global_position.distance_to(player.global_position)
+        var source_energy: float = float(light.get_meta("night_energy", 0.0))
+        light.light_energy = source_energy * night if distance_to_player <= active_accent_distance + 0.01 else 0.0
     if lamp_glow_material != null:
         lamp_glow_material.emission_energy_multiplier = night * 1.8
     for window_material in window_glow_materials:
@@ -829,16 +946,44 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
 func _load_surface_textures() -> void:
     var atlas_texture := load("res://assets/textures/world_surface_atlas.png") as Texture2D
     if atlas_texture == null:
-        push_warning("World surface atlas not found; falling back to the procedural pixel tile.")
+        push_warning("World surface atlas not found; using procedural fallback materials.")
         return
     var atlas_image: Image = atlas_texture.get_image()
     if atlas_image == null or atlas_image.get_width() < 128 or atlas_image.get_height() < 128:
         push_warning("World surface atlas has invalid dimensions.")
         return
-    surface_textures["plaster"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(0, 0, 64, 64)))
-    surface_textures["asphalt"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(64, 0, 64, 64)))
-    surface_textures["grass"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(0, 64, 64, 64)))
-    surface_textures["terracotta"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(64, 64, 64, 64)))
+
+    _create_surface_texture(atlas_image, Rect2i(0, 0, 64, 64), "plaster", 0.72)
+    _create_surface_texture(atlas_image, Rect2i(64, 0, 64, 64), "asphalt", 0.34)
+    _create_surface_texture(atlas_image, Rect2i(0, 64, 64, 64), "grass", 0.68)
+    _create_surface_texture(atlas_image, Rect2i(64, 64, 64, 64), "terracotta", 0.82)
+
+func _create_surface_texture(atlas_image: Image, region: Rect2i,
+        texture_name: String, bump_scale: float) -> void:
+    var tile: Image = atlas_image.get_region(region)
+    tile.generate_mipmaps()
+    surface_textures[texture_name] = ImageTexture.create_from_image(tile)
+
+    var bump := tile.duplicate()
+    bump.convert(Image.FORMAT_L8)
+    bump.bump_map_to_normal_map(bump_scale)
+    bump.generate_mipmaps()
+    surface_normal_textures[texture_name] = ImageTexture.create_from_image(bump)
+
+func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) -> void:
+    if not surface_textures.has(texture_name):
+        return
+    material.albedo_texture = surface_textures[texture_name] as Texture2D
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    material.texture_repeat = true
+    material.uv1_triplanar = true
+    material.uv1_world_triplanar = true
+    material.uv1_triplanar_sharpness = 12.0
+    material.uv1_scale = Vector3(0.28, 0.28, 0.28)
+    if surface_normal_textures.has(texture_name):
+        material.normal_enabled = true
+        material.normal_texture = surface_normal_textures[texture_name] as Texture2D
+        material.normal_scale = 0.24
 
 func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) -> void:
     if not surface_textures.has(texture_name):

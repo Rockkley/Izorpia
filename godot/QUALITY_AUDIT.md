@@ -124,3 +124,13 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 48. **Player shadow placement:** the shadow-only capsule spans the character's body height and has its bottom positioned above the road/sidewalk render surface. Directional-light normal bias is reduced to retain the projected shadow close to the player's feet.
 49. **Streetlamp illumination:** the active local-light budget increases to 12 nearby lamps, while each source uses 0.55 energy, 9-unit range and increased attenuation for softer, more localized illumination.
 50. **Verification:** CI checks parsing, scene startup and Android export. Final visual quality and touch interaction must be checked on the target Android device.
+
+
+## 0.4.0 revision notes
+
+51. **Camera controls:** separate touch sliders control pitch (0–65 degrees), camera vertical offset (-1.5 to +4.0 m), and perspective strength (0–100%). Orthographic remains the zero-perspective endpoint.
+52. **Window/sign illumination:** house facades receive nearby coloured OmniLight3D sources; market and shop signs receive local lights. The six closest accent lights are enabled at night.
+53. **Intersection geometry:** north-south corridors remain continuous; east-west road, curb and sidewalk meshes are segmented before each crossing so no same-depth meshes overlap. Road markings are omitted inside junction clearance zones.
+54. **Streetlamp placement:** 48 lamps are generated at sidewalk mid-block positions. Only twelve nearest lamps illuminate the environment at a time.
+55. **Texture relief and stability:** material tiles generate mipmaps plus bump-derived normal maps. Nearest-with-mipmap filtering reduces distant pixel shimmer; world-space triplanar mapping keeps consistent texture density. The normal map is a lighting illusion, not extra geometry.
+56. **Device testing:** verify touch controls, perspective range, window/sign light radius, normal-map strength, intersection seams and mobile frame rate on the target Android device.

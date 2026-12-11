@@ -1,3 +1,13 @@
+## 0.4.0-prototype — Perspective camera, illuminated façades, clean junctions and surface relief
+
+- Added independent camera controls for pitch, vertical height and perspective strength. The perspective slider transitions from the original orthographic isometric view to a perspective lens while compensating camera distance to keep player framing nearly constant.
+- Added real point lights outside illuminated house windows and shop signs. Only the six closest façade/sign lights are enabled at once to bound mobile lighting cost.
+- Rebuilt road geometry as non-overlapping road, curb and sidewalk segments around junctions. Dashed road markings stop before crossings.
+- Replaced the manual 33-post layout with 48 street lamps at sidewalk mid-block positions. No lamp is placed on a carriageway or at the center of an intersection; only the closest 12 contribute local light.
+- Generated tangent-space normal maps from the painted surface atlas, enabled mipmaps and nearest-with-mipmap filtering, and retained world-space triplanar mapping. Painted textures now respond to light with restrained fake relief; this does not add mesh geometry.
+- Increased Android prototype version to 0.4.0 (version code 14).
+- CI validation must pass GDScript parsing, headless scene startup and ARM64 APK export. Camera feel, local lighting, relief strength and FPS still require target-device verification.
+
 ## 0.3.1-prototype — Restored flashlight input, non-stretched textures and player shadow
 
 - Reworked the “СВЕТ” control to process Android screen-touch coordinates directly; the control now stays synchronized with flashlight state even when mouse-from-touch emulation is disabled.

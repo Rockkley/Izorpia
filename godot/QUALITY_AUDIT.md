@@ -71,3 +71,13 @@ The five-minute world clock is a tuning choice for rapid prototype feedback, not
 31. **Pixel-art surface texture:** a generated 8×8 seamless ordered-dither image is attached as the albedo texture to cached procedural materials. Nearest filtering, mipmaps, repeated UVs, toon diffuse shading and restrained rim lighting create a consistent illustrated surface treatment without modifying the source sprite sheets or adding imported texture assets.
 
 Remaining device checks: confirm the lit player is dark enough at night but readable in the moving flashlight cone; confirm no light leaks through geometry; compare flashlight sway at walk/run and stop/start; test slider access with touch controls on narrow screens; assess whether the dither pattern scale looks like pixel-art texture rather than noise, and verify the extra albedo sampling does not cause unacceptable frame-time regression.
+
+
+## 0.2.6 revision — player night tint, flashlight attachment and surface texel scale
+
+32. **Player dark adaptation:** the Sprite3D stays in shaded mode and receives scene lighting/shadows. A world-daylight-driven cool albedo tint now suppresses its apparent brightness at night, instead of relying only on ambient illumination settings. This avoids an unlit-looking bright character against the night scene.
+33. **Flashlight mount:** the SpotLight3D origin is at the sprite torso center (0.025 units forward, 0.92 units high). Energy and range are reduced; the beam angle is slightly wider. Walk/run sway now has meaningful angular and positional movement, with a stronger/faster run cycle and smooth decay at idle.
+34. **Pixel-art materials:** the procedural 8×8 dither tile uses expanded 2×2 Bayer cells, a stronger but bounded grayscale ramp, strict nearest filtering and fewer UV repeats. The intent is visible, coarse pixel clusters rather than high-frequency surface noise. Toon diffuse shading remains active.
+35. **Camera pitch UI:** the existing top-center slider and numeric degree readout are retained unchanged.
+
+The albedo tint is a controlled night adaptation, not a replacement for actual shadow reception. The sprite remains a shaded 3D surface; direct lights can still illuminate it. Verify that the flashlight beam reaches the character's feet/body in the desired way and that the night tint does not crush sprite detail on the target display.

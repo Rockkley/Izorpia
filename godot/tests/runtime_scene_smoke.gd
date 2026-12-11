@@ -90,6 +90,24 @@ func _run() -> void:
         quit(1)
         return
 
+    var flashlight := world.get_node("Player").get_node_or_null("SpotLight3D") as SpotLight3D
+    var ground := world.get_node_or_null("Ground") as MeshInstance3D
+    var road := world.get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
+    if flashlight == null or (flashlight.light_cull_mask & 1) == 0:
+        push_error("Flashlight does not illuminate world render layer 1.")
+        quit(1)
+        return
+    if ground == null or road == null or (ground.layers & flashlight.light_cull_mask) == 0 or (road.layers & flashlight.light_cull_mask) == 0:
+        push_error("Grass ground and asphalt road are outside the flashlight light mask.")
+        quit(1)
+        return
+    var grass_material := ground.material_override as StandardMaterial3D
+    var asphalt_material := road.material_override as StandardMaterial3D
+    if grass_material == null or asphalt_material == null or grass_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT or asphalt_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT:
+        push_error("Ground and asphalt must retain a diffuse lighting response.")
+        quit(1)
+        return
+
     var camera := world.get("camera") as Camera3D
     if camera == null or camera.far > 76.0:
         push_error("Mobile camera far plane is outside the streaming budget.")
@@ -99,6 +117,13 @@ func _run() -> void:
     var sun := world.get("sun") as DirectionalLight3D
     if sun == null:
         push_error("Sun was not created; environment initialization aborted.")
+        quit(1)
+        return
+    var previous_sun_rotation: Vector3 = sun.rotation_degrees
+    world.set("world_time", float(world.get("world_time")) + 0.25)
+    world.call("_update_sun_shadow_transform")
+    if sun.rotation_degrees == previous_sun_rotation:
+        push_error("Directional sun shadow transform is not refreshed with time.")
         quit(1)
         return
     var environment := world.get("world_environment") as Environment
@@ -112,12 +137,28 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_start")) > 44.0:
+    if float(post_material.get_shader_parameter("depth_blur_start")) > 32.0:
         push_error("Streaming-boundary blur starts too far away.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_end")) < 69.0:
+    if float(post_material.get_shader_parameter("depth_blur_end")) < 67.0:
         push_error("Streaming-boundary blur ends before the culling edge.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("day_vignette_strength")) > 0.08:
+        push_error("Daytime vignette is still too strong.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("glasses_blur_scale")) < 0.55 or float(post_material.get_shader_parameter("glasses_blur_scale")) > 0.70:
+        push_error("Glasses defocus is not balanced for blur over double vision.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("double_vision_strength")) > 0.035:
+        push_error("Double-vision echo is too strong.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.07 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.10:
+        push_error("Far-boundary haze is missing or too strong.")
         quit(1)
         return
     if float(post_material.get_shader_parameter("glasses_blur")) > 0.05:

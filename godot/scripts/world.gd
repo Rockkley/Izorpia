@@ -174,6 +174,9 @@ func _process(delta: float) -> void:
     if not _world_initialized:
         return
     world_time = fmod(world_time + delta * 0.08, 24.0)
+    # Directional shadows must follow the sun every rendered frame. The slower
+    # lighting tick below remains responsible for sky, local lights and signals.
+    _update_sun_shadow_transform()
     _lighting_update_accumulator += delta
     if _lighting_update_accumulator >= LIGHTING_UPDATE_INTERVAL:
         var lighting_delta: float = minf(_lighting_update_accumulator, 0.5)
@@ -217,9 +220,14 @@ uniform float viewport_aspect = 1.77778;
 uniform float camera_near = 0.1;
 uniform float camera_far = 74.0;
 uniform bool camera_perspective = false;
-uniform float depth_blur_start = 42.0;
-uniform float depth_blur_end = 70.0;
+uniform float depth_blur_start = 30.0;
+uniform float depth_blur_end = 68.0;
 uniform float glasses_blur = 0.0;
+uniform float glasses_blur_scale = 0.62;
+uniform float double_vision_strength = 0.025;
+uniform float boundary_haze_strength = 0.085;
+uniform float day_vignette_strength = 0.055;
+uniform float night_vignette_strength = 0.88;
 
 void vertex() {
     POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -237,8 +245,8 @@ void fragment() {
     float edge_field = smoothstep(depth_blur_start, depth_blur_end, view_distance) * depth_valid;
     // Glasses OFF intentionally defocuses the world behind the player, not the player sprite.
     float glasses_field = smoothstep(7.0, 19.0, view_distance) * depth_valid;
-    float glasses_amount = clamp(glasses_blur, 0.0, 1.0);
-    float blur_mix = clamp(max(edge_field * 0.99, glasses_field * glasses_amount * 0.98), 0.0, 0.995);
+    float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
+    float blur_mix = clamp(max(edge_field * 0.96, glasses_field * glasses_amount * 0.90), 0.0, 0.98);
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
@@ -246,12 +254,12 @@ void fragment() {
     float inner_radius = mix(0.70, 0.48, night_amount);
     float outer_radius = mix(1.38, 1.22, night_amount);
     float vignette = smoothstep(inner_radius, outer_radius, radius);
-    float strength = mix(0.42, 0.92, night_amount);
+    float strength = mix(day_vignette_strength, night_vignette_strength, night_amount);
     vec3 day_tint = vec3(0.98, 0.91, 0.79);
     vec3 night_tint = vec3(0.006, 0.012, 0.030);
     vec3 tint = mix(day_tint, night_tint, night_amount);
 
-    float blur_radius = edge_field * 26.0 + glasses_field * glasses_amount * 36.0;
+    float blur_radius = edge_field * 26.0 + glasses_field * glasses_amount * 34.0;
     vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
     vec3 softened = center * 0.20;
@@ -264,6 +272,21 @@ void fragment() {
     softened += texture(screen_texture, SCREEN_UV + vec2(-px.x, px.y)).rgb * 0.08;
     softened += texture(screen_texture, SCREEN_UV - vec2(px.x, px.y)).rgb * 0.08;
     vec3 scene_color = mix(center, softened, blur_mix);
+
+    // Keep a barely visible displaced echo, while making defocus the dominant
+    // no-glasses effect instead of a conspicuous double image.
+    vec3 ghost = texture(screen_texture, SCREEN_UV + vec2(px.x * 0.25, 0.0)).rgb;
+    float ghost_mix = glasses_field * glasses_amount * double_vision_strength;
+    scene_color = mix(scene_color, ghost, ghost_mix);
+
+    // Localized aerial perspective only at the far draw boundary. This is not
+    // Environment fog and does not wash out nearby streets or the whole city.
+    float haze_field = smoothstep(50.0, 72.0, view_distance) * depth_valid;
+    vec3 haze_day = vec3(0.54, 0.62, 0.58);
+    vec3 haze_night = vec3(0.025, 0.040, 0.070);
+    vec3 haze_color = mix(haze_day, haze_night, night_amount);
+    scene_color = mix(scene_color, haze_color, haze_field * boundary_haze_strength);
+
     ALBEDO = mix(scene_color, tint, vignette * strength);
     ALPHA = 1.0;
 }
@@ -278,9 +301,14 @@ void fragment() {
     post_effect_material.set_shader_parameter("camera_near", camera.near)
     post_effect_material.set_shader_parameter("camera_far", camera.far)
     post_effect_material.set_shader_parameter("camera_perspective", camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
-    post_effect_material.set_shader_parameter("depth_blur_start", 42.0)
-    post_effect_material.set_shader_parameter("depth_blur_end", 70.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", 30.0)
+    post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
+    post_effect_material.set_shader_parameter("glasses_blur_scale", 0.62)
+    post_effect_material.set_shader_parameter("double_vision_strength", 0.025)
+    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.085)
+    post_effect_material.set_shader_parameter("day_vignette_strength", 0.055)
+    post_effect_material.set_shader_parameter("night_vignette_strength", 0.88)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
     # spatial quad, which can read both screen and depth textures on Mobile.
@@ -319,8 +347,8 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
             "camera_perspective",
             camera.projection == Camera3D.PROJECTION_PERSPECTIVE
         )
-        post_effect_material.set_shader_parameter("depth_blur_start", 42.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 70.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", 30.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
 
 
@@ -590,6 +618,7 @@ func _make_terrain() -> void:
     grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     grass.normal_scale = 0.04
     var ground_mesh := _box(self, Vector3(0, -0.22, 0), Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0), grass, "Ground")
+    ground_mesh.layers = 1
     ground_mesh.set_meta("preserve_runtime", true)
     ground_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -1970,6 +1999,14 @@ func _update_camera(delta: float) -> void:
     )
     camera.look_at(target, Vector3.UP)
 
+func _update_sun_shadow_transform() -> void:
+    if sun == null:
+        return
+    var angle := (world_time - 6.0) / 24.0 * TAU
+    var elevation: float = sin(angle)
+    sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
+
+
 func _update_sun(delta: float) -> void:
     var angle := (world_time - 6.0) / 24.0 * TAU
     var elevation: float = sin(angle)
@@ -2015,7 +2052,6 @@ func _update_sun(delta: float) -> void:
     world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
     world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)
 
-    sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
     sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
     sun.light_energy = 1.35 * daylight
     sun.shadow_enabled = daylight > 0.035
@@ -2174,6 +2210,7 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     var instance := MeshInstance3D.new()
     instance.name = node_name
     instance.mesh = mesh
+    instance.layers = 1
     instance.position = pos
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -2390,9 +2427,9 @@ func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
     # Count indices/vertices directly; get_faces() allocates a second, flattened
     # vertex array for every one of the 1,899 merged city meshes.
     var source_triangles: int = _mesh_triangle_count(source_mesh)
-    # Small chunks are already cheap; reserve runtime simplification for
-    # substantial geometry so startup and background streaming stay responsive.
-    if source_triangles < 256:
+    # Simplifying very small merged chunks costs more CPU than the saved
+    # triangles justify. Keep LOD generation for genuinely substantial batches.
+    if source_triangles < 1024:
         _lod_mesh_cache[cache_key] = source_mesh
         return source_mesh
 
@@ -2439,7 +2476,7 @@ func _chunk_distance_to_player(group: Dictionary) -> float:
     return Vector2(dx, dz).length()
 
 
-func _merge_static_group(key: String, group: Dictionary) -> void:
+func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true) -> void:
     var builder := SurfaceTool.new()
     builder.begin(Mesh.PRIMITIVE_TRIANGLES)
     var material: Material = group["material"]
@@ -2460,11 +2497,13 @@ func _merge_static_group(key: String, group: Dictionary) -> void:
     var merged_mesh: ArrayMesh = builder.commit()
     if merged_mesh == null or merged_mesh.get_surface_count() == 0:
         return
-    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh)
+    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if generate_lod else merged_mesh
     var batch := MeshInstance3D.new()
     batch.name = "StaticMergedBatch_%s" % key
     batch.mesh = optimized_mesh
+    batch.layers = 1
     batch.material_override = material
+    batch.set_meta("background_lod_deferred", not generate_lod)
     batch.position = origin
     # Static building, tree and prop silhouettes must cast the directional shadows.
     batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -2566,7 +2605,10 @@ func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
     var completed := 0
     for entry in sorted_groups:
         var group_key: String = String(entry["key"])
-        _merge_static_group(group_key, remaining_groups[group_key])
+        # Distant groups are outside the playable view when startup ends.
+        # Merge their surfaces without synchronous LOD simplification; that
+        # avoids a long CPU/GPU hitch while preserving every world object.
+        _merge_static_group(group_key, remaining_groups[group_key], false)
         completed += 1
         if completed % 2 == 0:
             await get_tree().process_frame

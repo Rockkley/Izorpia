@@ -1,3 +1,14 @@
+## 1.8.0 — smoother startup, shadows, flashlight and far-field optics
+
+- Reduced startup LOD work: only substantial merged meshes (1,024+ triangles) receive runtime simplification. Distant chunks are merged in the background without synchronous LOD generation, so CPU-heavy simplification no longer competes with the first minutes of gameplay. No scenery is deleted or omitted.
+- Distant background batches keep their geometry and shadow casting. The merge remains incremental, with two groups handled per frame.
+- Directional sun rotation now updates every rendered frame, while expensive sky/local-light selection remains on its throttled update. This removes the visible 0.35-second stepping in house shadows.
+- Explicitly aligned the flashlight light mask with the layer used by grass, asphalt and merged world geometry; added runtime checks for the ground and road diffuse-light response.
+- Reduced daytime white vignette strength from 0.42 to 0.055.
+- Glasses OFF now prioritizes a softer, closer-sampled defocus blur; the displaced echo is retained at only 0.025 strength. The regular far-boundary blur is always active from 30 to 68 m, with a restrained haze gradient only near the far clip edge (50–72 m); global Environment fog remains disabled.
+- Added CI assertions for smooth sun updates, flashlight coverage layers, diffuse road/grass materials, daytime vignette, blur balance and localized haze.
+- Automated checks do not replace visual/FPS verification on the target Android device.
+
 ## 1.7.1 — correct Godot light masks and tighter initial streaming region
 
 - Corrected the Godot 4 Light3D property to `light_cull_mask` for both the character fill light and directional sun. The player-only colored fill now uses render layer 2 and the sun illuminates layers 1 and 2.

@@ -1,3 +1,13 @@
+# Mobile visual and startup correction — 1.8.0
+
+- The previous 1.7.1 run confirmed 1,828 static batches and 524 generated LOD meshes. Generating LODs for far-away batches during gameplay unnecessarily competed with rendering; startup LOD is now limited to substantial merged geometry (1,024+ triangles), and distant batches retain full geometry without runtime simplification. No scene objects are removed.
+- Far background batches are merged incrementally without synchronous LOD generation, retaining static shadow casting.
+- Directional shadow transform is refreshed every rendered frame; sky, local lights and traffic signals remain on the slower update cadence.
+- Flashlight, ground, asphalt and merged static geometry explicitly share render layer/light mask 1. Ground and road use diffuse Lambert response.
+- Day vignette strength is 0.055 (previously 0.42). Glasses OFF has defocus scaled to 0.62 with a 0.025 subtle displaced echo. Always-on depth blur spans 30–68 m, followed by a localized 50–72 m atmospheric-perspective blend; Environment fog remains disabled.
+- CI verifies the new shader controls, shadow transform, surface/light masks, full scene construction and Android export.
+- CI cannot measure handset FPS or certify the appearance of shadows, flashlight coverage or blur; those still require on-device playtesting.
+
 # Mobile visual and startup correction — 1.7.1
 
 - Light3D uses `light_cull_mask`, not `cull_mask`. The player fill light and sun now use the correct property. Character Sprite3D remains on render layer 2; sun culls layers 1+2, while the player-only colored fill culls layer 2.

@@ -117,6 +117,9 @@ func _ready() -> void:
     flashlight.spot_attenuation = 0.72
     # Remove the asphalt specular hotspot so the beam reads as diffuse light.
     flashlight.light_specular = 0.0
+    # World surfaces and merged batches are on layer 1. Set this explicitly so
+    # the beam cannot silently miss them after geometry is combined.
+    flashlight.light_cull_mask = 1
     flashlight.visible = false
     flashlight.shadow_enabled = false
     add_child(flashlight)

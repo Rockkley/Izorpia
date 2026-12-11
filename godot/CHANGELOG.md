@@ -1,3 +1,9 @@
+## 1.6.2 — lower mobile batch count and clip-edge blur
+
+- Increased merged material chunks to 54 m after the 36 m layout still produced 2,910 draw batches. The 54 m grid is expected to bring the material/chunk count below the 1,800 mobile budget.
+- Disabled origin-based chunk cutoff; large chunk origins could fade nearby edge geometry too early. The camera frustum now performs culling, while the spatial depth shader softens the final 48–69 m view band.
+- Increased the viewport LOD threshold and lowered LOD bias so merged geometry switches to reduced triangles earlier, then restores detail as the player approaches.
+
 ## 1.6.1 — mobile depth shader and final draw-call pass
 
 - Replaced the unsupported CanvasItem depth-texture shader with a fullscreen spatial quad, which can sample the screen and scene depth on Godot's Mobile renderer. The blur ramp remains 48–69 m and aligns with the chunk visibility fade.

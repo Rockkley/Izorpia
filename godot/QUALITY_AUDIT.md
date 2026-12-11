@@ -1,3 +1,10 @@
+# Mobile performance and streaming correction — 1.6.2
+
+- 36 m merged chunks still produced 2,910 material/chunk batches. The current 54 m grid is expected to reduce this to approximately 1,300; CI enforces a maximum of 1,800.
+- Manual visibility-range fade is disabled because a chunk-origin cutoff on 54 m cells can hide near-edge geometry too early. The camera frustum handles culling; the fullscreen spatial depth shader blurs the final 48–69 m of view before the 74 m far plane.
+- Viewport LOD threshold is 12 and merged-batch LOD bias is 0.25 to favor earlier distant simplification.
+- CI still needs to confirm the depth shader compiles and full-world tests pass. Device FPS remains unverified until measured on the handset.
+
 # Mobile performance and streaming correction — 1.6.1
 
 - The 24 m merged layout still produced 3,859 material/chunk batches. The merged cells are now 36 m; CI must confirm the batch count falls below 1,800.

@@ -17,7 +17,7 @@ const LIGHTING_UPDATE_INTERVAL := 0.35
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
-const STATIC_CHUNK_SIZE := 36.0
+const STATIC_CHUNK_SIZE := 54.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -88,7 +88,7 @@ func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
     # Switch to lower polygon levels sooner on mobile; detail is restored
     # automatically as projected mesh size increases while the player moves closer.
-    get_viewport().mesh_lod_threshold = 10.0
+    get_viewport().mesh_lod_threshold = 12.0
     player = get_node("Player")
     player.set_physics_process(false)
 
@@ -2393,10 +2393,13 @@ func _combine_static_geometry() -> void:
         var batch_origin: Vector3 = group["origin"]
         batch.position = batch_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        batch.visibility_range_end = MOBILE_VIEW_DISTANCE - 0.5
-        batch.visibility_range_end_margin = 8.0
-        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-        batch.lod_bias = 0.35
+        # Let the camera frustum perform final culling. A manual distance fade
+        # based on a 54 m chunk origin would hide near-edge geometry too early;
+        # the depth-aware blur masks the far plane instead.
+        batch.visibility_range_end = 0.0
+        batch.visibility_range_end_margin = 0.0
+        batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+        batch.lod_bias = 0.25
         add_child(batch)
         created_groups += 1
         if created_groups % 32 == 0 or created_groups == total_groups:

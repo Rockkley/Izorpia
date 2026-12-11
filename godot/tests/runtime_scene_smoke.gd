@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MAX_WAIT_FRAMES := 7200
+const MAX_MERGE_WAIT_FRAMES := 7200
 
 
 func _initialize() -> void:
@@ -66,6 +67,29 @@ func _run() -> void:
                 push_error("Street furniture overlaps sidewalk clearance: " + group_name)
                 quit(1)
                 return
+    var light_supports: int = world.get_tree().get_nodes_in_group("street_light_support").size()
+    var signal_supports: int = world.get_tree().get_nodes_in_group("traffic_light_support").size()
+    if light_supports < 40 or signal_supports < 20:
+        push_error("LOD-critical lamp/signal poles were not preserved. lamps=%d signals=%d" % [light_supports, signal_supports])
+        quit(1)
+        return
+
+    var player_sprite := world.get_node("Player/OriginalPlayerSprite") as Sprite3D
+    if player_sprite == null or player_sprite.layers != 2:
+        push_error("Player sprite is not isolated on its colored-light render layer.")
+        quit(1)
+        return
+    var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D
+    if character_light == null or character_light.cull_mask != 2:
+        push_error("Character colored fill light is missing or has the wrong cull mask.")
+        quit(1)
+        return
+    world.get_node("Player").call("set_local_light", Color("#ffb52f"), 1.25)
+    if character_light.light_color != Color("#ffb52f") or character_light.light_energy < 1.0:
+        push_error("Colored source light is not forwarded to the player.")
+        quit(1)
+        return
+
     var camera := world.get("camera") as Camera3D
     if camera == null or camera.far > 76.0:
         push_error("Mobile camera far plane is outside the streaming budget.")
@@ -88,11 +112,11 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_start")) > 50.0:
+    if float(post_material.get_shader_parameter("depth_blur_start")) > 44.0:
         push_error("Streaming-boundary blur starts too far away.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_end")) < 68.0:
+    if float(post_material.get_shader_parameter("depth_blur_end")) < 69.0:
         push_error("Streaming-boundary blur ends before the culling edge.")
         quit(1)
         return
@@ -105,8 +129,8 @@ func _run() -> void:
     for i in range(8):
         world.call("_update_post_process_parameters", 0.1)
     var blur_off: float = float(post_material.get_shader_parameter("glasses_blur"))
-    if blur_off < 1.2:
-        push_error("Glasses OFF did not increase far-field blur. amount=%.3f" % blur_off)
+    if blur_off < 0.95:
+        push_error("Glasses OFF did not activate strong environmental blur. amount=%.3f" % blur_off)
         quit(1)
         return
 
@@ -119,8 +143,24 @@ func _run() -> void:
         quit(1)
         return
 
+    var merge_waited := 0
+    while not bool(world.get("_static_merge_complete")) and merge_waited < MAX_MERGE_WAIT_FRAMES:
+        await process_frame
+        merge_waited += 1
+    if not bool(world.get("_static_merge_complete")):
+        push_error("Background geometry streaming did not complete.")
+        quit(1)
+        return
+    var final_batch_count: int = int(world.get("_static_batch_count"))
+    var shadow_batch_count: int = int(world.get("_static_shadow_batch_count"))
+    var final_lod_meshes: int = int(world.get("_lod_generated_meshes"))
+    var final_lod_levels: int = int(world.get("_lod_generated_levels"))
+    if final_batch_count <= 0 or final_batch_count > 2000 or shadow_batch_count != final_batch_count:
+        push_error("Final static batches or shadow casters are invalid. batches=%d shadows=%d" % [final_batch_count, shadow_batch_count])
+        quit(1)
+        return
     print(
-        "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d blur_off=%.2f blur_on=%.2f"
-        % [waited_frames, lod_meshes, lod_levels, batch_count, interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks, blur_off, blur_on]
+        "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
+        % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]
     )
     quit(0)

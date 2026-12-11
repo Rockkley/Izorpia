@@ -18,6 +18,7 @@ const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 54.0
+const STATIC_INITIAL_RADIUS := 88.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -74,6 +75,11 @@ var _lod_generated_levels := 0
 var _lod_source_triangles := 0
 var _lod_reduced_triangles := 0
 var _static_batch_count := 0
+var _static_shadow_batch_count := 0
+var _static_initial_batch_count := 0
+var _static_merge_complete := false
+var _static_merge_started_usec := 0
+var _static_merge_total_groups := 0
 var _window_material_cache: Dictionary = {}
 var _sign_material_cache: Dictionary = {}
 var _sconce_material_cache: Dictionary = {}
@@ -102,6 +108,7 @@ func _ready() -> void:
 
     _set_loading_progress("Загрузка анимаций персонажа...", 0.04)
     await player.initialize_visuals()
+    print("LOAD_PHASE name=player_visuals seconds=%.2f" % (float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0))
 
     _set_loading_progress("Подготовка освещения и материалов...", 0.10)
     _make_environment()
@@ -109,18 +116,28 @@ func _ready() -> void:
     _load_surface_textures()
     await get_tree().process_frame
 
+    var phase_started_usec := Time.get_ticks_usec()
     await _make_terrain()
+    print("LOAD_PHASE name=terrain seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    phase_started_usec = Time.get_ticks_usec()
     await _make_village()
+    print("LOAD_PHASE name=village seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    phase_started_usec = Time.get_ticks_usec()
     await _make_trees()
+    print("LOAD_PHASE name=trees seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    phase_started_usec = Time.get_ticks_usec()
     await _make_lamps()
+    print("LOAD_PHASE name=lamps seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
+    phase_started_usec = Time.get_ticks_usec()
     await _make_traffic_lights()
+    print("LOAD_PHASE name=traffic_lights seconds=%.2f" % (float(Time.get_ticks_usec() - phase_started_usec) / 1000000.0))
 
     _set_loading_progress("Расстановка объектов...", 0.88)
     _make_street_furniture()
     await get_tree().process_frame
 
     _set_loading_progress("Группировка одинаковых моделей...", 0.92)
-    await _combine_static_geometry()
+    var remaining_static_groups: Dictionary = await _combine_static_geometry()
 
     _make_camera()
     _create_post_processing()
@@ -141,7 +158,13 @@ func _ready() -> void:
     player.set_physics_process(true)
     var load_seconds := float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0
     loading_hud.call("finish_loading", load_seconds)
-    print("WORLD_READY total_seconds=%.2f scene_children=%d" % [load_seconds, get_child_count()])
+    print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=%d scene_children=%d" % [
+        load_seconds, _static_initial_batch_count, remaining_static_groups.size(), get_child_count()
+    ])
+    if remaining_static_groups.is_empty():
+        _static_merge_complete = true
+    else:
+        call_deferred("_finish_remaining_static_geometry", remaining_static_groups)
 
 func _set_loading_progress(message: String, progress: float) -> void:
     if is_instance_valid(loading_hud):
@@ -194,8 +217,8 @@ uniform float viewport_aspect = 1.77778;
 uniform float camera_near = 0.1;
 uniform float camera_far = 74.0;
 uniform bool camera_perspective = false;
-uniform float depth_blur_start = 48.0;
-uniform float depth_blur_end = 69.0;
+uniform float depth_blur_start = 42.0;
+uniform float depth_blur_end = 70.0;
 uniform float glasses_blur = 0.0;
 
 void vertex() {
@@ -210,7 +233,12 @@ void fragment() {
         ? (safe_near * safe_far) / (safe_near + raw_depth * (safe_far - safe_near))
         : safe_far - raw_depth * (safe_far - safe_near);
     float depth_valid = step(0.00001, raw_depth);
-    float far_field = smoothstep(depth_blur_start, depth_blur_end, view_distance) * depth_valid;
+    // The streaming boundary is always softened, independently of glasses mode.
+    float edge_field = smoothstep(depth_blur_start, depth_blur_end, view_distance) * depth_valid;
+    // Glasses OFF intentionally defocuses the world behind the player, not the player sprite.
+    float glasses_field = smoothstep(7.0, 19.0, view_distance) * depth_valid;
+    float glasses_amount = clamp(glasses_blur, 0.0, 1.0);
+    float blur_mix = clamp(max(edge_field * 0.99, glasses_field * glasses_amount * 0.98), 0.0, 0.995);
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
@@ -223,15 +251,18 @@ void fragment() {
     vec3 night_tint = vec3(0.006, 0.012, 0.030);
     vec3 tint = mix(day_tint, night_tint, night_amount);
 
-    float blur_radius = far_field * (9.0 + glasses_blur * 1.25);
+    float blur_radius = edge_field * 26.0 + glasses_field * glasses_amount * 36.0;
     vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
-    vec3 softened = center * 0.28;
-    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.18;
-    softened += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.18;
-    softened += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.18;
-    softened += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.18;
-    float blur_mix = clamp(far_field * (0.96 + glasses_blur * 0.02), 0.0, 0.98);
+    vec3 softened = center * 0.20;
+    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.12;
+    softened += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.12;
+    softened += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.12;
+    softened += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.12;
+    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, px.y)).rgb * 0.08;
+    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, -px.y)).rgb * 0.08;
+    softened += texture(screen_texture, SCREEN_UV + vec2(-px.x, px.y)).rgb * 0.08;
+    softened += texture(screen_texture, SCREEN_UV - vec2(px.x, px.y)).rgb * 0.08;
     vec3 scene_color = mix(center, softened, blur_mix);
     ALBEDO = mix(scene_color, tint, vignette * strength);
     ALPHA = 1.0;
@@ -275,7 +306,7 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         return
     var viewport_size: Vector2 = get_viewport().get_visible_rect().size
     var aspect: float = viewport_size.x / maxf(1.0, viewport_size.y)
-    var target_blur: float = 0.0 if glasses_enabled else 1.8
+    var target_blur: float = 0.0 if glasses_enabled else 1.0
     var blend: float = 1.0 - exp(-delta * 18.0)
     glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
 
@@ -288,8 +319,8 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
             "camera_perspective",
             camera.projection == Camera3D.PROJECTION_PERSPECTIVE
         )
-        post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 69.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", 42.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 70.0)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
 
 
@@ -524,17 +555,19 @@ func _make_environment() -> void:
     # The sun lights geometry but does not invalidate the slowly changing sky.
     sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
     sun.shadow_enabled = true
+    # Player sprite uses render layer 2 and receives the sun as well as ambient fill.
+    sun.cull_mask = 3
     # Restore the pre-fog directional shadow setup from the original scene.
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     # Keep the shadow camera focused around the playable view. The previous
     # 48-unit range spread the mobile shadow map too thinly across the town.
-    sun.directional_shadow_max_distance = 22.0
+    sun.directional_shadow_max_distance = 28.0
     sun.directional_shadow_fade_start = 0.72
-    sun.shadow_blur = 0.7
+    sun.shadow_blur = 0.45
     sun.light_angular_distance = 0.45
     sun.shadow_bias = 0.035
     sun.shadow_normal_bias = 0.42
-    sun.shadow_opacity = 0.80
+    sun.shadow_opacity = 0.90
     sun.light_energy = 1.3
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
@@ -1335,14 +1368,14 @@ func _make_lamps() -> void:
         plinth.bottom_radius = 0.23
         plinth.height = 0.28
         plinth.radial_segments = 8
-        _mesh(post, plinth, Vector3(0, 0.14, 0), metal_edge, "LampFoot")
+        _preserve_lod_critical_mesh(_mesh(post, plinth, Vector3(0, 0.14, 0), metal_edge, "LampFoot"), "street_light_support")
 
         var pole := CylinderMesh.new()
         pole.top_radius = 0.055
         pole.bottom_radius = 0.105
         pole.height = 2.65
         pole.radial_segments = 7
-        _mesh(post, pole, Vector3(0, 1.62, 0), metal, "LampPole")
+        _preserve_lod_critical_mesh(_mesh(post, pole, Vector3(0, 1.62, 0), metal, "LampPole"), "street_light_support")
 
         var arm := CylinderMesh.new()
         arm.top_radius = 0.045
@@ -1350,6 +1383,7 @@ func _make_lamps() -> void:
         arm.height = 0.78
         arm.radial_segments = 6
         var arm_node := _mesh(post, arm, Vector3(0.28, 3.05, 0), metal, "LampArm")
+        _preserve_lod_critical_mesh(arm_node, "street_light_support")
         arm_node.rotation.z = -PI * 0.5
 
         var lantern := _box(post, Vector3(0.64, 3.02, 0), Vector3(0.30, 0.36, 0.28), glass, "LanternGlass")
@@ -1359,7 +1393,7 @@ func _make_lamps() -> void:
         canopy.bottom_radius = 0.24
         canopy.height = 0.16
         canopy.radial_segments = 7
-        _mesh(post, canopy, Vector3(0.64, 3.28, 0), metal_edge, "LanternCap")
+        _preserve_lod_critical_mesh(_mesh(post, canopy, Vector3(0.64, 3.28, 0), metal_edge, "LanternCap"), "street_light_support")
 
         var light := OmniLight3D.new()
         light.position = Vector3(0.64, 3.02, 0.0)
@@ -1421,14 +1455,14 @@ func _make_traffic_lights() -> void:
                     base.bottom_radius = 0.18
                     base.height = 0.24
                     base.radial_segments = 9
-                    _mesh(root, base, Vector3(0, 0.12, 0), trim_material, "SignalBase")
+                    _preserve_lod_critical_mesh(_mesh(root, base, Vector3(0, 0.12, 0), trim_material, "SignalBase"), "traffic_light_support")
 
                     var pole := CylinderMesh.new()
                     pole.top_radius = 0.055
                     pole.bottom_radius = 0.085
                     pole.height = 2.65
                     pole.radial_segments = 8
-                    _mesh(root, pole, Vector3(0, 1.45, 0), pole_material, "SignalPost")
+                    _preserve_lod_critical_mesh(_mesh(root, pole, Vector3(0, 1.45, 0), pole_material, "SignalPost"), "traffic_light_support")
 
                     _box(root, Vector3(0, 2.72, 0), Vector3(0.52, 1.24, 0.38),
                         housing_material, "ThreeAspectSignalHousing")
@@ -2018,6 +2052,47 @@ func _update_sun(delta: float) -> void:
         sign_material.emission_energy_multiplier = lerpf(0.10, 3.0, night)
 
     _update_traffic_signals(delta, night)
+    _update_player_local_light()
+
+func _update_player_local_light() -> void:
+    if player == null:
+        return
+    var best_energy := 0.0
+    var best_color := Color("#ffffff")
+
+    for lamp in lamps:
+        if lamp.light_energy <= 0.01:
+            continue
+        var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
+        var influence: float = clampf(1.0 - distance_to_player / maxf(0.1, lamp.omni_range), 0.0, 1.0)
+        var strength: float = lamp.light_energy * influence * influence
+        if strength > best_energy:
+            best_energy = strength
+            best_color = lamp.light_color
+
+    for light in accent_lights:
+        if light.light_energy <= 0.01:
+            continue
+        var distance_to_player: float = light.global_position.distance_to(player.global_position)
+        var influence: float = clampf(1.0 - distance_to_player / maxf(0.1, light.omni_range), 0.0, 1.0)
+        var strength: float = light.light_energy * influence * influence
+        if strength > best_energy:
+            best_energy = strength
+            best_color = light.light_color
+
+    for group in traffic_signal_groups:
+        var signal_light: OmniLight3D = group["point_light"]
+        if signal_light.light_energy <= 0.01:
+            continue
+        var distance_to_player: float = signal_light.global_position.distance_to(player.global_position)
+        var influence: float = clampf(1.0 - distance_to_player / maxf(0.1, signal_light.omni_range), 0.0, 1.0)
+        var strength: float = signal_light.light_energy * influence * influence
+        if strength > best_energy:
+            best_energy = strength
+            best_color = signal_light.light_color
+
+    player.set_local_light(best_color, clampf(best_energy * 1.25, 0.0, 1.8))
+
 
 func _update_traffic_signals(delta: float, night: float) -> void:
     if traffic_signal_groups.is_empty():
@@ -2079,6 +2154,11 @@ func _primitive_mesh_cache_key(mesh: Mesh) -> String:
             continue
         parts.append(property_name + "=" + str(mesh.get(property_name)))
     return "shape::" + "|".join(parts)
+
+func _preserve_lod_critical_mesh(instance: MeshInstance3D, group_name: String) -> void:
+    instance.set_meta("preserve_runtime", true)
+    instance.add_to_group(group_name)
+
 
 func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_name: String) -> MeshInstance3D:
     # Canonicalize only parameterized PrimitiveMesh resources. Custom ArrayMesh
@@ -2287,23 +2367,35 @@ func _surface_mat(color: Color, roughness: float, texture_name: String,
     _surface_material_cache[key] = material
     return material
 
+func _mesh_triangle_count(source_mesh: Mesh) -> int:
+    var triangle_count := 0
+    for surface_index in source_mesh.get_surface_count():
+        var arrays: Array = source_mesh.surface_get_arrays(surface_index)
+        if arrays.is_empty():
+            continue
+        var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+        if not indices.is_empty():
+            triangle_count += int(indices.size() / 3)
+        else:
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            triangle_count += int(vertices.size() / 3)
+    return triangle_count
+
+
 func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
     var cache_key: int = source_mesh.get_instance_id()
     if _lod_mesh_cache.has(cache_key):
         return _lod_mesh_cache[cache_key] as Mesh
 
-    # Tiny primitives (boxes, narrow trims) are already cheaper than an LOD
-    # switch. Generate actual triangle-reduced variants only for denser meshes.
-    var source_faces: PackedVector3Array = source_mesh.get_faces()
-    var source_triangles: int = int(source_faces.size() / 3)
-    # Include medium-detail procedural props too; 96 triangles excluded many
-    # of the repeated tree/roof pieces that need to simplify at distance.
-    if source_triangles < 16:
+    # Count indices/vertices directly; get_faces() allocates a second, flattened
+    # vertex array for every one of the 1,899 merged city meshes.
+    var source_triangles: int = _mesh_triangle_count(source_mesh)
+    # Small chunks are already cheap; reserve runtime simplification for
+    # substantial geometry so startup and background streaming stay responsive.
+    if source_triangles < 256:
         _lod_mesh_cache[cache_key] = source_mesh
         return source_mesh
 
-    # ImporterMesh.from_mesh() is unavailable in the project's Godot 4.4.1.
-    # Copy each static triangle surface explicitly before generating LODs.
     var import_mesh := ImporterMesh.new()
     for surface_index in source_mesh.get_surface_count():
         import_mesh.add_surface(
@@ -2338,6 +2430,153 @@ func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
     _lod_reduced_triangles += reduced_triangles
     return lod_mesh
 
+
+func _chunk_distance_to_player(group: Dictionary) -> float:
+    var origin: Vector3 = group["origin"]
+    var half_extent: float = STATIC_CHUNK_SIZE * 0.5
+    var dx: float = maxf(absf(player.global_position.x - origin.x) - half_extent, 0.0)
+    var dz: float = maxf(absf(player.global_position.z - origin.z) - half_extent, 0.0)
+    return Vector2(dx, dz).length()
+
+
+func _merge_static_group(key: String, group: Dictionary) -> void:
+    var builder := SurfaceTool.new()
+    builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var material: Material = group["material"]
+    builder.set_material(material)
+    var origin: Vector3 = group["origin"]
+    var inverse_origin := Transform3D(Basis(), origin).affine_inverse()
+    var source_instances: Array = group["instances"]
+
+    for instance in source_instances:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+        var source_mesh: Mesh = instance.mesh
+        var local_transform: Transform3D = inverse_origin * instance.global_transform
+        for surface_index in source_mesh.get_surface_count():
+            builder.append_from(source_mesh, surface_index, local_transform)
+        instance.queue_free()
+
+    var merged_mesh: ArrayMesh = builder.commit()
+    if merged_mesh == null or merged_mesh.get_surface_count() == 0:
+        return
+    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh)
+    var batch := MeshInstance3D.new()
+    batch.name = "StaticMergedBatch_%s" % key
+    batch.mesh = optimized_mesh
+    batch.material_override = material
+    batch.position = origin
+    # Static building, tree and prop silhouettes must cast the directional shadows.
+    batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    batch.visibility_range_end = 0.0
+    batch.visibility_range_end_margin = 0.0
+    batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+    batch.lod_bias = 0.75
+    batch.set_meta("static_shadow_batch", true)
+    add_child(batch)
+    _static_batch_count += 1
+    _static_shadow_batch_count += 1
+
+
+func _combine_static_geometry() -> Dictionary:
+    _static_merge_started_usec = Time.get_ticks_usec()
+    _static_batch_count = 0
+    _static_shadow_batch_count = 0
+    var groups: Dictionary = {}
+    var processed_meshes := 0
+    var total_meshes: int = _static_mesh_instances.size()
+
+    # Collect references cheaply first. Only the near-field chunks are merged
+    # before the player is released; distant chunks are finished in the background.
+    for instance in _static_mesh_instances:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+        if instance.has_meta("preserve_runtime") and bool(instance.get_meta("preserve_runtime")):
+            continue
+        var material: Material = instance.material_override
+        if material == null:
+            continue
+
+        var chunk_x: int = floori(instance.global_position.x / STATIC_CHUNK_SIZE)
+        var chunk_z: int = floori(instance.global_position.z / STATIC_CHUNK_SIZE)
+        var key: String = "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+        var origin := Vector3(
+            float(chunk_x) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5,
+            0.0,
+            float(chunk_z) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5
+        )
+        if not groups.has(key):
+            groups[key] = {
+                "instances": [],
+                "origin": origin,
+                "material": material
+            }
+        var group: Dictionary = groups[key]
+        var instances: Array = group["instances"]
+        instances.append(instance)
+        group["instances"] = instances
+        processed_meshes += 1
+        if processed_meshes % 1024 == 0:
+            await get_tree().process_frame
+
+    _static_mesh_instances.clear()
+    _static_merge_total_groups = groups.size()
+    var sorted_groups: Array = []
+    for group_key in groups.keys():
+        var group: Dictionary = groups[group_key]
+        sorted_groups.append({
+            "key": String(group_key),
+            "distance": _chunk_distance_to_player(group)
+        })
+    sorted_groups.sort_custom(func(a, b): return float(a["distance"]) < float(b["distance"]))
+
+    var remaining_groups: Dictionary = {}
+    var initial_group_count := 0
+    for entry in sorted_groups:
+        var group_key: String = String(entry["key"])
+        var group: Dictionary = groups[group_key]
+        if float(entry["distance"]) <= STATIC_INITIAL_RADIUS:
+            _merge_static_group(group_key, group)
+            initial_group_count += 1
+            if initial_group_count % 8 == 0:
+                _set_loading_progress("Подготовка ближайших кварталов...", 0.95)
+                await get_tree().process_frame
+        else:
+            remaining_groups[group_key] = group
+
+    _static_initial_batch_count = _static_batch_count
+    print("STATIC_INITIAL_READY batches=%d total_groups=%d remaining_groups=%d source_meshes=%d" % [
+        _static_initial_batch_count, _static_merge_total_groups, remaining_groups.size(), total_meshes
+    ])
+    if remaining_groups.is_empty():
+        _static_merge_complete = true
+    return remaining_groups
+
+
+func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
+    var sorted_groups: Array = []
+    for group_key in remaining_groups.keys():
+        var group: Dictionary = remaining_groups[group_key]
+        sorted_groups.append({
+            "key": String(group_key),
+            "distance": _chunk_distance_to_player(group)
+        })
+    sorted_groups.sort_custom(func(a, b): return float(a["distance"]) < float(b["distance"]))
+
+    var completed := 0
+    for entry in sorted_groups:
+        var group_key: String = String(entry["key"])
+        _merge_static_group(group_key, remaining_groups[group_key])
+        completed += 1
+        if completed % 4 == 0:
+            await get_tree().process_frame
+
+    _static_merge_complete = true
+    var elapsed: float = float(Time.get_ticks_usec() - _static_merge_started_usec) / 1000000.0
+    print("STATIC_MERGE_COMPLETE batches=%d shadow_batches=%d lod_meshes=%d lod_levels=%d seconds=%.2f" % [
+        _static_batch_count, _static_shadow_batch_count, _lod_generated_meshes,
+        _lod_generated_levels, elapsed
+    ])
 
 func _combine_static_geometry() -> void:
     # Merge static triangles by material and compact spatial chunk. The old

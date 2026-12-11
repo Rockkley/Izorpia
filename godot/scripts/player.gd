@@ -30,6 +30,7 @@ var moving: bool = false
 var flashlight: SpotLight3D
 var sprite: Sprite3D
 var shadow_proxy: MeshInstance3D
+var local_light_fill: OmniLight3D
 var flashlight_sway_phase := 0.0
 var flashlight_sway_strength := 0.0
 var flashlight_facing_steps := 0.0
@@ -88,20 +89,32 @@ func _ready() -> void:
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     # The original Android renderer drew the sprites without 3D lighting.
     sprite.shaded = true
+    sprite.layers = 2
     sprite.centered = true
     # The sprite's tall billboard shadow was visibly displaced by the sun.
     # A small ground-plane shadow below the feet gives a stable contact cue.
     sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(sprite)
+    local_light_fill = OmniLight3D.new()
+    local_light_fill.name = "CharacterColoredLight"
+    local_light_fill.position = Vector3(0.0, 0.0, 0.45)
+    local_light_fill.cull_mask = 2
+    local_light_fill.light_color = Color.WHITE
+    local_light_fill.light_energy = 0.0
+    local_light_fill.omni_range = 2.8
+    local_light_fill.omni_attenuation = 1.0
+    local_light_fill.light_specular = 0.0
+    local_light_fill.shadow_enabled = false
+    sprite.add_child(local_light_fill)
     _create_shadow_proxy()
 
     flashlight = SpotLight3D.new()
     flashlight.position = Vector3(0.0, 0.92, 0.025)
     flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
-    flashlight.light_energy = 2.45
-    flashlight.spot_range = 9.5
-    flashlight.spot_angle = 54.0
-    flashlight.spot_attenuation = 0.62
+    flashlight.light_energy = 2.9
+    flashlight.spot_range = 9.0
+    flashlight.spot_angle = 26.0
+    flashlight.spot_attenuation = 0.72
     # Remove the asphalt specular hotspot so the beam reads as diffuse light.
     flashlight.light_specular = 0.0
     flashlight.visible = false
@@ -565,11 +578,19 @@ func set_world_illumination(daylight: float) -> void:
     # this cool night tint prevents its albedo from staying unnaturally bright
     # against the dark world. Light sources can still illuminate the shaded
     # sprite because this is an albedo tint, not an unlit overlay.
-    sprite.modulate = Color("#26334d").lerp(Color.WHITE, day_amount)
+    sprite.modulate = Color("#596780").lerp(Color.WHITE, day_amount)
     # Do not submit the player shadow caster to the scene at night. This avoids
     # residual contact marks when the directional sun is below the horizon.
     if shadow_proxy != null:
         shadow_proxy.visible = day_amount > 0.025
+
+func set_local_light(color: Color, energy: float) -> void:
+    if local_light_fill == null:
+        return
+    local_light_fill.light_color = color
+    local_light_fill.light_energy = clampf(energy, 0.0, 1.8)
+    local_light_fill.visible = local_light_fill.light_energy > 0.015
+
 
 func set_flashlight(enabled: bool) -> void:
     if flashlight:

@@ -1,3 +1,14 @@
+## 1.7.0 — restored shadows, supports, focused flashlight and streamed startup
+
+- Static merged building/tree/prop batches cast directional shadows again. The former mobile optimization explicitly disabled casting on every merged batch.
+- Street lamp poles, arms, bases and traffic signal supports are excluded from geometric LOD simplification so thin vertical structures remain visible at all distances.
+- Narrowed the flashlight cone from 54° to 26° and tuned range/energy for a tighter, more readable beam.
+- Strengthened the depth-aware screen blur at the 42–70 m view boundary. Glasses OFF now applies a much stronger depth blur to the environment behind the player while keeping the near player sharp.
+- Added a player-only colored fill light that follows the nearest active street lamp, illuminated sign/window or traffic signal. The fill uses the source color and does not illuminate the rest of the world.
+- The world now merges the spawn-area chunks first and releases player control while distant chunks are merged incrementally in the background. Startup phase timings are logged separately.
+- LOD triangle counts use surface index/vertex arrays instead of allocating flattened face arrays. Tiny merged batches skip runtime LOD generation; larger structures retain geometric LOD.
+- CI checks shadow-casting batches, preserved lamp/signal supports, player colored light, strong glasses blur, full background merge and Android export. Device rendering/FPS still requires handset verification.
+
 ## 1.6.2 — lower mobile batch count and clip-edge blur
 
 - Increased merged material chunks to 54 m after the 36 m layout still produced 2,910 draw batches. The 54 m grid is measured 1,899 material/chunk batches, below the revised 2,000 budget.

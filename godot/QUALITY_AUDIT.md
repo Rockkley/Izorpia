@@ -1,3 +1,14 @@
+# Mobile visual and startup correction — 1.7.0
+
+- Root cause of missing shadows: `_combine_static_geometry()` set every merged `MeshInstance3D.cast_shadow` to OFF. All merged static batches now cast the directional shadow; near-field shadow distance is 28 m with 0.45 blur and 0.90 opacity.
+- Root cause of missing poles: slender lamp/traffic support meshes were fed to aggressive LOD simplification. They are now marked `preserve_runtime` and excluded from merged LOD batches.
+- Flashlight cone tightened to 26° (was 54°), 9 m range, 2.9 energy.
+- Boundary blur has a stronger 42–70 m depth ramp, 26 px max edge radius, and a separate environmental glasses defocus from 7 m onward (36 px additional radius). The player remains sharp at close depth.
+- Sprite3D is shaded and isolated on render layer 2. A dedicated cull-mask-2 OmniLight follows the color and attenuation of the nearest active world lamp/sign/signal, while the directional sun illuminates layers 1 and 2.
+- Runtime geometry merge now prioritizes chunks intersecting the 88 m spawn view and releases gameplay control immediately after the near field is ready; remaining chunks merge in the background, nearest-first. This reduces perceived load time without dropping distant geometry. Phase and total merge timings are printed.
+- Runtime LOD generation no longer calls `get_faces()` for each merged chunk; triangle counts are computed from surface arrays and small meshes below 256 triangles skip simplification.
+- CI validates cast-shadow batch counts, protected vertical supports, colored player fill, blur toggle, final merge completion and APK export. Actual shadow appearance and FPS must still be inspected on the phone.
+
 # Mobile performance and streaming correction — 1.6.2
 
 - 36 m merged chunks still produced 2,910 material/chunk batches. The current 54 m grid is expected to reduce this to approximately 1,300; CI enforces a maximum of 1,800.

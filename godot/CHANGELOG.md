@@ -1,3 +1,16 @@
+## 1.5.0 — streaming-boundary blur, lower mobile draw cost and street-life restoration
+
+- Added a depth-texture-driven blur band from 28 m to 64 m. It operates independently of the glasses switch, so distant geometry is softened before the 73 m chunk cutoff; glasses OFF adds extra far-field blur. The post pass uses five taps instead of the previous nine.
+- Restored 36 m spatial MultiMesh chunks. The previous 12 m cells multiplied the number of spatial/material batches and draw submissions. The camera far plane is now 74 m; batches are culled just inside it.
+- Increased the projected-size LOD threshold to 8 px, lowered per-batch LOD bias to 0.45 and expanded LOD generation to medium-detail meshes (16+ triangles). Godot switches to lower triangle levels at distance and restores detail as meshes grow on approach.
+- Reduced city traffic signals to the central nine junctions, simplified streetlamp models, shared window/sign/sconce glow materials, limited live local lights to eight lamps, six facade/sign lights and four traffic signals, and moved costly day/night light selection to a 0.16 s update cadence.
+- Added an 0.8 internal 3D render scale for the mobile GPU; HUD and touch controls retain native display resolution.
+- Restored street furniture along building-side frontage areas: benches, bins and mailboxes are placed only when their footprint clears road/kerb/sidewalk corridors and neighboring building bounds. Park benches, planters and bins remain.
+- Added inspect targets for mailboxes, bins (open/close lid), planters, selected street lamps and selected windows. Existing fountain, market stalls, benches, noticeboard and church interactions remain.
+- Changed grass and park-lawn shading to Lambert diffuse with a reduced normal-map strength. The player flashlight is wider, slightly stronger and aimed lower so its beam lights grass and other ground surfaces, not only asphalt.
+- Runtime CI now checks world LOD generation, batch budget, streaming blur uniforms, restored benches/bins/mailboxes and minimum interaction-target count.
+- **Limitation:** CI can verify scene construction, scripts, counters and APK export. It cannot measure actual phone GPU frame rate, confirm the visual quality of depth blur, or prove there are no prop overlaps in every camera angle. Those require playtesting on the target phone.
+
 ## 1.4.1 — restore original daylight, local LOD batches and working glasses toggle
 
 - Restored the lighting values from pre-fog commit `831d339`: world clock starts at 09:00 and advances at 0.08 game-hours/second; ambient energy 0.08–0.68; exposure 0.76–1.0; direct sun energy 1.35; original daylight/twilight saturation and vignette response are retained.

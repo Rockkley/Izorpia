@@ -11,12 +11,13 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
-const MOBILE_VIEW_DISTANCE := 80.0
+const MOBILE_VIEW_DISTANCE := 74.0
 const INTERACTION_SCAN_INTERVAL := 0.12
+const LIGHTING_UPDATE_INTERVAL := 0.16
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
-const STATIC_CHUNK_SIZE := 12.0
+const STATIC_CHUNK_SIZE := 36.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -35,6 +36,7 @@ var world_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
+var _lighting_update_accumulator := 0.0
 var pixel_art_texture: ImageTexture
 var camera_pitch_degrees := 25.0
 var camera_height_offset := 0.0
@@ -71,6 +73,10 @@ var _lod_generated_meshes := 0
 var _lod_generated_levels := 0
 var _lod_source_triangles := 0
 var _lod_reduced_triangles := 0
+var _static_batch_count := 0
+var _window_material_cache: Dictionary = {}
+var _sign_material_cache: Dictionary = {}
+var _sconce_material_cache: Dictionary = {}
 var _unit_box_mesh: BoxMesh
 var loading_hud: CanvasLayer
 var _world_initialized := false
@@ -80,9 +86,9 @@ var _current_interactable: Node3D
 
 func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
-    # The default 1 px LOD threshold is tuned to be almost imperceptible.
-    # Four pixels makes distant city geometry simplify earlier on phones.
-    get_viewport().mesh_lod_threshold = 4.0
+    # Switch to lower polygon levels sooner on mobile; detail is restored
+    # automatically as projected mesh size increases while the player moves closer.
+    get_viewport().mesh_lod_threshold = 8.0
     player = get_node("Player")
     player.set_physics_process(false)
 
@@ -145,7 +151,11 @@ func _process(delta: float) -> void:
     if not _world_initialized:
         return
     world_time = fmod(world_time + delta * 0.08, 24.0)
-    _update_sun(delta)
+    _lighting_update_accumulator += delta
+    if _lighting_update_accumulator >= LIGHTING_UPDATE_INTERVAL:
+        var lighting_delta: float = minf(_lighting_update_accumulator, 0.5)
+        _lighting_update_accumulator = 0.0
+        _update_sun(lighting_delta)
     _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
@@ -172,17 +182,13 @@ func _update_camera_rotation(delta: float) -> void:
         camera_yaw_animating = false
 
 func _create_post_processing() -> void:
-    # Keep the screen overlay transparent. The previous implementation sampled
-    # SCREEN_TEXTURE and wrote alpha=1 from a separate CanvasLayer; on some
-    # Android drivers this produced a white full-screen rectangle. Vignette
-    # now only blends its own alpha over the already-rendered 3D scene.
     post_effect_layer = CanvasLayer.new()
     post_effect_layer.name = "WorldPostProcessing"
     post_effect_layer.layer = 1
     add_child(post_effect_layer)
 
     var overlay := ColorRect.new()
-    overlay.name = "NightVignette"
+    overlay.name = "StreamingBoundaryBlur"
     overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -192,11 +198,28 @@ shader_type canvas_item;
 render_mode blend_mix;
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
+uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
+uniform float camera_near = 0.1;
+uniform float camera_far = 74.0;
+uniform bool camera_perspective = false;
+uniform float depth_blur_start = 28.0;
+uniform float depth_blur_end = 64.0;
 uniform float glasses_blur = 0.0;
 
 void fragment() {
+    float raw_depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
+    // Godot 4 uses reversed-Z: depth 1 is near and 0 is the far plane.
+    float safe_near = max(camera_near, 0.001);
+    float safe_far = max(camera_far, safe_near + 0.1);
+    float view_distance = camera_perspective
+        ? (safe_near * safe_far) / (safe_near + raw_depth * (safe_far - safe_near))
+        : safe_far - raw_depth * (safe_far - safe_near);
+    float depth_valid = step(0.00001, raw_depth);
+    float far_field = smoothstep(depth_blur_start, depth_blur_end, view_distance) * depth_valid;
+
+    // A restrained daytime vignette remains separate from the distance blur.
     vec2 centered = (UV - vec2(0.5)) * 2.0;
     centered.x *= viewport_aspect / 1.77778;
     float radius = length(vec2(centered.x * 1.12, centered.y));
@@ -207,20 +230,19 @@ void fragment() {
     vec3 day_tint = vec3(0.98, 0.91, 0.79);
     vec3 night_tint = vec3(0.006, 0.012, 0.030);
     vec3 tint = mix(day_tint, night_tint, night_amount);
-    vec2 px = SCREEN_PIXEL_SIZE * glasses_blur;
-    vec3 sharp = texture(screen_texture, SCREEN_UV).rgb;
-    vec3 blurred = sharp * 0.20;
-    blurred += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV + px).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV - px).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV + vec2(px.x, -px.y)).rgb * 0.10;
-    blurred += texture(screen_texture, SCREEN_UV + vec2(-px.x, px.y)).rgb * 0.10;
-    float far_mask = smoothstep(0.28, 0.92, 1.0 - UV.y);
-    float blur_mix = clamp(glasses_blur / 2.0, 0.0, 1.0) * far_mask;
-    vec3 scene_color = mix(sharp, blurred, blur_mix);
+
+    // Five-tap cross blur is cheaper than the previous nine-tap effect.
+    // It is depth-driven, so the boundary is blurred even while glasses are ON.
+    float blur_radius = far_field * (3.8 + glasses_blur * 1.15);
+    vec2 px = SCREEN_PIXEL_SIZE * blur_radius;
+    vec3 center = texture(screen_texture, SCREEN_UV).rgb;
+    vec3 softened = center * 0.28;
+    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.18;
+    softened += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.18;
+    softened += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.18;
+    softened += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.18;
+    float blur_mix = clamp(far_field * (0.88 + glasses_blur * 0.04), 0.0, 0.96);
+    vec3 scene_color = mix(center, softened, blur_mix);
     COLOR = vec4(mix(scene_color, tint, vignette * strength), 1.0);
 }
 """
@@ -230,8 +252,8 @@ void fragment() {
     overlay.material = post_effect_material
     post_effect_layer.add_child(overlay)
 
-    # Mobile camera DOF is not relied on; the glasses effect runs in the
-    # screen shader above so it remains visible on Android.
+    # Native camera DOF is intentionally disabled. The depth-aware post pass
+    # controls both the world-streaming boundary and the separate glasses toggle.
     camera_attributes = CameraAttributesPractical.new()
     camera_attributes.dof_blur_near_enabled = false
     camera_attributes.dof_blur_far_enabled = false
@@ -239,28 +261,30 @@ void fragment() {
     if camera != null:
         camera.attributes = camera_attributes
 
+
 func _update_post_process_parameters(delta: float = 0.016) -> void:
     if camera == null or player == null:
         return
     var viewport_size: Vector2 = get_viewport().get_visible_rect().size
     var aspect: float = viewport_size.x / maxf(1.0, viewport_size.y)
-    var focus_distance: float = camera.global_position.distance_to(
-        player.global_position + Vector3(0.0, 0.8, 0.0)
-    )
+    var target_blur: float = 0.0 if glasses_enabled else 1.8
+    var blend: float = 1.0 - exp(-delta * 18.0)
+    glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
+
     if post_effect_material != null:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
-
-    # Glasses ON = sharp far field. OFF = visible blur on distant scenery,
-    # leaving the player and lower foreground comparatively clear.
-    var target_blur: float = 0.0 if glasses_enabled else 2.2
-    var blend: float = 1.0 - exp(-delta * 22.0)
-    glasses_blur_current = lerpf(glasses_blur_current, target_blur, blend)
-    if post_effect_material != null:
+        post_effect_material.set_shader_parameter("camera_near", camera.near)
+        post_effect_material.set_shader_parameter("camera_far", camera.far)
+        post_effect_material.set_shader_parameter(
+            "camera_perspective",
+            camera.projection == Camera3D.PROJECTION_PERSPECTIVE
+        )
+        post_effect_material.set_shader_parameter("depth_blur_start", 28.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 64.0)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
-    if camera_attributes != null:
-        camera_attributes.dof_blur_far_enabled = false
-        camera_attributes.dof_blur_amount = 0.0
+
+
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
@@ -422,6 +446,27 @@ func interact_nearby() -> void:
             message = "На доске: рынок до 18:00; вечером во дворе церкви будет музыка."
         "church":
             message = "Дверь закрыта, но изнутри доносится тихое пение."
+        "trash_bin":
+            var hinge := nearest.get_meta("target", null) as Node3D
+            var opened: bool = not bool(nearest.get_meta("open_state", false))
+            nearest.set_meta("open_state", opened)
+            if is_instance_valid(hinge):
+                hinge.rotation.x = -0.92 if opened else 0.0
+            message = "Вы приоткрыли крышку контейнера." if opened else "Вы закрыли контейнер."
+        "mailbox":
+            var visits := int(nearest.get_meta("visits", 0)) + 1
+            nearest.set_meta("visits", visits)
+            message = "В ящике письмо и рекламная листовка." if visits % 2 == 1 else "Сегодня больше писем нет."
+        "street_lamp":
+            message = "Фонарь работает. На металле видны следы старой краски."
+        "planter":
+            var watered: bool = not bool(nearest.get_meta("watered", false))
+            nearest.set_meta("watered", watered)
+            message = "Вы полили растение." if watered else "Земля у растения всё ещё влажная."
+        "window":
+            var visits := int(nearest.get_meta("visits", 0)) + 1
+            nearest.set_meta("visits", visits)
+            message = "За окном кто-то отодвинул занавеску." if visits % 2 == 1 else "В окне снова тихо."
     if is_instance_valid(loading_hud):
         loading_hud.call("show_interaction_message", message)
 
@@ -467,9 +512,9 @@ func _make_environment() -> void:
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     # Keep the shadow camera focused around the playable view. The previous
     # 48-unit range spread the mobile shadow map too thinly across the town.
-    sun.directional_shadow_max_distance = 26.0
+    sun.directional_shadow_max_distance = 22.0
     sun.directional_shadow_fade_start = 0.72
-    sun.shadow_blur = 1.0
+    sun.shadow_blur = 0.7
     sun.light_angular_distance = 0.45
     sun.shadow_bias = 0.035
     sun.shadow_normal_bias = 0.42
@@ -492,7 +537,12 @@ func _street_segments(crossing_half_width: float) -> Array[Vector2]:
 
 func _make_terrain() -> void:
     var grass := _surface_mat(Color("#536f42"), 1.0, "grass")
-    _box(self, Vector3(0, -0.22, 0), Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0), grass, "Ground")
+    grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+    grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    grass.normal_scale = 0.04
+    var ground_mesh := _box(self, Vector3(0, -0.22, 0), Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0), grass, "Ground")
+    ground_mesh.set_meta("preserve_runtime", true)
+    ground_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
     var ground_body := StaticBody3D.new()
     ground_body.position.y = -0.22
@@ -634,6 +684,8 @@ func _add_city_house(position_2d: Vector2, index: int) -> void:
     var heights := [2.45, 2.85, 3.35, 2.65, 3.65, 2.55, 3.1, 3.9, 2.95]
     var house := Node3D.new()
     house.name = "House_%02d" % index
+    house.add_to_group("city_house")
+    house.set_meta("footprint", Vector2(widths[index % widths.size()], depths[index % depths.size()]))
     house.position = Vector3(position_2d.x, 0, position_2d.y)
     var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12, PI * 0.25, -PI * 0.25]
     house.rotation.y = rotations[index % rotations.size()]
@@ -697,6 +749,9 @@ func _build_park(center: Vector2) -> void:
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
+    grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+    grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    grass.normal_scale = 0.04
     var path := _surface_mat(Color("#b4aa92"), 0.95, "paving")
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
@@ -734,8 +789,7 @@ func _build_park(center: Vector2) -> void:
             _make_bench(Vector3(center.x + bench_offset.x, 0.0,
                 center.y + bench_offset.z), bench_rotation,
                 bench_wood, bench_dark_wood, bench_metal)
-            _add_world_interactable(root, bench_offset + Vector3(0.0, 0.25, 0.9),
-                "bench", "Скамейка", "Вы присели и перевели дыхание.")
+
     var park_tree_index := 100
     for x in [-8.0, 8.0]:
         for z in [-8.0, 8.0]:
@@ -754,11 +808,7 @@ func _build_market(center: Vector2) -> void:
     _box(root, Vector3(0, 1.8, 0), Vector3(12, 3.6, 8), wall, "MarketHall")
     _box(root, Vector3(0, 3.75, 0), Vector3(12.8, 0.35, 8.8), roof, "MarketRoof")
     _box(root, Vector3(0, 2.65, -4.15), Vector3(13.0, 0.18, 1.2), awning, "MarketAwning")
-    var market_sign := (_mat(Color("#d9bb7c"), 0.82) as StandardMaterial3D).duplicate()
-    market_sign.emission_enabled = true
-    market_sign.emission = Color("#ffbd68")
-    market_sign.emission_energy_multiplier = 0.8
-    sign_glow_materials.append(market_sign)
+    var market_sign := _get_sign_glow_material(Color("#ffbd68"))
     _box(root, Vector3(0, 4.25, -4.0), Vector3(3.2, 0.6, 0.16), market_sign, "MarketSign")
     _create_accent_light(root, Vector3(0.0, 4.15, -4.55), Color("#ffbd68"), 1.05, 8.2)
     for x in [-4.0, 0.0, 4.0]:
@@ -875,11 +925,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
     ]
     var window_color: Color = window_colors[posmod(index, window_colors.size())]
-    var glass: StandardMaterial3D = (_mat(Color("#7fa6a5"), 0.18, 0.22) as StandardMaterial3D).duplicate()
-    glass.emission_enabled = true
-    glass.emission = window_color
-    glass.emission_energy_multiplier = 0.95
-    window_glow_materials.append(glass)
+    var glass: StandardMaterial3D = _get_window_glow_material(window_color)
     for side in [-1.0, 1.0]:
         var wx: float = side * width * 0.27
         var front_window := Vector3(wx, height * 0.66, -depth * 0.5 - 0.025)
@@ -888,10 +934,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
             stone, glass, shutter, -1.0, index)
         _add_detailed_window(root, rear_window, 0.82, 0.66,
             stone, glass, shutter, 1.0, index + 1)
-        _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
-            window_color, 0.42, 4.4)
-        _create_accent_light(root, rear_window + Vector3(0.0, 0.0, 0.32),
-            window_color, 0.42, 4.4)
+        if index % 3 == 0 and side < 0.0:
+            _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
+                window_color, 0.42, 4.4)
+        if index % 8 == 0 and side < 0.0:
+            _add_world_interactable(root, front_window + Vector3(0.0, 0.0, -0.70),
+                "window", "Окно", "За стеклом кто-то двигает занавеску.")
 
     # Rain pipes, gutter outlets and an illuminated wall sconce.
     for side in [-1.0, 1.0]:
@@ -920,11 +968,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
             Color("#a5ec83"), Color("#b59aff"), Color("#ff7c55")
         ]
         var sign_color: Color = sign_colors[posmod(index, sign_colors.size())]
-        var sign_face: StandardMaterial3D = (_mat(Color("#d8c49a"), 0.82) as StandardMaterial3D).duplicate()
-        sign_face.emission_enabled = true
-        sign_face.emission = sign_color
-        sign_face.emission_energy_multiplier = 0.95
-        sign_glow_materials.append(sign_face)
+        var sign_face: StandardMaterial3D = _get_sign_glow_material(sign_color)
         _create_accent_light(root, Vector3(0.0, height * 0.78, -depth * 0.52 - 0.46),
             sign_color, 0.98, 7.6)
         _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.15),
@@ -951,6 +995,44 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         Vector3(0.62, 0.14, 0.64), dark_stone, "ChimneyCap")
     _box(root, Vector3(width * 0.28, height + width * 0.84, depth * 0.2),
         Vector3(0.18, 0.025, 0.18), _mat(Color("#272827")), "ChimneyOpening")
+
+func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
+    var key: String = glow_color.to_html(true)
+    if _window_material_cache.has(key):
+        return _window_material_cache[key] as StandardMaterial3D
+    var material := (_mat(Color("#7fa6a5"), 0.18, 0.22) as StandardMaterial3D).duplicate() as StandardMaterial3D
+    material.emission_enabled = true
+    material.emission = glow_color
+    material.emission_energy_multiplier = 0.95
+    _window_material_cache[key] = material
+    window_glow_materials.append(material)
+    return material
+
+
+func _get_sign_glow_material(glow_color: Color) -> StandardMaterial3D:
+    var key: String = glow_color.to_html(true)
+    if _sign_material_cache.has(key):
+        return _sign_material_cache[key] as StandardMaterial3D
+    var material := (_mat(Color("#d8c49a"), 0.82) as StandardMaterial3D).duplicate() as StandardMaterial3D
+    material.emission_enabled = true
+    material.emission = glow_color
+    material.emission_energy_multiplier = 0.95
+    _sign_material_cache[key] = material
+    sign_glow_materials.append(material)
+    return material
+
+
+func _get_sconce_glow_material(glow_color: Color) -> StandardMaterial3D:
+    var key: String = glow_color.to_html(true)
+    if _sconce_material_cache.has(key):
+        return _sconce_material_cache[key] as StandardMaterial3D
+    var material := (_mat(glow_color, 0.35) as StandardMaterial3D).duplicate() as StandardMaterial3D
+    material.emission_enabled = true
+    material.emission = glow_color
+    material.emission_energy_multiplier = 1.1
+    _sconce_material_cache[key] = material
+    return material
+
 
 func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
         night_energy: float, light_range: float) -> void:
@@ -1122,10 +1204,7 @@ func _create_wall_sconce(parent: Node3D, position: Vector3,
     shade.bottom_radius = 0.17
     shade.height = 0.18
     _mesh(parent, shade, position + Vector3(0, -0.18, -0.04), metal, "WallLightShade")
-    var bulb_material := (_mat(glow_color, 0.35) as StandardMaterial3D).duplicate()
-    bulb_material.emission_enabled = true
-    bulb_material.emission = glow_color
-    bulb_material.emission_energy_multiplier = 1.1
+    var bulb_material: StandardMaterial3D = _get_sconce_glow_material(glow_color)
     var bulb := SphereMesh.new()
     bulb.radius = 0.085
     bulb.height = 0.17
@@ -1217,12 +1296,10 @@ func _make_lamps() -> void:
     glass.emission_energy_multiplier = 1.35
     lamp_glow_material = glass
 
-    var lanes: Array = CITY_LANES
-    var block_centers: Array = LOT_CENTERS
     var lamp_specs: Array[Dictionary] = []
-    for lane in lanes:
+    for lane in CITY_LANES:
         for side in [-1.0, 1.0]:
-            for block_center in block_centers:
+            for block_center in LOT_CENTERS:
                 var yaw_x: float = 0.0 if side < 0.0 else PI
                 var yaw_z: float = -PI * 0.5 if side < 0.0 else PI * 0.5
                 lamp_specs.append({"position": Vector2(lane + side * 5.42, block_center), "yaw": yaw_x})
@@ -1239,75 +1316,51 @@ func _make_lamps() -> void:
 
         var plinth := CylinderMesh.new()
         plinth.top_radius = 0.16
-        plinth.bottom_radius = 0.24
-        plinth.height = 0.30
-        plinth.radial_segments = 10
-        _mesh(post, plinth, Vector3(0, 0.15, 0), metal_edge, "CastIronFoot")
-
-        var base_ring := CylinderMesh.new()
-        base_ring.top_radius = 0.14
-        base_ring.bottom_radius = 0.16
-        base_ring.height = 0.12
-        base_ring.radial_segments = 10
-        _mesh(post, base_ring, Vector3(0, 0.34, 0), metal, "BaseCollar")
+        plinth.bottom_radius = 0.23
+        plinth.height = 0.28
+        plinth.radial_segments = 8
+        _mesh(post, plinth, Vector3(0, 0.14, 0), metal_edge, "LampFoot")
 
         var pole := CylinderMesh.new()
-        pole.top_radius = 0.052
+        pole.top_radius = 0.055
         pole.bottom_radius = 0.105
-        pole.height = 2.64
-        pole.radial_segments = 8
-        _mesh(post, pole, Vector3(0, 1.68, 0), metal, "TaperedPole")
-
-        for ring_y in [0.52, 2.82, 3.02]:
-            var ring := TorusMesh.new()
-            ring.inner_radius = 0.065
-            ring.outer_radius = 0.075 if ring_y > 1.0 else 0.095
-            ring.rings = 6
-            ring.ring_segments = 10
-            _mesh(post, ring, Vector3(0, ring_y, 0), metal_edge, "PoleRing")
+        pole.height = 2.65
+        pole.radial_segments = 7
+        _mesh(post, pole, Vector3(0, 1.62, 0), metal, "LampPole")
 
         var arm := CylinderMesh.new()
         arm.top_radius = 0.045
-        arm.bottom_radius = 0.07
-        arm.height = 0.82
-        arm.radial_segments = 7
-        var arm_node := _mesh(post, arm, Vector3(0.28, 3.12, 0), metal, "LanternArm")
+        arm.bottom_radius = 0.065
+        arm.height = 0.78
+        arm.radial_segments = 6
+        var arm_node := _mesh(post, arm, Vector3(0.28, 3.05, 0), metal, "LampArm")
         arm_node.rotation.z = -PI * 0.5
-        var brace := CylinderMesh.new()
-        brace.top_radius = 0.025
-        brace.bottom_radius = 0.035
-        brace.height = 0.48
-        var brace_node := _mesh(post, brace, Vector3(0.12, 2.92, 0), metal_edge, "ArmBrace")
-        brace_node.rotation.z = -0.72
 
-        var lantern_glass := _box(post, Vector3(0.68, 3.06, 0),
-            Vector3(0.28, 0.34, 0.26), glass, "LanternGlass")
-        lantern_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        for pane_side in [-1.0, 1.0]:
-            _box(post, Vector3(0.68, 3.06, pane_side * 0.15),
-                Vector3(0.30, 0.36, 0.035), metal_edge, "LanternGlassDivider")
+        var lantern := _box(post, Vector3(0.64, 3.02, 0), Vector3(0.30, 0.36, 0.28), glass, "LanternGlass")
+        lantern.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         var canopy := CylinderMesh.new()
         canopy.top_radius = 0.02
-        canopy.bottom_radius = 0.26
-        canopy.height = 0.18
-        canopy.radial_segments = 8
-        _mesh(post, canopy, Vector3(0.68, 3.39, 0), metal, "LanternCanopy")
-        var finial := SphereMesh.new()
-        finial.radius = 0.075
-        finial.height = 0.15
-        _mesh(post, finial, Vector3(0.68, 3.50, 0), metal_edge, "LanternFinial")
+        canopy.bottom_radius = 0.24
+        canopy.height = 0.16
+        canopy.radial_segments = 7
+        _mesh(post, canopy, Vector3(0.64, 3.28, 0), metal_edge, "LanternCap")
 
         var light := OmniLight3D.new()
-        light.position = Vector3(0.68, 3.06, 0.0)
+        light.position = Vector3(0.64, 3.02, 0.0)
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
-        light.omni_range = 12.8
-        light.omni_attenuation = 1.12
-        light.light_specular = 0.38
+        light.omni_range = 10.0
+        light.omni_attenuation = 1.28
+        light.light_specular = 0.24
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
-        if (i + 1) % 8 == 0 or i == lamp_specs.size() - 1:
+
+        if i % 12 == 0:
+            _add_world_interactable(post, Vector3(0.64, 2.72, -0.34),
+                "street_lamp", "Уличный фонарь", "Фонарь исправен, стекло ещё тёплое.", light)
+
+        if (i + 1) % 12 == 0 or i == lamp_specs.size() - 1:
             _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(i + 1) / float(lamp_specs.size()))
             await get_tree().process_frame
 
@@ -1315,7 +1368,7 @@ func _make_traffic_lights() -> void:
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
     var housing_material := _mat(Color("#202827"), 0.46, 0.30)
     var trim_material := _mat(Color("#66716c"), 0.48, 0.45)
-    var lanes: Array = CITY_LANES
+    var lanes: Array = CITY_LANES.slice(3, 6)
     var signal_material_sets: Dictionary = {}
     for phase_key in [0.0, 9.0]:
         signal_material_sets[phase_key] = [
@@ -1458,12 +1511,25 @@ func _make_noticeboard(world_position: Vector3) -> void:
 
 
 func _is_near_road_or_sidewalk(position: Vector3, clearance: float = 1.0) -> bool:
-    # Keep large props outside the whole road + curb + sidewalk corridor.
+    # Keep the full 1.55 m sidewalk, kerb, and carriageway corridor clear.
     var protected_half_width: float = 5.125 + clearance
     for lane in CITY_LANES:
         if absf(position.x - float(lane)) <= protected_half_width:
             return true
         if absf(position.z - float(lane)) <= protected_half_width:
+            return true
+    return false
+
+
+func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: float) -> bool:
+    for candidate in get_tree().get_nodes_in_group("city_house"):
+        if candidate == excluded_house or not (candidate is Node3D):
+            continue
+        var house := candidate as Node3D
+        var footprint: Vector2 = house.get_meta("footprint", Vector2(6.0, 6.0))
+        var local_position: Vector3 = house.to_local(position)
+        if absf(local_position.x) <= footprint.x * 0.5 + padding \
+                and absf(local_position.z) <= footprint.y * 0.5 + padding:
             return true
     return false
 
@@ -1475,8 +1541,7 @@ func _make_street_furniture() -> void:
     var leaves := [_mat(Color("#476c3c")), _mat(Color("#5c8045")), _mat(Color("#718d4d"))]
     var park_center := Vector2(36.0, 36.0)
 
-    # Bulky props are grouped on the park lawn. The cross-shaped park paths,
-    # every street sidewalk and all carriageways remain free of furniture.
+    # Park planters and bins remain on the lawn, away from the crossing paths.
     var planter_positions: Array[Vector3] = [
         Vector3(park_center.x + 8.2, 0.0, park_center.y + 3.0),
         Vector3(park_center.x - 8.2, 0.0, park_center.y - 3.0),
@@ -1484,10 +1549,8 @@ func _make_street_furniture() -> void:
         Vector3(park_center.x + 3.0, 0.0, park_center.y - 8.2)
     ]
     for prop_position in planter_positions:
-        if _is_near_road_or_sidewalk(prop_position, 1.0):
-            push_warning("Skipped planter inside protected road/sidewalk corridor: %s" % prop_position)
-            continue
-        _make_planter(prop_position, stone, soil, leaves)
+        if not _is_near_road_or_sidewalk(prop_position, 1.0):
+            _make_planter(prop_position, stone, soil, leaves)
 
     var bin_positions: Array[Vector3] = [
         Vector3(park_center.x + 2.8, 0.0, park_center.y + 8.2),
@@ -1496,15 +1559,91 @@ func _make_street_furniture() -> void:
         Vector3(park_center.x - 8.2, 0.0, park_center.y + 2.8)
     ]
     for prop_position in bin_positions:
-        if _is_near_road_or_sidewalk(prop_position, 1.0):
-            push_warning("Skipped bin inside protected road/sidewalk corridor: %s" % prop_position)
-            continue
-        _make_trash_bin(prop_position, metal, stone)
+        if not _is_near_road_or_sidewalk(prop_position, 1.0):
+            _make_trash_bin(prop_position, metal, stone)
 
-    # The information board is inside the park perimeter, not on the footway.
     var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y)
     if not _is_near_road_or_sidewalk(board_position, 1.0):
         _make_noticeboard(board_position)
+
+    _make_residential_frontage_props()
+
+
+func _make_residential_frontage_props() -> void:
+    var houses := get_tree().get_nodes_in_group("city_house")
+    var mailbox_count := 0
+    var bin_count := 0
+    var bench_count := 0
+    var metal := _mat(Color("#394746"), 0.48, 0.55)
+    var wood := _mat(Color("#765238"), 0.86)
+    var dark_wood := _mat(Color("#503b2d"), 0.90)
+    var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
+    var stone := _mat(Color("#888477"), 0.95)
+
+    for index in houses.size():
+        var house := houses[index] as Node3D
+        if not is_instance_valid(house):
+            continue
+        var footprint: Vector2 = house.get_meta("footprint", Vector2(6.0, 6.0))
+        var front_wall := house.to_global(Vector3(0.0, 0.0, -footprint.y * 0.5 - 0.05))
+        var outward := -house.global_transform.basis.z.normalized()
+        var right := house.global_transform.basis.x.normalized()
+        var rotation_y: float = house.rotation.y
+
+        if index % 8 == 0:
+            var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30
+            mailbox_position.y = 0.0
+            if not _is_near_road_or_sidewalk(mailbox_position, 0.55) \
+                    and not _is_inside_other_house(mailbox_position, house, 0.35):
+                _make_mailbox(mailbox_position, rotation_y, metal)
+                mailbox_count += 1
+
+        if index % 10 == 3:
+            var bin_position: Vector3 = front_wall + outward * 1.45 - right * footprint.x * 0.28
+            bin_position.y = 0.0
+            if not _is_near_road_or_sidewalk(bin_position, 0.7) \
+                    and not _is_inside_other_house(bin_position, house, 0.45):
+                _make_trash_bin(bin_position, metal, stone)
+                bin_count += 1
+
+        if index % 13 == 5:
+            var bench_position: Vector3 = front_wall + outward * 2.15
+            bench_position.y = 0.0
+            if not _is_near_road_or_sidewalk(bench_position, 1.35) \
+                    and not _is_inside_other_house(bench_position, house, 0.65):
+                _make_bench(bench_position, rotation_y, wood, dark_wood, bench_metal)
+                bench_count += 1
+
+    print("STREET_FURNITURE mailboxes=%d bins=%d benches=%d" % [
+        mailbox_count, bin_count, bench_count
+    ])
+
+
+func _make_mailbox(position: Vector3, rotation_y: float, metal: Material) -> void:
+    var root := Node3D.new()
+    root.name = "ResidentialMailbox"
+    root.position = position
+    root.rotation.y = rotation_y
+    root.add_to_group("street_mailbox")
+    add_child(root)
+
+    var post := CylinderMesh.new()
+    post.top_radius = 0.045
+    post.bottom_radius = 0.07
+    post.height = 0.92
+    post.radial_segments = 6
+    _mesh(root, post, Vector3(0.0, 0.46, 0.0), metal, "MailboxPost")
+    _box(root, Vector3(0.0, 1.12, 0.0), Vector3(0.58, 0.48, 0.44),
+        metal, "MailboxBody")
+    _box(root, Vector3(0.0, 1.17, -0.235), Vector3(0.34, 0.055, 0.025),
+        _mat(Color("#171d1b")), "MailboxSlot")
+    _box(root, Vector3(0.0, 1.42, 0.0), Vector3(0.62, 0.07, 0.48),
+        _mat(Color("#66716c"), 0.48, 0.45), "MailboxCap")
+    _add_world_interactable(root, Vector3(0.0, 1.12, -0.42), "mailbox",
+        "Почтовый ящик", "В почтовом ящике что-то лежит.")
+
+
+
 
 func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3) -> void:
     var body := StaticBody3D.new()
@@ -1523,38 +1662,33 @@ func _make_bench(position: Vector3, rotation_y: float, wood: Material,
     root.name = "SlattedCastIronBench"
     root.position = position
     root.rotation.y = rotation_y
+    root.add_to_group("street_bench")
     add_child(root)
 
-    for i in range(5):
-        var z: float = -0.20 + float(i) * 0.10
-        _box(root, Vector3(0, 0.51, z), Vector3(1.90, 0.10, 0.085),
-            wood if i % 2 == 0 else dark_wood, "SeatSlat")
-    for i in range(5):
-        var z: float = 0.08 + float(i) * 0.105
-        _box(root, Vector3(0, 0.88, z), Vector3(1.90, 0.09, 0.075),
-            wood if i % 2 == 0 else dark_wood, "BackSlat")
-
+    _box(root, Vector3(0.0, 0.52, 0.0), Vector3(1.90, 0.14, 0.58),
+        wood, "BenchSeat")
+    _box(root, Vector3(0.0, 0.92, 0.23), Vector3(1.90, 0.74, 0.13),
+        dark_wood, "BenchBack")
     for x in [-0.72, 0.72]:
-        var leg := CylinderMesh.new()
-        leg.top_radius = 0.055
-        leg.bottom_radius = 0.095
-        leg.height = 0.54
-        leg.radial_segments = 7
-        var leg_node := _mesh(root, leg, Vector3(x, 0.27, -0.02), metal, "CastIronBenchLeg")
-        leg_node.rotation.z = -0.12 if x < 0.0 else 0.12
-        _box(root, Vector3(x, 0.55, 0.12), Vector3(0.10, 0.62, 0.10),
-            metal, "BackSupport")
-        _box(root, Vector3(x, 0.07, 0), Vector3(0.28, 0.08, 0.55),
+        _box(root, Vector3(x, 0.29, 0.0), Vector3(0.13, 0.48, 0.48),
+            metal, "BenchSupport")
+        _box(root, Vector3(x, 0.07, 0.0), Vector3(0.34, 0.08, 0.64),
             metal, "BenchFoot")
-    _box(root, Vector3(0, 0.55, 0.0), Vector3(1.42, 0.08, 0.08),
-        metal, "SeatSupport")
-    _add_prop_collision(root, Vector3(0, 0.54, 0.04), Vector3(2.0, 1.12, 0.75))
+    _box(root, Vector3(0.0, 0.42, -0.02), Vector3(1.44, 0.08, 0.08),
+        metal, "BenchBrace")
+    _add_prop_collision(root, Vector3(0.0, 0.54, 0.03), Vector3(2.0, 1.12, 0.72))
+    _add_world_interactable(root, Vector3(0.0, 0.24, -0.88),
+        "bench", "Скамейка", "Вы присели и перевели дыхание.")
+
+
+
 
 func _make_planter(position: Vector3, stone: Material, soil: Material,
-        leaves: Array) -> void:
+        leaves: Array) -> Node3D:
     var root := Node3D.new()
     root.name = "FlowerPlanter"
     root.position = position
+    root.add_to_group("street_planter")
     add_child(root)
     _box(root, Vector3(0, 0.36, 0), Vector3(1.20, 0.72, 0.92), stone, "PlanterBody")
     _box(root, Vector3(0, 0.75, 0), Vector3(1.08, 0.08, 0.80), soil, "PlanterSoil")
@@ -1563,48 +1697,55 @@ func _make_planter(position: Vector3, stone: Material, soil: Material,
         var flower := SphereMesh.new()
         flower.radius = 0.20
         flower.height = 0.38
-        _mesh(root, flower, Vector3(x, 0.96 + float(i % 2) * 0.08, 0.0), leaves[i % leaves.size()], "PlanterPlant")
-        var bloom := SphereMesh.new()
-        bloom.radius = 0.075
-        bloom.height = 0.12
-        _mesh(root, bloom, Vector3(x, 1.15 + float(i % 2) * 0.08, 0.0), _mat(Color("#d49b83") if i % 2 == 0 else Color("#e2c27b")), "Flower")
+        var plant := _mesh(root, flower,
+            Vector3(x, 0.96 + float(i % 2) * 0.08, 0.0),
+            leaves[i % leaves.size()], "PlanterPlant")
+        plant.set_meta("preserve_runtime", true)
     _add_prop_collision(root, Vector3(0, 0.42, 0), Vector3(1.30, 0.90, 1.02))
+    _add_world_interactable(root, Vector3(0.0, 0.80, -0.54),
+        "planter", "Цветочный горшок", "Земля в горшке немного подсохла.", root)
+    return root
 
-func _make_trash_bin(position: Vector3, metal: Material, stone: Material) -> void:
+
+
+
+func _make_trash_bin(position: Vector3, metal: Material, stone: Material) -> Node3D:
     var root := Node3D.new()
     root.name = "RibbedStreetBin"
     root.position = position
+    root.add_to_group("street_bin")
     add_child(root)
+
     var body := CylinderMesh.new()
     body.top_radius = 0.27
     body.bottom_radius = 0.31
     body.height = 0.92
-    body.radial_segments = 12
+    body.radial_segments = 9
     _mesh(root, body, Vector3(0, 0.50, 0), metal, "BinCanister")
-    var top_rim := TorusMesh.new()
-    top_rim.inner_radius = 0.25
-    top_rim.outer_radius = 0.32
-    top_rim.rings = 6
-    top_rim.ring_segments = 12
-    _mesh(root, top_rim, Vector3(0, 0.98, 0), stone, "BinLip")
-    var lid := CylinderMesh.new()
-    lid.top_radius = 0.28
-    lid.bottom_radius = 0.31
-    lid.height = 0.12
-    lid.radial_segments = 12
-    _mesh(root, lid, Vector3(0, 1.01, 0), stone, "BinLid")
-    for rib in range(10):
-        var angle: float = float(rib) * TAU / 10.0
-        var rib_mesh := BoxMesh.new()
-        rib_mesh.size = Vector3(0.035, 0.78, 0.055)
-        var rib_node := _mesh(root, rib_mesh,
-            Vector3(cos(angle) * 0.286, 0.50, sin(angle) * 0.286),
-            _mat(Color("#66716b"), 0.48, 0.45), "BinRib")
-        rib_node.rotation.y = -angle
-    _box(root, Vector3(0, 0.77, -0.292), Vector3(0.24, 0.11, 0.035),
+
+    var rim := TorusMesh.new()
+    rim.inner_radius = 0.25
+    rim.outer_radius = 0.32
+    rim.rings = 5
+    rim.ring_segments = 9
+    _mesh(root, rim, Vector3(0, 0.98, 0), stone, "BinRim")
+
+    var hinge := Node3D.new()
+    hinge.name = "BinLidHinge"
+    hinge.position = Vector3(0.0, 1.0, -0.20)
+    root.add_child(hinge)
+    _box(hinge, Vector3(0.0, 0.0, 0.20), Vector3(0.62, 0.09, 0.52),
+        stone, "BinLid")
+    _box(root, Vector3(0.0, 0.77, -0.292), Vector3(0.24, 0.11, 0.035),
         _mat(Color("#1b2221")), "WasteOpening")
     _box(root, Vector3(0, 0.05, 0), Vector3(0.55, 0.10, 0.55), metal, "BinFoot")
     _add_prop_collision(root, Vector3(0, 0.52, 0), Vector3(0.68, 1.16, 0.68))
+    _add_world_interactable(root, Vector3(0.0, 0.92, -0.42),
+        "trash_bin", "Мусорный контейнер", "Крышка контейнера закрыта.", hinge)
+    return root
+
+
+
 
 func _make_wayfinding_sign(position: Vector3, board_material: Material,
         face_material: Material, metal: Material) -> void:
@@ -1750,7 +1891,7 @@ func _update_sun(delta: float) -> void:
     lamp_distances.sort()
     var active_lamp_distance := 0.0
     if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(15, lamp_distances.size() - 1)]
+        active_lamp_distance = lamp_distances[mini(7, lamp_distances.size() - 1)]
     for lamp in lamps:
         var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
         lamp.light_energy = 1.65 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
@@ -1761,7 +1902,7 @@ func _update_sun(delta: float) -> void:
     accent_distances.sort()
     var active_accent_distance := 0.0
     if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(13, accent_distances.size() - 1)]
+        active_accent_distance = accent_distances[mini(5, accent_distances.size() - 1)]
     for light in accent_lights:
         var distance_to_player: float = light.global_position.distance_to(player.global_position)
         var source_energy: float = float(light.get_meta("night_energy", 0.0))
@@ -1787,7 +1928,7 @@ func _update_traffic_signals(delta: float, night: float) -> void:
     distances.sort()
     var active_distance := 0.0
     if not distances.is_empty():
-        active_distance = distances[mini(7, distances.size() - 1)]
+        active_distance = distances[mini(3, distances.size() - 1)]
 
     for group in traffic_signal_groups:
         var phase: float = fposmod(
@@ -2054,7 +2195,7 @@ func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
     var source_triangles: int = int(source_faces.size() / 3)
     # Include medium-detail procedural props too; 96 triangles excluded many
     # of the repeated tree/roof pieces that need to simplify at distance.
-    if source_triangles < 32:
+    if source_triangles < 16:
         _lod_mesh_cache[cache_key] = source_mesh
         return source_mesh
 
@@ -2180,13 +2321,15 @@ func _combine_static_geometry() -> void:
         batch.material_override = group_material
         batch.position = group_origin
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        # Let the camera frustum perform final culling. A fixed per-chunk end
-        # distance creates a visible pop; mesh LOD handles detail reduction.
-        batch.visibility_range_end = 0.0
+        # The far-field post pass blurs geometry before this edge. Chunk
+        # culling is placed just inside the camera far plane to avoid drawing
+        # distant batches that cannot contribute useful detail.
+        batch.visibility_range_end = MOBILE_VIEW_DISTANCE - 1.0
         batch.visibility_range_end_margin = 0.0
         batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-        # Values below 1.0 select simpler mesh LODs earlier for mobile GPUs.
-        batch.lod_bias = 0.65
+        # Lower bias and an 8 px viewport threshold bring reduced geometry in
+        # earlier; Godot restores the full mesh as the player approaches.
+        batch.lod_bias = 0.45
         add_child(batch)
 
         created_groups += 1
@@ -2197,8 +2340,9 @@ func _combine_static_geometry() -> void:
             )
             await get_tree().process_frame
 
-    print("STATIC_INSTANCING source_meshes=%d instance_groups=%d" % [
-        total_meshes, created_groups
+    _static_batch_count = created_groups
+    print("STATIC_INSTANCING source_meshes=%d instance_groups=%d chunk_size=%.0f" % [
+        total_meshes, created_groups, STATIC_CHUNK_SIZE
     ])
     var triangle_reduction := 0.0
     if _lod_source_triangles > 0:

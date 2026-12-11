@@ -29,22 +29,40 @@ func _run() -> void:
 
     var lod_meshes: int = int(world.get("_lod_generated_meshes"))
     var lod_levels: int = int(world.get("_lod_generated_levels"))
-    if lod_meshes <= 0 or lod_levels <= 0:
+    if lod_meshes < 40 or lod_levels <= 0:
         push_error(
-            "Actual world generated no mesh LODs. meshes=%d levels=%d"
+            "Actual city did not generate enough geometric LOD. meshes=%d levels=%d"
             % [lod_meshes, lod_levels]
         )
         quit(1)
         return
 
-    if root.mesh_lod_threshold < 3.0:
-        push_error("Mobile viewport LOD threshold was not applied.")
+    if root.mesh_lod_threshold < 6.0:
+        push_error("Mobile viewport LOD threshold is too conservative.")
+        quit(1)
+        return
+
+    var batch_count: int = int(world.get("_static_batch_count"))
+    if batch_count <= 0 or batch_count > 1800:
+        push_error("Spatial batching is not within the mobile budget. batches=%d" % batch_count)
+        quit(1)
+        return
+
+    var interactables: int = world.get_tree().get_nodes_in_group("world_interactable").size()
+    var benches: int = world.get_tree().get_nodes_in_group("street_bench").size()
+    var bins: int = world.get_tree().get_nodes_in_group("street_bin").size()
+    var mailboxes: int = world.get_tree().get_nodes_in_group("street_mailbox").size()
+    if interactables < 50 or benches < 8 or bins < 12 or mailboxes < 8:
+        push_error(
+            "Street objects/interactions were not restored. targets=%d benches=%d bins=%d mailboxes=%d"
+            % [interactables, benches, bins, mailboxes]
+        )
         quit(1)
         return
 
     var camera := world.get("camera") as Camera3D
-    if camera == null:
-        push_error("World camera was not created.")
+    if camera == null or camera.far > 76.0:
+        push_error("Mobile camera far plane is outside the streaming budget.")
         quit(1)
         return
 
@@ -64,8 +82,16 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
+    if float(post_material.get_shader_parameter("depth_blur_start")) > 30.0:
+        push_error("Streaming-boundary blur starts too far away.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("depth_blur_end")) < 60.0:
+        push_error("Streaming-boundary blur ends before the culling edge.")
+        quit(1)
+        return
     if float(post_material.get_shader_parameter("glasses_blur")) > 0.05:
-        push_error("Glasses should start ON with sharp distant scenery.")
+        push_error("Glasses should start ON.")
         quit(1)
         return
 
@@ -73,8 +99,8 @@ func _run() -> void:
     for i in range(60):
         await process_frame
     var blur_off: float = float(post_material.get_shader_parameter("glasses_blur"))
-    if blur_off < 1.5:
-        push_error("Glasses OFF did not activate screen-space blur. amount=%.3f" % blur_off)
+    if blur_off < 1.2:
+        push_error("Glasses OFF did not increase far-field blur. amount=%.3f" % blur_off)
         quit(1)
         return
 
@@ -83,12 +109,12 @@ func _run() -> void:
         await process_frame
     var blur_on: float = float(post_material.get_shader_parameter("glasses_blur"))
     if blur_on > 0.08:
-        push_error("Glasses ON did not restore sharp distant scenery. amount=%.3f" % blur_on)
+        push_error("Glasses ON did not restore the normal view. amount=%.3f" % blur_on)
         quit(1)
         return
 
     print(
-        "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d lod_meshes=%d lod_levels=%d blur_off=%.2f blur_on=%.2f sun_energy=%.2f"
-        % [waited_frames, lod_meshes, lod_levels, blur_off, blur_on, sun.light_energy]
+        "WORLD_MOBILE_QUALITY_OK frames=%d lod_meshes=%d lod_levels=%d batches=%d interactables=%d benches=%d bins=%d mailboxes=%d blur_off=%.2f blur_on=%.2f"
+        % [waited_frames, lod_meshes, lod_levels, batch_count, interactables, benches, bins, mailboxes, blur_off, blur_on]
     )
     quit(0)

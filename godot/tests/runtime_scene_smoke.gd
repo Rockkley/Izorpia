@@ -120,7 +120,7 @@ func _run() -> void:
         return
 
     print(
-        "WORLD_MOBILE_QUALITY_OK frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d blur_off=%.2f blur_on=%.2f"
+        "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d blur_off=%.2f blur_on=%.2f"
         % [waited_frames, lod_meshes, lod_levels, batch_count, interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks, blur_off, blur_on]
     )
     quit(0)

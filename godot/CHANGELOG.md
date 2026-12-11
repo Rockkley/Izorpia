@@ -1,3 +1,13 @@
+## 0.2.5-prototype — Lit player, moving flashlight, adjustable camera and pixel-textured world
+
+- Enabled environment lighting on the player Sprite3D so its original pixel-art texture now receives world light and can become dark at night. Kept alpha-discard and nearest filtering unchanged.
+- Moved the flashlight emitter closer to the torso (from 0.28 to 0.10 units forward and from 1.35 to 1.08 units high), reduced light energy from 3.0 to 1.7, shortened the cone range from 13 to 10.5 and narrowed its angle slightly.
+- Added restrained flashlight yaw/pitch sway and small emitter movement tied to actual walk/run motion. Running produces a faster and more pronounced sway; the light smoothly settles when the player stops.
+- Added a top-center camera elevation slider, adjustable from 25° to 60° with the current value displayed. The initial 36° setting preserves the existing camera angle.
+- Generated a small seamless Bayer-dither pixel tile and applied it to all procedural 3D materials with nearest-neighbor filtering, mipmaps and toon diffuse shading. This adds consistent pixel-art surface texture without replacing the original player sprite sheets or adding large texture assets.
+- Increased Android prototype version to 0.2.5 (version code 7).
+- Validation: Godot editor parse, headless scene-start smoke test and ARM64 Android export are required in CI. Sprite lighting, flashlight sway, slider usability and final visual texture density still need on-device review.
+
 ## 0.2.4-prototype — Proper night cycle, grounded contact shadow and illustrated 3D shading
 
 - Reworked the day/night cycle so the sky palette, sky energy, ambient fill, exposure, saturation and sun intensity all fade together. Street lamps and their emissive bulbs now switch on as daylight falls. Ambient color fades smoothly every frame, while the low-resolution sky radiance map updates incrementally once per second to avoid needless per-frame sky recaptures. The full 24-hour cycle takes five real-time minutes; starting at 09:00, sunset begins after roughly 1 minute 53 seconds.

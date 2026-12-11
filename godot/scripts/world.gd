@@ -1604,40 +1604,40 @@ func _make_residential_frontage_props() -> void:
         # between the pavement edge and the building instead of hiding props
         # deep inside residential lots.
         if index % 5 == 0:
-            var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30
-            mailbox_position.y = 0.0
-            if not _is_near_road_or_sidewalk(mailbox_position, 0.20) and not _is_inside_other_house(mailbox_position, house, 0.25):
-                _make_mailbox(mailbox_position, rotation_y, metal)
+            var pos: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.25):
+                _make_mailbox(pos, rotation_y, metal)
                 mailbox_count += 1
         if index % 7 == 2:
-            var bin_position: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28
-            bin_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bin_position, 0.20) and not _is_inside_other_house(bin_position, house, 0.30):
-                _make_trash_bin(bin_position, metal, stone)
+            var pos: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.30):
+                _make_trash_bin(pos, metal, stone)
                 bin_count += 1
         if index % 9 == 4:
-            var bench_position: Vector3 = front_wall + outward * 1.25
-            bench_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bench_position, 0.20) and not _is_inside_other_house(bench_position, house, 0.50):
-                _make_bench(bench_position, rotation_y, wood, dark_wood, metal)
+            var pos: Vector3 = front_wall + outward * 1.25
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.50):
+                _make_bench(pos, rotation_y, wood, dark_wood, metal)
                 bench_count += 1
         if index % 11 == 6:
-            var hydrant_position: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
-            hydrant_position.y = 0.0
-            if not _is_near_road_or_sidewalk(hydrant_position, 0.20) and not _is_inside_other_house(hydrant_position, house, 0.20):
-                _make_hydrant(hydrant_position, rotation_y, metal)
+            var pos: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.20):
+                _make_hydrant(pos, rotation_y, metal)
                 hydrant_count += 1
         if index % 13 == 8:
-            var newspaper_position: Vector3 = front_wall + outward * 1.00 - right * footprint.x * 0.10
-            newspaper_position.y = 0.0
-            if not _is_near_road_or_sidewalk(newspaper_position, 0.20) and not _is_inside_other_house(newspaper_position, house, 0.20):
-                _make_newspaper_box(newspaper_position, rotation_y, metal)
+            var pos: Vector3 = front_wall + outward * 1.00 - right * footprint.x * 0.10
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.20):
+                _make_newspaper_box(pos, rotation_y, metal)
                 newspaper_count += 1
         if index % 17 == 10:
-            var rack_position: Vector3 = front_wall + outward * 1.35 + right * footprint.x * 0.28
-            rack_position.y = 0.0
-            if not _is_near_road_or_sidewalk(rack_position, 0.20) and not _is_inside_other_house(rack_position, house, 0.25):
-                _make_bike_rack(rack_position, rotation_y, metal)
+            var pos: Vector3 = front_wall + outward * 1.35 + right * footprint.x * 0.28
+            pos.y = 0.0
+            if not _is_near_road_or_sidewalk(pos, 0.20) and not _is_inside_other_house(pos, house, 0.25):
+                _make_bike_rack(pos, rotation_y, metal)
                 bike_rack_count += 1
 
     print("STREET_FURNITURE mailboxes=%d bins=%d benches=%d hydrants=%d newspapers=%d bike_racks=%d" % [
@@ -1685,12 +1685,7 @@ func _make_hydrant(position: Vector3, rotation_y: float, metal: Material) -> voi
     body.height = 0.58
     body.radial_segments = 8
     _mesh(root, body, Vector3(0.0, 0.36, 0.0), red, "HydrantBody")
-    var cap := CylinderMesh.new()
-    cap.top_radius = 0.13
-    cap.bottom_radius = 0.13
-    cap.height = 0.12
-    cap.radial_segments = 8
-    _mesh(root, cap, Vector3(0.0, 0.68, 0.0), red, "HydrantCap")
+    _mesh(root, CylinderMesh.new(), Vector3(0.0, 0.68, 0.0), red, "HydrantCap")
     _box(root, Vector3(0.0, 0.30, 0.0), Vector3(0.40, 0.10, 0.40), dark, "HydrantFoot")
     for side in [-1.0, 1.0]:
         var outlet := CylinderMesh.new()
@@ -2369,7 +2364,9 @@ func _combine_static_geometry() -> void:
         var builder: SurfaceTool = group["builder"] as SurfaceTool
         var local_transform: Transform3D = Transform3D(Basis(), origin).affine_inverse() * instance.global_transform
         for surface_index in source_mesh.get_surface_count():
-            builder.append_from(source_mesh, surface_index, local_transform)
+            var append_error: int = builder.append_from(source_mesh, surface_index, local_transform)
+            if append_error != OK:
+                push_warning("Static mesh append failed: %s" % error_string(append_error))
         instance.queue_free()
         processed_meshes += 1
         if processed_meshes % 256 == 0 or processed_meshes == total_meshes:
@@ -2391,8 +2388,7 @@ func _combine_static_geometry() -> void:
         batch.name = "StaticMergedBatch_%s" % key
         batch.mesh = optimized_mesh
         batch.material_override = group["material"] as Material
-        var batch_origin: Vector3 = group["origin"]
-        batch.position = batch_origin
+        batch.position = group["origin"] as Vector3
         batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         batch.visibility_range_end = MOBILE_VIEW_DISTANCE - 0.5
         batch.visibility_range_end_margin = 8.0

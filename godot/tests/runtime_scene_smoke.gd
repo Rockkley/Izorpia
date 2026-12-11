@@ -67,9 +67,6 @@ func _run() -> void:
                 push_error("Street furniture overlaps sidewalk clearance: " + group_name)
                 quit(1)
                 return
-        quit(1)
-        return
-
     var camera := world.get("camera") as Camera3D
     if camera == null or camera.far > 76.0:
         push_error("Mobile camera far plane is outside the streaming budget.")

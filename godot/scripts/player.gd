@@ -68,6 +68,7 @@ var last_animation_running: bool = false
 var last_animation_front: bool = false
 
 func _ready() -> void:
+    set_physics_process(false)
     var collider := CollisionShape3D.new()
     var capsule := CapsuleShape3D.new()
     capsule.radius = 0.24
@@ -90,8 +91,6 @@ func _ready() -> void:
     add_child(sprite)
     _create_shadow_proxy()
 
-    _load_original_sheets()
-
     flashlight = SpotLight3D.new()
     flashlight.position = Vector3(0.0, 0.92, 0.025)
     flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
@@ -101,7 +100,11 @@ func _ready() -> void:
     flashlight.visible = false
     flashlight.shadow_enabled = false
     add_child(flashlight)
+
+func initialize_visuals() -> void:
+    await _load_original_sheets()
     _update_sprite(false)
+    set_physics_process(true)
 
 func _create_shadow_proxy() -> void:
     # The old flattened sphere sat almost entirely inside the pavement and
@@ -124,19 +127,17 @@ func _create_shadow_proxy() -> void:
     add_child(shadow_proxy)
 
 func _load_original_sheets() -> void:
-    direction_frames = _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
-    # The default forward view uses the "away" sheets. Their torso anchors
-    # need per-pose correction; the reverse-facing "toward" sheets must retain
-    # one fixed center or their gait visibly slides from side to side.
-    walk_away_frames = _load_sheet("res://assets/characters/walk_away_24.png", 6, 4, true)
-    walk_toward_frames = _load_sheet("res://assets/characters/walk_toward_24.png", 6, 4, false)
-    run_away_frames = _load_sheet("res://assets/characters/run_away_24.png", 6, 4, true)
-    run_toward_frames = _load_sheet("res://assets/characters/run_toward_24.png", 6, 4, false)
-    turn_frames = _load_sheet("res://assets/characters/turn_180_12.png", 4, 3)
-    walk_turn_frames = _load_sheet("res://assets/characters/turn_walk_12.png", 4, 3)
-    run_turn_frames = _load_sheet("res://assets/characters/turn_run_12.png", 4, 3)
-    walk_turn_front_frames = _load_sheet("res://assets/characters/turn_walk_toward_12.png", 4, 3)
-    run_turn_front_frames = _load_sheet("res://assets/characters/turn_run_toward_12.png", 4, 3)
+    direction_frames = await _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
+    # Keep the same per-pose torso stabilization for the away atlases.
+    walk_away_frames = await _load_sheet("res://assets/characters/walk_away_24.png", 6, 4, true)
+    walk_toward_frames = await _load_sheet("res://assets/characters/walk_toward_24.png", 6, 4, false)
+    run_away_frames = await _load_sheet("res://assets/characters/run_away_24.png", 6, 4, true)
+    run_toward_frames = await _load_sheet("res://assets/characters/run_toward_24.png", 6, 4, false)
+    turn_frames = await _load_sheet("res://assets/characters/turn_180_12.png", 4, 3)
+    walk_turn_frames = await _load_sheet("res://assets/characters/turn_walk_12.png", 4, 3)
+    run_turn_frames = await _load_sheet("res://assets/characters/turn_run_12.png", 4, 3)
+    walk_turn_front_frames = await _load_sheet("res://assets/characters/turn_walk_toward_12.png", 4, 3)
+    run_turn_front_frames = await _load_sheet("res://assets/characters/turn_run_toward_12.png", 4, 3)
 
 func _load_sheet(path: String, columns: int, rows: int, stabilize_torso: bool = false) -> Array:
     var result: Array = []
@@ -177,6 +178,7 @@ func _load_sheet(path: String, columns: int, rows: int, stabilize_torso: bool = 
                 "top": top,
                 "anchor_x": anchor_x
             })
+        await get_tree().process_frame
 
     if not has_bounds:
         return result

@@ -167,3 +167,14 @@ The albedo tint is a controlled night adaptation, not a replacement for actual s
 75. **Reverse camera height:** while moving in reverse-facing mode the camera smoothly targets a 3.0 m vertical offset. Forward mode preserves the previous pitch-derived height and manual offset.
 76. **Glasses transition:** blur amount and near/far depth-of-field distances interpolate together with a fast exponential transition (22/s).
 77. **Device validation:** inspect route length/navigation, roof gaps, individual window glow, reverse camera height, glasses transitions and FPS/thermal performance on the target phone.
+
+
+## 0.8.0 startup and runtime optimization audit
+
+78. Startup is now progressive: the HUD is created before the town, and geometry generation yields between terrain passes, individual lots, tree groups, lamp groups, signal groups and static batches.
+79. Player sprite-sheet decoding is deferred until the loading overlay is visible; each atlas is divided into row-sized work units with a frame yield.
+80. Thousands of box primitives now share one unit BoxMesh resource. Per-instance scale preserves the original dimensions and world-space material projection before static batching.
+81. Traffic signals use shared emission materials for the two synchronized phases and a shared lens-sphere mesh, reducing duplicate resource creation without merging independent phase states.
+82. The loading overlay reports the active generation phase and progress; the HUD displays smoothed FPS and frame time after launch.
+83. Existing static batch size, city geometry, materials, textures, active light budgets and shadow settings are unchanged.
+84. CI cannot measure real cold-start time, frame pacing, thermal throttling or memory use on the target Android device. Those require an install-and-launch test on that device.

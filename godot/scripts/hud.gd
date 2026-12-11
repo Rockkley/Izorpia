@@ -17,17 +17,47 @@ var camera_sliders: Dictionary = {}
 var camera_slider_labels: Dictionary = {}
 var buttons: Dictionary = {}
 var touch_buttons: Dictionary = {}
+var fps_panel: PanelContainer
+var fps_label: Label
+var loading_overlay: Control
+var loading_status: Label
+var loading_bar: ProgressBar
+var smoothed_fps: float = 60.0
+var fps_refresh_accumulator: float = 0.0
 
 func setup(target_player: PlayerController, target_world: WorldController) -> void:
     player = target_player
     world = target_world
     _build_ui()
 
-func _process(_delta: float) -> void:
-    if compass == null or player == null:
+func _process(delta: float) -> void:
+    if compass != null and player != null:
+        var facing_step: int = roundi(player.heading_steps) + (4 if player.facing_backward else 0)
+        compass.text = COMPASS_DIRECTIONS[posmod(facing_step, 8)] + "\n↑"
+    if fps_label != null:
+        var instant_fps: float = 1.0 / maxf(delta, 0.0001)
+        smoothed_fps = lerpf(smoothed_fps, instant_fps, 1.0 - exp(-delta * 4.0))
+        fps_refresh_accumulator += delta
+        if fps_refresh_accumulator >= 0.25:
+            fps_refresh_accumulator = 0.0
+            fps_label.text = "FPS %d  |  %.1f ms" % [
+                roundi(smoothed_fps), 1000.0 / maxf(smoothed_fps, 0.1)
+            ]
+
+func set_loading_progress(message: String, progress: float) -> void:
+    if loading_overlay == null:
         return
-    var facing_step: int = roundi(player.heading_steps) + (4 if player.facing_backward else 0)
-    compass.text = COMPASS_DIRECTIONS[posmod(facing_step, 8)] + "\n↑"
+    if loading_status != null:
+        loading_status.text = message
+    if loading_bar != null:
+        loading_bar.value = clampf(progress * 100.0, 0.0, 100.0)
+
+func finish_loading(load_seconds: float) -> void:
+    if loading_overlay != null:
+        loading_overlay.queue_free()
+        loading_overlay = null
+    if fps_label != null:
+        fps_label.text = "FPS —  |  загрузка %.1f с" % load_seconds
 
 func _build_ui() -> void:
     root = Control.new()
@@ -66,8 +96,10 @@ func _build_ui() -> void:
     compass.add_theme_stylebox_override("normal", panel)
     root.add_child(compass)
     _build_camera_pitch_control()
+    _build_fps_counter()
     root.resized.connect(_layout_controls)
     _layout_controls()
+    _build_loading_overlay()
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
@@ -135,6 +167,76 @@ func _on_glasses_touch_pressed() -> void:
     var glasses_button := buttons.get("glasses") as Button
     if glasses_button != null:
         glasses_button.set_pressed_no_signal(world.glasses_enabled)
+
+func _build_fps_counter() -> void:
+    fps_panel = PanelContainer.new()
+    fps_panel.name = "PerformanceCounter"
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color(0.035, 0.075, 0.065, 0.88)
+    style.border_color = Color(0.68, 0.78, 0.66, 0.62)
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(8)
+    style.content_margin_left = 8.0
+    style.content_margin_right = 8.0
+    style.content_margin_top = 4.0
+    style.content_margin_bottom = 4.0
+    fps_panel.add_theme_stylebox_override("panel", style)
+    fps_label = Label.new()
+    fps_label.text = "FPS 60  |  16.7 ms"
+    fps_label.add_theme_color_override("font_color", Color("#f4eed7"))
+    fps_label.add_theme_font_size_override("font_size", 12)
+    fps_panel.add_child(fps_label)
+    root.add_child(fps_panel)
+
+func _build_loading_overlay() -> void:
+    loading_overlay = Control.new()
+    loading_overlay.name = "LoadingOverlay"
+    loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+    root.add_child(loading_overlay)
+
+    var shade := ColorRect.new()
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.color = Color(0.025, 0.04, 0.04, 0.97)
+    shade.mouse_filter = Control.MOUSE_FILTER_STOP
+    loading_overlay.add_child(shade)
+
+    var center := CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    loading_overlay.add_child(center)
+
+    var panel := PanelContainer.new()
+    panel.custom_minimum_size = Vector2(300.0, 118.0)
+    var panel_style := StyleBoxFlat.new()
+    panel_style.bg_color = Color(0.07, 0.13, 0.11, 0.98)
+    panel_style.border_color = Color(0.65, 0.75, 0.62, 0.75)
+    panel_style.set_border_width_all(1)
+    panel_style.set_corner_radius_all(12)
+    panel_style.content_margin_left = 18.0
+    panel_style.content_margin_right = 18.0
+    panel_style.content_margin_top = 14.0
+    panel_style.content_margin_bottom = 14.0
+    panel.add_theme_stylebox_override("panel", panel_style)
+    center.add_child(panel)
+
+    var stack := VBoxContainer.new()
+    stack.add_theme_constant_override("separation", 12)
+    panel.add_child(stack)
+
+    loading_status = Label.new()
+    loading_status.text = "Подготовка игры..."
+    loading_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    loading_status.add_theme_color_override("font_color", Color("#f4eed7"))
+    loading_status.add_theme_font_size_override("font_size", 15)
+    stack.add_child(loading_status)
+
+    loading_bar = ProgressBar.new()
+    loading_bar.min_value = 0.0
+    loading_bar.max_value = 100.0
+    loading_bar.value = 1.0
+    loading_bar.show_percentage = false
+    loading_bar.custom_minimum_size = Vector2(250.0, 18.0)
+    stack.add_child(loading_bar)
 
 func _build_camera_pitch_control() -> void:
     pitch_panel = PanelContainer.new()
@@ -327,6 +429,9 @@ func _layout_controls() -> void:
         margin + light_diameter * 0.5), light_diameter)
 
     compass.position = Vector2(margin, h * 0.44)
+    if fps_panel != null:
+        fps_panel.position = Vector2(margin, margin + light_diameter + 8.0)
+        fps_panel.size = Vector2(126.0, 30.0)
 
     if pitch_panel != null:
         var panel_width: float = minf(320.0, maxf(180.0, w - margin * 2.0))

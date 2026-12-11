@@ -240,6 +240,15 @@ void fragment() {
     post_effect_material = ShaderMaterial.new()
     post_effect_material.shader = shader
     post_effect_material.render_priority = 127
+    # Initialize uniforms explicitly: ShaderMaterial.get_shader_parameter()
+    # returns null for shader defaults until a value is assigned.
+    post_effect_material.set_shader_parameter("night_amount", 0.0)
+    post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
+    post_effect_material.set_shader_parameter("camera_near", camera.near)
+    post_effect_material.set_shader_parameter("camera_far", camera.far)
+    post_effect_material.set_shader_parameter("camera_perspective", camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
+    post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+    post_effect_material.set_shader_parameter("depth_blur_end", 69.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen

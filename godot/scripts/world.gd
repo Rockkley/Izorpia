@@ -695,8 +695,8 @@ func _create_pixel_art_texture() -> void:
         for x in range(8):
             # Expand each Bayer cell into a 2x2 block. The stronger four-tone
             # ramp reads as deliberate pixel-art dithering, not fine grey noise.
-            var source_x: int = x / 2
-            var source_y: int = y / 2
+            var source_x: int = x >> 1
+            var source_y: int = y >> 1
             var threshold: float = float(bayer[source_y][source_x]) / 63.0
             var shade: float = 0.76 + 0.24 * threshold
             image.set_pixel(x, y, Color(shade, shade, shade, 1.0))

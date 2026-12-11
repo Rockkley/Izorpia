@@ -1,3 +1,10 @@
+40. **Visible day/night vignette:** the overlay uses ColorRect UV coordinates, with a visible daytime edge wash and stronger nighttime falloff.
+41. **Sun-driven player shadow:** the fake unshaded ground ellipse is removed; a shadow-only 3D proxy is illuminated by the directional sun and disappears naturally at night.
+42. **Colored night-time town lighting:** 21 street lamps use emissive bulbs, with only the nearest eight OmniLight3D sources active. Windows and shop signs have varied emission colors and cycle-driven intensity.
+43. **Illustrated surface textures:** plaster, asphalt, grass and terracotta tiles are loaded from a generated 2×2 texture atlas and assigned to major world surfaces.
+44. **Camera pitch range:** the default is 25° and the slider spans 0°–60°.
+45. **Reverse-facing return turn:** the reverse-facing animation is mirrored on release to preserve the clockwise visual turn direction.
+
 
 
 ## 0.2.8 hotfix — Android fullscreen rendering

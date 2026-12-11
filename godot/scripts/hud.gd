@@ -135,7 +135,7 @@ func _build_camera_pitch_control() -> void:
 
     pitch_slider = HSlider.new()
     pitch_slider.name = "CameraPitchSlider"
-    pitch_slider.min_value = 25.0
+    pitch_slider.min_value = 0.0
     pitch_slider.max_value = 60.0
     pitch_slider.step = 1.0
     pitch_slider.value = world.get_camera_pitch_degrees()

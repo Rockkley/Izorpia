@@ -25,7 +25,7 @@ var animation_accumulator: float = 0.0
 var moving: bool = false
 var flashlight: SpotLight3D
 var sprite: Sprite3D
-var contact_shadow: MeshInstance3D
+var shadow_proxy: MeshInstance3D
 var flashlight_sway_phase := 0.0
 var flashlight_sway_strength := 0.0
 var flashlight_facing_steps := 0.0
@@ -52,6 +52,7 @@ var face_turn_elapsed: float = 0.0
 var face_turn_duration: float = 0.48
 var face_turn_from_frame: float = 0.0
 var face_turn_to_frame: float = 11.0
+var face_turn_mirror: bool = false
 
 var side_turn_active: bool = false
 var side_turn_elapsed: float = 0.0
@@ -87,7 +88,7 @@ func _ready() -> void:
     # A small ground-plane shadow below the feet gives a stable contact cue.
     sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(sprite)
-    _create_contact_shadow()
+    _create_shadow_proxy()
 
     _load_original_sheets()
 
@@ -102,44 +103,22 @@ func _ready() -> void:
     add_child(flashlight)
     _update_sprite(false)
 
-func _create_contact_shadow() -> void:
-    var quad := QuadMesh.new()
-    quad.size = Vector2(0.88, 0.52)
+func _create_shadow_proxy() -> void:
+    # A low-poly 3D silhouette casts a real directional shadow. It follows the
+    # same sun direction and intensity as all other world objects.
+    var capsule := CapsuleMesh.new()
+    capsule.radius = 0.23
+    capsule.height = 1.62
+    capsule.radial_segments = 8
+    capsule.rings = 4
 
-    var shader := Shader.new()
-    shader.code = """
-shader_type spatial;
-render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
-
-void fragment() {
-    vec2 p = (UV - vec2(0.5)) * 2.0;
-    float radius = length(p);
-    float edge = 1.0 - smoothstep(0.28, 1.0, radius);
-    float core = 1.0 - smoothstep(0.0, 0.68, radius);
-    ALBEDO = vec3(0.035, 0.045, 0.055);
-    ALPHA = edge * (0.30 + core * 0.16);
-}
-"""
-    var shadow_material := ShaderMaterial.new()
-    shadow_material.shader = shader
-
-    contact_shadow = MeshInstance3D.new()
-    contact_shadow.name = "PlayerContactShadow"
-    contact_shadow.mesh = quad
-    contact_shadow.material_override = shadow_material
-    contact_shadow.rotation.x = -PI * 0.5
-    contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    contact_shadow.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-    add_child(contact_shadow)
-    _update_contact_shadow()
-
-func _update_contact_shadow() -> void:
-    if contact_shadow == null:
-        return
-    # Keep the soft ground ellipse directly beneath the sprite's foot anchor.
-    # A small lift keeps it visible above the road/sidewalk render surfaces;
-    # unlike a billboard shadow, it does not drift with the sun direction.
-    contact_shadow.global_position = global_position + Vector3(0.0, 0.085, 0.0)
+    shadow_proxy = MeshInstance3D.new()
+    shadow_proxy.name = "PlayerShadowCaster"
+    shadow_proxy.mesh = capsule
+    shadow_proxy.position.y = 0.82
+    shadow_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+    shadow_proxy.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    add_child(shadow_proxy)
 
 func _load_original_sheets() -> void:
     direction_frames = _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
@@ -290,7 +269,6 @@ func _physics_process(delta: float) -> void:
         animation_accumulator = 0.0
 
     _update_flashlight_aim(delta, running)
-    _update_contact_shadow()
     _update_sprite(running)
 
 func _update_flashlight_aim(delta: float, running: bool) -> void:
@@ -382,7 +360,7 @@ func _update_sprite(running: bool) -> void:
         var face_t: float = clampf(face_turn_elapsed / face_turn_duration, 0.0, 1.0)
         face_t = face_t * face_t * (3.0 - 2.0 * face_t)
         var frame_position: float = lerpf(face_turn_from_frame, face_turn_to_frame, face_t)
-        _set_frame(turn_frames, roundi(frame_position))
+        _set_frame(turn_frames, roundi(frame_position), face_turn_mirror)
         return
 
     if side_turn_active:
@@ -519,6 +497,8 @@ func toggle_facing_direction() -> void:
     flashlight_facing_anim_active = true
     face_turn_from_frame = current_frame
     face_turn_to_frame = 11.0 if camera_front else 0.0
+    # Mirror the exit animation so release keeps the same clockwise visual turn.
+    face_turn_mirror = not facing_backward
     face_turn_elapsed = 0.0
     face_turn_active = absf(face_turn_to_frame - face_turn_from_frame) > 0.25 and not turn_frames.is_empty()
     face_turn_blocks_movement = face_turn_active

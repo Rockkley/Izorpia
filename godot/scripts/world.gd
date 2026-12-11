@@ -9,7 +9,7 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
 const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
-const CAMERA_PITCH_MIN := 25.0
+const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 60.0
 const CAMERA_FOLLOW_TIME := 0.14
 const STATIC_CHUNK_SIZE := 36.0
@@ -20,12 +20,15 @@ var player: PlayerController
 var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
+var window_glow_materials: Array[StandardMaterial3D] = []
+var sign_glow_materials: Array[StandardMaterial3D] = []
+var surface_textures: Dictionary = {}
 var world_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
 var pixel_art_texture: ImageTexture
-var camera_pitch_degrees := 36.0
+var camera_pitch_degrees := 25.0
 var camera_yaw := 0.0
 var camera_yaw_steps := 0.0
 var camera_yaw_from_steps := 0.0
@@ -54,6 +57,7 @@ func _ready() -> void:
     player = get_node("Player")
     _make_environment()
     _create_pixel_art_texture()
+    _load_surface_textures()
     _make_terrain()
     _make_village()
     _make_trees()
@@ -116,15 +120,15 @@ uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
 
 void fragment() {
-    vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
-    centered.x *= viewport_aspect;
-    float radius = length(centered);
-    float inner_radius = mix(1.68, 0.62, night_amount);
-    float vignette = smoothstep(inner_radius, 2.08, radius);
-    float strength = mix(0.045, 0.72, night_amount);
+    vec2 centered = (UV - vec2(0.5)) * 2.0;
+    centered.x *= viewport_aspect / 1.77778;
+    float radius = length(vec2(centered.x * 1.12, centered.y));
+    float inner_radius = mix(0.82, 0.52, night_amount);
+    float vignette = smoothstep(inner_radius, 1.62, radius);
+    float strength = mix(0.22, 0.84, night_amount);
     vec3 tint = mix(
-        vec3(1.0, 1.0, 1.0),
-        vec3(0.012, 0.018, 0.040),
+        vec3(1.0, 0.985, 0.95),
+        vec3(0.008, 0.014, 0.034),
         night_amount
     );
     COLOR = vec4(tint, vignette * strength);
@@ -270,6 +274,7 @@ func _make_environment() -> void:
 
 func _make_terrain() -> void:
     var grass := _mat(Color("#536f42"), 1.0)
+    _apply_surface_texture(grass, "grass")
     _box(self, Vector3(0, -0.22, 0), Vector3(138, 0.4, 138), grass, "Ground")
     var ground_body := StaticBody3D.new()
     ground_body.position.y = -0.22
@@ -281,8 +286,11 @@ func _make_terrain() -> void:
     add_child(ground_body)
 
     var road := _mat(Color("#77746a"), 0.96)
+    _apply_surface_texture(road, "asphalt")
     var sidewalk := _mat(Color("#aaa697"), 0.92)
+    _apply_surface_texture(sidewalk, "plaster")
     var curb := _mat(Color("#c2bcae"), 0.9)
+    _apply_surface_texture(curb, "plaster")
     for lane in [-36.0, 0.0, 36.0]:
         _box(self, Vector3(lane, 0.005, 0), Vector3(6.8, 0.05, 132), road, "NorthSouthRoad")
         _box(self, Vector3(0, 0.008, lane), Vector3(132, 0.05, 6.8), road, "EastWestRoad")
@@ -372,7 +380,9 @@ func _build_park(center: Vector2) -> void:
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
     var grass := _mat(Color("#66804a"), 1.0)
+    _apply_surface_texture(grass, "grass")
     var path := _mat(Color("#b4aa92"), 0.95)
+    _apply_surface_texture(path, "plaster")
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
     water.metallic = 0.15
@@ -420,8 +430,11 @@ func _build_market(center: Vector2) -> void:
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
     var wall := _mat(Color("#bca27c"), 0.9)
+    _apply_surface_texture(wall, "plaster")
     var roof := _mat(Color("#6f4435"), 0.85)
+    _apply_surface_texture(roof, "terracotta")
     var awning := _mat(Color("#b34f3c"), 0.8)
+    _apply_surface_texture(awning, "terracotta")
     var wood := _mat(Color("#6a4d35"), 0.9)
     _box(root, Vector3(0, 1.8, 0), Vector3(12, 3.6, 8), wall, "MarketHall")
     _box(root, Vector3(0, 3.75, 0), Vector3(12.8, 0.35, 8.8), roof, "MarketRoof")
@@ -443,7 +456,9 @@ func _build_market(center: Vector2) -> void:
 
 func _build_house(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
     var wall := _mat(WALL_COLORS[index % WALL_COLORS.size()], 0.9)
+    _apply_surface_texture(wall, "plaster")
     var roof := _mat(ROOF_COLORS[index % ROOF_COLORS.size()], 0.82)
+    _apply_surface_texture(roof, "terracotta")
     var trim := _mat(Color("#594b3d"), 0.9)
     _box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, depth), wall, "Walls")
     var collision_body := StaticBody3D.new()
@@ -465,9 +480,15 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     right.rotation.z = slope
     var door_mat := _mat(Color("#49372b"), 0.8)
     _box(root, Vector3(0, 0.98, -depth * 0.5 - 0.025), Vector3(0.92, 1.92, 0.08), door_mat, "Door")
-    var glass := _mat(Color("#7fa6a5"), 0.2, 0.25)
+    var window_colors: Array[Color] = [
+        Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
+        Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
+    ]
+    var glass: StandardMaterial3D = (_mat(Color("#7fa6a5"), 0.2, 0.25) as StandardMaterial3D).duplicate()
     glass.emission_enabled = true
-    glass.emission = Color("#243f48")
+    glass.emission = window_colors[posmod(index, window_colors.size())]
+    glass.emission_energy_multiplier = 0.85
+    window_glow_materials.append(glass)
     for side in [-1.0, 1.0]:
         _box(root, Vector3(side * width * 0.27, height * 0.62, -depth * 0.5 - 0.035),
             Vector3(0.98, 0.88, 0.06), glass, "Window")
@@ -480,7 +501,15 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     # Every third facade becomes a small shopfront with a projecting signboard.
     if index % 3 == 1:
         var sign_frame := _mat(Color("#493d32"), 0.8)
-        var sign_face := _mat(Color("#d8c49a"), 0.82)
+        var sign_colors: Array[Color] = [
+            Color("#ffbd68"), Color("#65d7ff"), Color("#ff7fba"),
+            Color("#a5ec83"), Color("#b59aff"), Color("#ff7c55")
+        ]
+        var sign_face: StandardMaterial3D = (_mat(Color("#d8c49a"), 0.82) as StandardMaterial3D).duplicate()
+        sign_face.emission_enabled = true
+        sign_face.emission = sign_colors[posmod(index, sign_colors.size())]
+        sign_face.emission_energy_multiplier = 0.8
+        sign_glow_materials.append(sign_face)
         _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.12),
             Vector3(width * 0.62, 0.48, 0.14), sign_frame, "ShopSignFrame")
         _box(root, Vector3(0, height * 0.76, -depth * 0.5 - 0.205),
@@ -525,10 +554,20 @@ func _make_lamps() -> void:
     glow.emission_enabled = true
     glow.emission = Color("#ffbf70")
     lamp_glow_material = glow
-    var coords := [Vector2(-4.2,-48), Vector2(4.2,-48), Vector2(-4.2,-24),
-        Vector2(4.2,-24), Vector2(-4.2,0), Vector2(4.2,0), Vector2(-4.2,24),
-        Vector2(4.2,24), Vector2(-4.2,48), Vector2(4.2,48),
-        Vector2(-40.0,4.2), Vector2(40.0,-4.2)]
+    # Denser street-light coverage along both main street axes.
+    var coords := [
+        Vector2(-4.2,-54), Vector2(4.2,-54),
+        Vector2(-4.2,-36), Vector2(4.2,-36),
+        Vector2(-4.2,-18), Vector2(4.2,-18),
+        Vector2(-4.2,0), Vector2(4.2,0),
+        Vector2(-4.2,18), Vector2(4.2,18),
+        Vector2(-4.2,36), Vector2(4.2,36),
+        Vector2(-4.2,54), Vector2(4.2,54),
+        Vector2(-54,4.2), Vector2(-36,-4.2),
+        Vector2(-18,4.2), Vector2(0,-4.2),
+        Vector2(18,4.2), Vector2(36,-4.2),
+        Vector2(54,4.2)
+    ]
     for i in coords.size():
         var p: Vector2 = coords[i]
         var post := Node3D.new()
@@ -543,17 +582,16 @@ func _make_lamps() -> void:
         bulb.radius = 0.23
         bulb.height = 0.46
         _mesh(post, bulb, Vector3(0, 3.24, 0), glow, "Bulb")
-        # Six unshadowed point lights preserve the night-time look without
-        # the cost of twelve per-pixel lights and two additional shadow maps.
-        if i % 2 == 0:
-            var light := OmniLight3D.new()
-            light.position.y = 3.2
-            light.light_color = Color("#ffd19a")
-            light.light_energy = 1.0
-            light.omni_range = 7.5
-            light.shadow_enabled = false
-            post.add_child(light)
-            lamps.append(light)
+        # One unshadowed point light per post. Only the eight nearest sources
+        # are enabled below, which bounds the mobile per-pixel lighting cost.
+        var light := OmniLight3D.new()
+        light.position.y = 3.2
+        light.light_color = Color("#ffd19a")
+        light.light_energy = 0.0
+        light.omni_range = 9.0
+        light.shadow_enabled = false
+        post.add_child(light)
+        lamps.append(light)
 
 func _make_street_furniture() -> void:
     var wood := _mat(Color("#765238"), 0.86)
@@ -744,12 +782,24 @@ func _update_sun(delta: float) -> void:
     sun.light_energy = 1.35 * daylight
     sun.shadow_enabled = daylight > 0.035
 
-    # Street lights are unshadowed to preserve mobile performance. They only
-    # illuminate the streets after daylight fades.
+    # Keep only the eight nearest unshadowed point lights active. Every lamp
+    # bulb remains emissive, so the denser network is visible across the town.
+    var lamp_distances: Array[float] = []
     for lamp in lamps:
-        lamp.light_energy = 1.0 * night
+        lamp_distances.append(lamp.global_position.distance_to(player.global_position))
+    lamp_distances.sort()
+    var active_lamp_distance := 0.0
+    if not lamp_distances.is_empty():
+        active_lamp_distance = lamp_distances[mini(7, lamp_distances.size() - 1)]
+    for lamp in lamps:
+        var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
+        lamp.light_energy = 1.15 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
     if lamp_glow_material != null:
-        lamp_glow_material.emission_energy_multiplier = night * 1.35
+        lamp_glow_material.emission_energy_multiplier = night * 1.8
+    for window_material in window_glow_materials:
+        window_material.emission_energy_multiplier = lerpf(0.08, 1.9, night)
+    for sign_material in sign_glow_materials:
+        sign_material.emission_energy_multiplier = lerpf(0.10, 2.25, night)
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_name := "Box") -> MeshInstance3D:
     var mesh := BoxMesh.new()
@@ -766,6 +816,28 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     parent.add_child(instance)
     _static_mesh_instances.append(instance)
     return instance
+
+func _load_surface_textures() -> void:
+    var atlas_texture := load("res://assets/textures/world_surface_atlas.png") as Texture2D
+    if atlas_texture == null:
+        push_warning("World surface atlas not found; falling back to the procedural pixel tile.")
+        return
+    var atlas_image: Image = atlas_texture.get_image()
+    if atlas_image == null or atlas_image.get_width() < 128 or atlas_image.get_height() < 128:
+        push_warning("World surface atlas has invalid dimensions.")
+        return
+    surface_textures["plaster"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(0, 0, 64, 64)))
+    surface_textures["asphalt"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(64, 0, 64, 64)))
+    surface_textures["grass"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(0, 64, 64, 64)))
+    surface_textures["terracotta"] = ImageTexture.create_from_image(atlas_image.get_region(Rect2i(64, 64, 64, 64)))
+
+func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) -> void:
+    if not surface_textures.has(texture_name):
+        return
+    material.albedo_texture = surface_textures[texture_name] as Texture2D
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    material.texture_repeat = true
+    material.uv1_scale = Vector3(2.8, 2.8, 2.8)
 
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a

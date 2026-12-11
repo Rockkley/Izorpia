@@ -1,3 +1,15 @@
+## 0.2.9-prototype — Night lighting, daylight-correct shadows and illustrated surfaces
+
+- Made the screen vignette visibly present during daytime and substantially stronger at night, using a ColorRect UV gradient with a wider falloff.
+- Replaced the unshaded grey contact ellipse with a shadow-only 3D player proxy. Its cast shadow follows the directional sun and disappears naturally when the sun goes below the horizon.
+- Increased the street-lamp network from 12 to 21 posts. All bulbs glow at night while only the eight nearest point lights are active for mobile performance.
+- Added six color variations for illuminated windows and shop signs, with emission intensity driven by the day/night cycle.
+- Added a painted four-material atlas for plaster, asphalt, grass and terracotta. Applied it to roads, sidewalks, walls, roofs and park ground using nearest-neighbor filtering.
+- Set the default camera pitch to 25° and expanded the slider range down to 0°.
+- Mirrored the reverse-facing exit turn animation so entering and leaving that mode retain the same clockwise visual rotation direction.
+- Increased Android prototype version to 0.2.9 (version code 11).
+- Validation: CI parsing, scene start and Android export are required; appearance, lighting budget and shadows still need device-level review.
+
 ## 0.2.8-prototype — Android white-screen fix
 
 - Fixed the Android white-screen regression introduced by the 0.2.7 fullscreen post-processing pass. The vignette no longer samples the screen color/depth or writes an opaque fullscreen result; it blends a transparent tint over the rendered scene.

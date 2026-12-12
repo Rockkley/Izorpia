@@ -277,13 +277,13 @@ func _run() -> void:
     world.call("_update_sun", 1.0)
 
     var player_sprite := world.get_node("Player/OriginalPlayerSprite") as Sprite3D
-    if player_sprite == null or player_sprite.layers != 1 or not player_sprite.shaded:
-        push_error("Player sprite must receive world lighting and shadows on render layer 1.")
+    if player_sprite == null or player_sprite.layers != 3 or not player_sprite.shaded:
+        push_error("Player sprite must receive world lighting on layer 1 and isolated character fill on layer 2.")
         quit(1)
         return
     var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D
-    if character_light == null or character_light.light_cull_mask != 1:
-        push_error("Character colored fill light is missing or does not illuminate the player's world-lit layer.")
+    if character_light == null or character_light.light_cull_mask != 2 or (character_light.light_cull_mask & 1) != 0:
+        push_error("Character colored fill must remain isolated on layer 2 and not spill onto world geometry.")
         quit(1)
         return
     var player_sun := world.get("sun") as DirectionalLight3D

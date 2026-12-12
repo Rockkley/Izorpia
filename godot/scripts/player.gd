@@ -30,6 +30,10 @@ var moving: bool = false
 var flashlight: SpotLight3D
 var flashlight_ground_fill: SpotLight3D
 var sprite: Sprite3D
+var sprite_base_position := Vector3.ZERO
+var sprite_idle_offset := Vector3.ZERO
+var idle_sway_phase := 0.0
+var idle_sway_strength := 0.0
 var shadow_proxy: MeshInstance3D
 var local_light_fill: OmniLight3D
 var flashlight_sway_phase := 0.0
@@ -342,8 +346,27 @@ func _physics_process(delta: float) -> void:
         animation_frame = 0
         animation_accumulator = 0.0
 
-    _update_flashlight_aim(delta, running)
     _update_sprite(running)
+    _update_idle_sway(delta)
+    _update_flashlight_aim(delta, running)
+
+func _update_idle_sway(delta: float) -> void:
+    if sprite == null:
+        return
+    idle_sway_phase = fposmod(idle_sway_phase + delta * 1.7, TAU)
+    var target_strength := 1.0 if not moving and not face_turn_active and not side_turn_active else 0.0
+    idle_sway_strength = lerpf(
+        idle_sway_strength,
+        target_strength,
+        1.0 - exp(-delta * 3.2)
+    )
+    # A restrained breathing-like shift keeps the idle sprite from looking frozen.
+    sprite_idle_offset = Vector3(
+        sin(idle_sway_phase) * 0.012,
+        sin(idle_sway_phase * 2.0 + 0.45) * 0.008,
+        0.0
+    ) * idle_sway_strength
+    sprite.position = sprite_base_position + sprite_idle_offset
 
 func _update_flashlight_aim(delta: float, running: bool) -> void:
     if flashlight == null:
@@ -386,11 +409,20 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
         if moving else 0.0
     )
 
-    flashlight.position = forward * 0.025 + right * sway_side + Vector3(0.0, 1.00 + body_bob, 0.0)
-    flashlight.rotation = Vector3(-0.58 + sway_pitch, -facing_angle + sway_yaw, 0.0)
+    # Resolve the light origin from the sprite's hand-side anchor. Because the
+    # sprite is camera-facing, this keeps the source attached to the visible hand
+    # instead of placing it at a fixed point on the CharacterBody3D capsule.
+    var hand_side: float = -1.0 if sprite.flip_h else 1.0
+    var hand_anchor := Vector3(
+        hand_side * 0.21 + right.dot(Vector3(sway_side, 0.0, 0.0)) * 0.0,
+        -0.13 + body_bob,
+        0.055
+    )
+    flashlight.global_position = sprite.to_global(hand_anchor)
+    flashlight.global_rotation = Vector3(-0.58 + sway_pitch, -facing_angle + sway_yaw, 0.0)
     if flashlight_ground_fill != null:
-        flashlight_ground_fill.position = flashlight.position
-        flashlight_ground_fill.rotation = flashlight.rotation
+        flashlight_ground_fill.global_position = flashlight.global_position
+        flashlight_ground_fill.global_rotation = flashlight.global_rotation
 
 func _update_flashlight_facing_animation(delta: float) -> void:
     if not flashlight_facing_anim_active:
@@ -509,7 +541,8 @@ func _set_frame(frames: Array, index: int, mirror: bool = false) -> void:
 
     sprite.texture = frame.get("texture") as Texture2D
     sprite.pixel_size = pixel_size
-    sprite.position.y = frame_height * pixel_size * 0.5
+    sprite_base_position = Vector3(0.0, frame_height * pixel_size * 0.5, 0.0)
+    sprite.position = sprite_base_position + sprite_idle_offset
     sprite.offset = Vector2(frame_width * 0.5 - float(frame.get("anchor_x", frame_width * 0.5)), 0.0)
     sprite.flip_h = mirror
 

@@ -1,7 +1,7 @@
 # Mobile visual correction and diagnostics — 1.10.1
 
 - City grass is rendered as 36 spatial tiles aligned with the 54 m static chunk grid instead of a single 296 m mesh. The collision plane remains continuous. One tile under the spawn area is retained for diagnostics; the other tiles enter the static merge.
-- The distant skyline is generated procedurally in the sky background shader as a 360-degree silhouette. It is independent of the 74 m camera far plane and does not add world-space draw calls or shadow casters.
+- The distant skyline is generated procedurally in the sky background shader as a screen-space horizontal panorama, stable with the orthographic camera. It is independent of the 74 m camera far plane and does not add world-space draw calls or shadow casters.
 - Day/night colors remain synchronized with the game clock; the skyline darkens at night.
 - The flashlight begins with a downward orientation and writes explicit diagnostics on state changes. The WORLD_READY event includes a completed-scene snapshot; earlier samples during scene generation must not be treated as a final runtime state.
 - Runtime smoke tests validate the tiled ground count, spatial bounds, grass lighting material/layer settings, panorama shader and unchanged camera far distance.

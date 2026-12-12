@@ -1058,8 +1058,8 @@ func _build_park(center: Vector2) -> void:
     _add_world_interactable(root, Vector3(2.8, 0.7, 0.0), "fountain", "Фонтан", "Фонтан работает.")
 
     var tree_index := 200
-    for x in [-23.0, -16.0, -9.0, 9.0, 16.0, 23.0]:
-        for z in [-23.0, -16.0, -9.0, 9.0, 16.0, 23.0]:
+    for x in [-23.0, -19.0, -9.0, 9.0, 19.0, 23.0]:
+        for z in [-23.0, -19.0, -9.0, 9.0, 19.0, 23.0]:
             if x < -11.0 and z < -11.0:
                 continue
             if absf(x) == 9.0 and absf(z) == 9.0:
@@ -1070,14 +1070,18 @@ func _build_park(center: Vector2) -> void:
     var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -10.0, 10.0, 20.0]:
-            var bed := Vector3(side * 23.0, 0.0, offset)
-            _box(root, bed + Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
-            _box(root, bed + Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
+            var bed_root := Node3D.new()
+            bed_root.name = "ParkFlowerBed_%s_%s" % [str(int(side)), str(int(offset))]
+            bed_root.position = Vector3(side * 23.0, 0.0, offset)
+            _register_level_prop(bed_root, Vector2(2.4, 3.8), "park")
+            root.add_child(bed_root)
+            _box(bed_root, Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
+            _box(bed_root, Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
             for k in range(7):
                 var flower := SphereMesh.new()
                 flower.radius = 0.14
                 flower.height = 0.18
-                _mesh(root, flower, bed + Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
+                _mesh(bed_root, flower, Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
                     _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
     var bench_wood := _mat(Color("#765238"), 0.86)
     var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
@@ -1090,6 +1094,7 @@ func _build_park(center: Vector2) -> void:
     playground.name = "ParkPlayground"
     playground.position = Vector3(-21.0, 0.0, -21.0)
     playground.add_to_group("park_playground")
+    _register_level_prop(playground, Vector2(9.0, 8.0), "park")
     root.add_child(playground)
     _box(playground, Vector3(0.0, 0.10, 0.0), Vector3(9.0, 0.16, 8.0), _mat(Color("#8d806c")), "PlaygroundRubberFloor")
     var play_metal := _mat(Color("#435b5a"), 0.5, 0.45)
@@ -1238,6 +1243,7 @@ func _build_parked_vehicle(parent: Node3D, position: Vector3, body_color: Color,
     car.add_to_group("parked_vehicle")
     car.add_to_group("map_placed_vehicle")
     car.set_meta("vehicle_footprint", Vector2(1.88, 4.0))
+    car.set_meta("vehicle_type", "ambulance" if ambulance else "car")
     parent.add_child(car)
     var paint := _mat(body_color, 0.42, 0.22)
     var glass := _mat(Color("#38545a"), 0.20, 0.10)
@@ -1806,7 +1812,7 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
         var tier := floori(float(cluster) / 8.0)
         var slot := cluster % 8
         var angle := float(slot) * TAU / 8.0 + float(variant % 3) * 0.22
-        var radius := [0.64, 0.70, 0.48][tier]
+        var radius := [0.64, 0.70, 0.48][mini(tier, 2)]
         var crown_y := 2.62 + float(tier) * 0.48
         if cluster >= 24:
             angle = float(cluster - 24) * TAU / 3.0 + float(variant % 3) * 0.22
@@ -2261,12 +2267,10 @@ func _is_park_path_overlap(position: Vector3, footprint: Vector2, clearance: flo
 
     for path_offset in [-15.0, 15.0]:
         if _intervals_overlap(local_x - half_x, local_x + half_x, path_offset - 1.0, path_offset + 1.0):
-            if (_intervals_overlap(local_z - half_z, local_z + half_z, -26.0, -4.0)
-                    or _intervals_overlap(local_z - half_z, local_z + half_z, 4.0, 26.0)):
+            if _intervals_overlap(local_z - half_z, local_z + half_z, -27.0, 27.0):
                 return true
         if _intervals_overlap(local_z - half_z, local_z + half_z, path_offset - 1.0, path_offset + 1.0):
-            if (_intervals_overlap(local_x - half_x, local_x + half_x, -26.0, -4.0)
-                    or _intervals_overlap(local_x - half_x, local_x + half_x, 4.0, 26.0)):
+            if _intervals_overlap(local_x - half_x, local_x + half_x, -27.0, 27.0):
                 return true
 
     return (
@@ -2313,9 +2317,44 @@ func get_level_layout_audit() -> Dictionary:
                     violations.append("%s overlaps the footprint of %s" % [prop.name, house.name])
                     break
 
+    var vehicle_nodes := get_tree().get_nodes_in_group("map_placed_vehicle")
+    for vehicle_value in vehicle_nodes:
+        var vehicle := vehicle_value as Node3D
+        if vehicle == null or not is_instance_valid(vehicle):
+            continue
+        var vehicle_parent := vehicle.get_parent()
+        var local_position := vehicle.position
+        var vehicle_type := String(vehicle.get_meta("vehicle_type", "car"))
+        var valid_slot := false
+        if vehicle_parent != null and vehicle_parent.is_in_group("city_public_parking"):
+            for slot_x in [-6.0, -3.0, 0.0, 3.0, 6.0]:
+                for slot_z in [-6.8, 6.8]:
+                    if absf(local_position.x - slot_x) <= 0.46 and absf(local_position.z - slot_z) <= 0.70:
+                        valid_slot = true
+        elif vehicle_parent != null and vehicle_parent.is_in_group("city_hospital"):
+            if vehicle_type == "ambulance":
+                valid_slot = absf(local_position.x + 8.4) <= 1.05 and absf(local_position.z + 9.9) <= 1.20
+            else:
+                for slot_x in [-0.6, 4.2]:
+                    if absf(local_position.x - slot_x) <= 0.19 and absf(local_position.z + 10.0) <= 0.60:
+                        valid_slot = true
+        if not valid_slot:
+            violations.append("%s is not inside a designated parking bay or ambulance pad" % vehicle.name)
+
+    for tree_value in get_tree().get_nodes_in_group("world_tree"):
+        var tree_root := tree_value as Node3D
+        if tree_root == null or not is_instance_valid(tree_root):
+            continue
+        var tree_position := tree_root.global_position
+        if tree_position.x >= 24.0 and tree_position.x <= 84.0 \
+                and tree_position.z >= 24.0 and tree_position.z <= 84.0:
+            if _is_park_path_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
+                violations.append("%s blocks a park path or plaza" % tree_root.name)
+
     return {
         "valid": violations.is_empty(),
         "prop_count": prop_nodes.size(),
+        "vehicle_count": vehicle_nodes.size(),
         "category_counts": category_counts,
         "violations": violations
     }
@@ -2399,37 +2438,37 @@ func _make_residential_frontage_props() -> void:
         if index % 5 == 0:
             var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30 * free_side
             mailbox_position.y = 0.0
-            if not _is_near_road_or_sidewalk(mailbox_position, 0.20) and not _is_inside_other_house(mailbox_position, house, 0.25):
+            if not _footprint_near_road_or_sidewalk(mailbox_position, Vector2(0.72, 0.62), rotation_y, 0.12) and not _is_inside_other_house(mailbox_position, house, 0.25):
                 _make_mailbox(mailbox_position, rotation_y, metal)
                 mailbox_count += 1
         if index % 7 == 2:
             var bin_position: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28 * free_side
             bin_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bin_position, 0.20) and not _is_inside_other_house(bin_position, house, 0.30):
+            if not _footprint_near_road_or_sidewalk(bin_position, Vector2(0.80, 0.80), rotation_y, 0.12) and not _is_inside_other_house(bin_position, house, 0.30):
                 _make_trash_bin(bin_position, metal, stone)
                 bin_count += 1
         if index % 9 == 4:
             var bench_position: Vector3 = front_wall + outward * 1.25
             bench_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bench_position, 0.20) and not _is_inside_other_house(bench_position, house, 0.50):
+            if not _footprint_near_road_or_sidewalk(bench_position, Vector2(2.05, 0.90), rotation_y, 0.12) and not _is_inside_other_house(bench_position, house, 0.50):
                 _make_bench(bench_position, rotation_y, wood, dark_wood, metal)
                 bench_count += 1
         if index % 11 == 6:
             var hydrant_position: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
             hydrant_position.y = 0.0
-            if not _is_near_road_or_sidewalk(hydrant_position, 0.20) and not _is_inside_other_house(hydrant_position, house, 0.20):
+            if not _footprint_near_road_or_sidewalk(hydrant_position, Vector2(0.55, 0.55), rotation_y, 0.12) and not _is_inside_other_house(hydrant_position, house, 0.20):
                 _make_hydrant(hydrant_position, rotation_y, metal)
                 hydrant_count += 1
         if index % 13 == 8:
             var newspaper_position: Vector3 = front_wall + outward * 1.00 - right * footprint.x * 0.10
             newspaper_position.y = 0.0
-            if not _is_near_road_or_sidewalk(newspaper_position, 0.20) and not _is_inside_other_house(newspaper_position, house, 0.20):
+            if not _footprint_near_road_or_sidewalk(newspaper_position, Vector2(0.72, 0.58), rotation_y, 0.12) and not _is_inside_other_house(newspaper_position, house, 0.20):
                 _make_newspaper_box(newspaper_position, rotation_y, metal)
                 newspaper_count += 1
         if index % 17 == 10:
             var rack_position: Vector3 = front_wall + outward * 1.35 + right * footprint.x * 0.28
             rack_position.y = 0.0
-            if not _is_near_road_or_sidewalk(rack_position, 0.20) and not _is_inside_other_house(rack_position, house, 0.25):
+            if not _footprint_near_road_or_sidewalk(rack_position, Vector2(1.60, 0.52), rotation_y, 0.12) and not _is_inside_other_house(rack_position, house, 0.25):
                 _make_bike_rack(rack_position, rotation_y, metal)
                 bike_rack_count += 1
 

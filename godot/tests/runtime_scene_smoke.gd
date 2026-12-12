@@ -23,7 +23,8 @@ func _run() -> void:
     var isolated_components := [
         "res://scripts/distant_city_panorama.gd",
         "res://scripts/world_surface_library.gd",
-        "res://scripts/world_day_night_cycle.gd"
+        "res://scripts/world_day_night_cycle.gd",
+        "res://scripts/world_camera_rig.gd"
     ]
     for component_path in isolated_components:
         var component_source := FileAccess.get_file_as_string(component_path)

@@ -2,7 +2,7 @@ name: Godot Android prototype
 
 on:
   push:
-    branches: [godot-4-mobile-prototype]
+    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama]
     paths:
       - 'godot/**'
       - '.github/workflows/godot-android.yml'

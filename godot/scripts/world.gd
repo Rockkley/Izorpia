@@ -2269,6 +2269,8 @@ func _is_park_flowerbed_overlap(position: Vector3, footprint: Vector2, clearance
     var half_z := footprint.y * 0.5 + clearance
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -10.0, 10.0, 20.0]:
+            if side < 0.0 and is_equal_approx(offset, -20.0):
+                continue
             var bed_center := Vector2(side * 23.0, offset)
             var overlaps_x := absf(local_x - bed_center.x) <= half_x + 1.20
             var overlaps_z := absf(local_z - bed_center.y) <= half_z + 1.90

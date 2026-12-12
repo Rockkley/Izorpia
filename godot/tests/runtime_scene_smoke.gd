@@ -599,8 +599,8 @@ func _run() -> void:
         push_error("Default camera visibility distance must be 120 m.")
         quit(1)
         return
-    var hud := world.get_node_or_null("HUD")
-    var hud_sliders: Dictionary = hud.get("camera_sliders") if hud != null else {}
+    var settings_hud := world.get_node_or_null("HUD")
+    var hud_sliders: Dictionary = settings_hud.get("camera_sliders") if settings_hud != null else {}
     var visibility_slider := hud_sliders.get("visibility") as HSlider
     if visibility_slider == null or absf(visibility_slider.min_value - 80.0) > 0.01 or absf(visibility_slider.max_value - 160.0) > 0.01 or absf(visibility_slider.step - 5.0) > 0.01 or absf(visibility_slider.value - 120.0) > 0.01:
         push_error("The settings visibility slider must expose 80–160 m in 5 m steps and default to 120 m.")

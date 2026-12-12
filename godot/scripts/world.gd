@@ -65,8 +65,9 @@ var post_effect_layer: MeshInstance3D
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
 var diagnostics_logger: Node
-var distant_city_material: ShaderMaterial
+var distant_city_material: StandardMaterial3D
 var distant_city_building_count := 0
+var distant_skyline_root: Node3D
 var lamp_bulb_count := 0
 var streetlamp_pool_count := 0
 var streetlamp_pool_material: ShaderMaterial
@@ -139,6 +140,9 @@ func _ready() -> void:
     phase_started_usec = Time.get_ticks_usec()
     await _make_trees()
     _record_load_phase("trees", phase_started_usec)
+    phase_started_usec = Time.get_ticks_usec()
+    _make_distant_skyline()
+    _record_load_phase("distant_skyline", phase_started_usec)
     phase_started_usec = Time.get_ticks_usec()
     await _make_lamps()
     _record_load_phase("lamps", phase_started_usec)
@@ -308,6 +312,7 @@ func _process(delta: float) -> void:
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
     _update_camera(delta)
+    _update_distant_skyline()
     _interaction_scan_timer += delta
     if _interaction_scan_timer >= INTERACTION_SCAN_INTERVAL:
         _interaction_scan_timer = 0.0
@@ -339,9 +344,9 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float glasses_blur = 0.0;
 uniform float glasses_blur_scale = 0.42;
-uniform float depth_blur_start = 32.0;
-uniform float depth_blur_end = 73.0;
-uniform float boundary_haze_strength = 0.045;
+uniform float depth_blur_start = 12.0;
+uniform float depth_blur_end = 54.0;
+uniform float boundary_haze_strength = 0.18;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
 
@@ -353,20 +358,21 @@ void fragment() {
     float raw_depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
     vec2 ndc_xy = SCREEN_UV * 2.0 - 1.0;
     vec4 view_position = INV_PROJECTION_MATRIX * vec4(ndc_xy, raw_depth, 1.0);
-    float view_distance = abs(view_position.z / max(abs(view_position.w), 0.000001));
+    vec3 view_position_xyz = view_position.xyz / max(abs(view_position.w), 0.000001);
+    float view_distance = length(view_position_xyz);
     float depth_valid = step(0.000001, raw_depth);
 
-    // Distance blur grows continuously across the visible depth band.
-    // At 32 m it begins softly; by the 73 m far edge it reaches full strength.
+    // Radial view-space distance keeps the blur consistent across the whole frame.
+    // Defocus begins inside the playable area, not only at the far clipping edge.
     float progressive_depth_blur = smoothstep(
         depth_blur_start,
         depth_blur_end,
         view_distance
     );
-    progressive_depth_blur = pow(progressive_depth_blur, 1.12);
+    progressive_depth_blur = pow(progressive_depth_blur, 1.05);
     float glasses_field = smoothstep(8.0, 22.0, view_distance);
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
-    float distance_blur_mix = progressive_depth_blur * 0.94;
+    float distance_blur_mix = progressive_depth_blur * 0.97;
     float blur_mix = clamp(
         max(distance_blur_mix, glasses_field * glasses_amount * 0.86),
         0.0,
@@ -379,7 +385,7 @@ void fragment() {
     float radius = length(vec2(centered.x * 1.12, centered.y));
     float night_vignette = smoothstep(0.48, 1.22, radius) * night_amount * 0.88;
 
-    float blur_radius = progressive_depth_blur * 36.0
+    float blur_radius = progressive_depth_blur * 58.0
         + glasses_field * glasses_amount * 20.0;
     vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
@@ -396,7 +402,7 @@ void fragment() {
 
     // Restrained atmospheric perspective only in the final distance band.
     // Environment fog remains disabled for the rest of the city.
-    float haze_field = smoothstep(59.0, 74.0, view_distance) * depth_valid;
+    float haze_field = smoothstep(40.0, 72.0, view_distance) * depth_valid;
     vec3 haze_color = mix(vec3(0.54, 0.62, 0.58), vec3(0.025, 0.040, 0.070), night_amount);
     scene_color = mix(scene_color, haze_color, haze_field * boundary_haze_strength);
     scene_color = mix(scene_color, vec3(0.006, 0.010, 0.020), night_vignette);
@@ -411,11 +417,11 @@ void fragment() {
     # returns null for shader defaults until a value is assigned.
     post_effect_material.set_shader_parameter("night_amount", 0.0)
     post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
-    post_effect_material.set_shader_parameter("depth_blur_start", 32.0)
-    post_effect_material.set_shader_parameter("depth_blur_end", 73.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", 12.0)
+    post_effect_material.set_shader_parameter("depth_blur_end", 54.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
     post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
-    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.045)
+    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.18)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
     # spatial quad, which can read both screen and depth textures on Mobile.
@@ -449,8 +455,8 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
-        post_effect_material.set_shader_parameter("depth_blur_start", 32.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 73.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", 12.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 54.0)
 
 
 
@@ -679,235 +685,31 @@ func _make_environment() -> void:
     var sky_shader := Shader.new()
     sky_shader.code = """
 shader_type sky;
-
-uniform vec4 sky_top_color : source_color = vec4(0.27, 0.43, 0.55, 1.0);
-uniform vec4 sky_horizon_color : source_color = vec4(0.79, 0.63, 0.54, 1.0);
-uniform vec4 ground_bottom_color : source_color = vec4(0.16, 0.21, 0.17, 1.0);
-uniform vec4 ground_horizon_color : source_color = vec4(0.43, 0.47, 0.40, 1.0);
+uniform vec4 sky_top_color : source_color = vec4(0.20, 0.36, 0.48, 1.0);
+uniform vec4 sky_horizon_color : source_color = vec4(0.78, 0.61, 0.48, 1.0);
 uniform float sky_energy_multiplier = 1.0;
-uniform float ground_energy_multiplier = 1.0;
 uniform float skyline_night = 0.0;
-uniform float skyline_segments = 128.0;
-
-float city_hash(float value) {
-    return fract(sin(value * 127.1 + 311.7) * 43758.5453);
-}
-
 void sky() {
-    float screen_y = SCREEN_UV.y;
-    float upper_horizon = smoothstep(0.0, 0.58, screen_y);
-    float lower_blend = smoothstep(0.58, 0.78, screen_y);
-    float ground_depth = smoothstep(0.70, 0.98, screen_y);
-    vec3 upper_sky = mix(
-        sky_top_color.rgb,
-        sky_horizon_color.rgb,
-        upper_horizon
-    ) * sky_energy_multiplier;
-    vec3 lower_sky = mix(
-        ground_horizon_color.rgb,
-        ground_bottom_color.rgb,
-        ground_depth
-    ) * ground_energy_multiplier;
-    vec3 background_color = mix(upper_sky, lower_sky, lower_blend);
-
-    // Spherical 360-degree panorama: a soft tree line, low houses and
-    // occasional village landmarks. The horizon is a landscape, not a wall of towers.
-    float panorama_u = fract(SKY_COORDS.x);
-    float angular_height = max(EYEDIR.y, 0.0);
-    float distant_ridge = 0.011
-        + sin(panorama_u * TAU * 2.0 + 0.7) * 0.0020
-        + sin(panorama_u * TAU * 5.0 + 1.9) * 0.0011;
-    float ridge_mask = 1.0 - smoothstep(
-        distant_ridge - 0.0015,
-        distant_ridge + 0.0015,
-        angular_height
-    );
-    vec3 day_hill = mix(vec3(0.16, 0.23, 0.18), vec3(0.22, 0.27, 0.20),
-        0.5 + 0.5 * sin(panorama_u * TAU * 3.0));
-    vec3 night_hill = vec3(0.018, 0.031, 0.035);
-    background_color = mix(
-        background_color,
-        mix(day_hill, night_hill, skyline_night),
-        ridge_mask
-    );
-
-    float cell_position = panorama_u * skyline_segments;
-    float cell_id = floor(cell_position);
-    float local_x = fract(cell_position);
-
-    // Rounded tree crowns sit behind the roofs and break up the skyline.
-    float vegetation_seed = city_hash(cell_id + 307.0);
-    float tree_center = 0.12 + city_hash(cell_id + 311.0) * 0.76;
-    float tree_radius = 0.12 + city_hash(cell_id + 313.0) * 0.13;
-    float tree_top = 0.025 + vegetation_seed * 0.019;
-    float tree_profile = 1.0 - smoothstep(
-        0.60,
-        1.0,
-        abs(local_x - tree_center) / max(tree_radius, 0.001)
-    );
-    float tree_mask = tree_profile
-        * step(distant_ridge, angular_height)
-        * (1.0 - step(tree_top, angular_height))
-        * step(0.20, vegetation_seed);
-    vec3 day_tree = mix(vec3(0.12, 0.20, 0.14), vec3(0.19, 0.25, 0.16), vegetation_seed);
-    vec3 night_tree = vec3(0.015, 0.027, 0.030);
-    background_color = mix(
-        background_color,
-        mix(day_tree, night_tree, skyline_night),
-        tree_mask * 0.92
-    );
-
-    // Most silhouettes are one- and two-storey homes. A few blocks and civic
-    // landmarks rise above the roofs, but none become skyscrapers.
-    float style_roll = city_hash(cell_id + 13.0);
-    float height_roll = city_hash(cell_id + 41.0);
-    float building_top = 0.0;
-    if (style_roll < 0.42) {
-        building_top = mix(0.034, 0.056, height_roll);
-    } else if (style_roll < 0.77) {
-        building_top = mix(0.048, 0.080, height_roll);
-    } else if (style_roll < 0.95) {
-        building_top = mix(0.073, 0.112, height_roll);
-    } else {
-        // A small number of church, school and corner-shop silhouettes.
-        building_top = mix(0.105, 0.145, height_roll);
-    }
-
-    float roof_style = city_hash(cell_id + 73.0);
-    float roof_height = mix(0.006, 0.022, city_hash(cell_id + 97.0));
-    if (roof_style < 0.25) {
-        roof_height = 0.007;
-    }
-    float roof_profile = 1.0;
-    if (roof_style >= 0.25 && roof_style < 0.58) {
-        roof_profile = 1.0 - abs(local_x - 0.5) * 1.75;
-    } else if (roof_style >= 0.58 && roof_style < 0.82) {
-        roof_profile = 0.76 + 0.24 * (1.0 - abs(local_x - 0.5) * 2.0);
-    } else if (roof_style >= 0.82) {
-        roof_profile = mix(0.78, 1.0, 1.0 - local_x);
-    }
-    roof_profile = clamp(roof_profile, 0.60, 1.0);
-    float body_top = building_top;
-    float roof_limit = body_top + roof_height * roof_profile;
-
-    float left_edge = 0.025 + city_hash(cell_id + 5.0) * 0.12;
-    float building_width = mix(0.58, 0.92, city_hash(cell_id + 29.0));
-    float within_building = step(left_edge, local_x)
-        * (1.0 - step(left_edge + building_width, local_x));
-    float building_mask = within_building
-        * step(-0.012, angular_height)
-        * (1.0 - step(roof_limit, angular_height));
-    float facade_mask = within_building
-        * step(-0.012, angular_height)
-        * (1.0 - step(body_top, angular_height));
-    float roof_mask = max(building_mask - facade_mask, 0.0);
-
-    // Soft plaster, faded brick, sage paint and warm stone keep the town palette calm.
-    float facade_seed = city_hash(cell_id + 113.0);
-    vec3 plaster = vec3(0.42, 0.34, 0.27);
-    vec3 pale_stone = vec3(0.39, 0.38, 0.32);
-    vec3 faded_brick = vec3(0.40, 0.25, 0.19);
-    vec3 sage_paint = vec3(0.27, 0.36, 0.29);
-    vec3 day_facade = mix(plaster, pale_stone, step(0.25, facade_seed));
-    day_facade = mix(day_facade, faded_brick, step(0.52, facade_seed));
-    day_facade = mix(day_facade, sage_paint, step(0.78, facade_seed));
-    day_facade *= mix(0.90, 1.07, city_hash(cell_id + 151.0));
-    vec3 night_facade = mix(
-        vec3(0.035, 0.045, 0.052),
-        vec3(0.072, 0.061, 0.050),
-        facade_seed
-    );
-    vec3 facade_color = mix(day_facade, night_facade, clamp(skyline_night, 0.0, 1.0));
-    float side_shade = mix(0.75, 1.04, step(0.48, local_x));
-    background_color = mix(background_color, facade_color * side_shade, facade_mask);
-
-    float roof_seed = city_hash(cell_id + 167.0);
-    vec3 tile_roof = mix(vec3(0.25, 0.15, 0.12), vec3(0.34, 0.25, 0.18), roof_seed);
-    vec3 night_roof = vec3(0.030, 0.031, 0.034);
-    background_color = mix(
-        background_color,
-        mix(tile_roof, night_roof, skyline_night),
-        roof_mask
-    );
-
-    // Slightly raised dormers, roof vents and small water tanks distinguish silhouettes.
-    float rooftop_center = left_edge + building_width * (0.22 + city_hash(cell_id + 181.0) * 0.56);
-    float rooftop_half_width = 0.025 + city_hash(cell_id + 193.0) * 0.038;
-    float rooftop_height = 0.010 + city_hash(cell_id + 211.0) * 0.022;
-    float rooftop_feature = within_building
-        * (1.0 - step(rooftop_half_width, abs(local_x - rooftop_center)))
-        * step(roof_limit, angular_height)
-        * (1.0 - step(roof_limit + rooftop_height, angular_height))
-        * step(0.18, style_roll);
-    vec3 rooftop_color = mix(vec3(0.16, 0.14, 0.12), vec3(0.045, 0.051, 0.058), skyline_night);
-    background_color = mix(background_color, rooftop_color, rooftop_feature);
-
-    // Very occasional bell towers and water towers give the town a few landmarks.
-    float landmark_roll = city_hash(cell_id + 227.0);
-    float landmark_center = left_edge + building_width * (0.34 + city_hash(cell_id + 229.0) * 0.32);
-    float landmark_half_width = 0.018 + city_hash(cell_id + 233.0) * 0.018;
-    float landmark_height = 0.035 + city_hash(cell_id + 239.0) * 0.045;
-    float landmark_mask = within_building
-        * (1.0 - step(landmark_half_width, abs(local_x - landmark_center)))
-        * step(roof_limit + 0.002, angular_height)
-        * (1.0 - step(roof_limit + landmark_height, angular_height))
-        * step(0.965, landmark_roll);
-    vec3 landmark_color = mix(vec3(0.22, 0.20, 0.17), vec3(0.045, 0.050, 0.057), skyline_night);
-    background_color = mix(background_color, landmark_color, landmark_mask);
-
-    // A few facade bands, shallow balconies and lintels add real town-house rhythm.
-    float facade_u = clamp((local_x - left_edge) / max(building_width, 0.001), 0.0, 0.999);
-    float floor_count = floor(mix(1.0, 3.0, clamp((body_top - 0.038) / 0.105, 0.0, 1.0)) + 0.5);
-    float floor_position = ((angular_height + 0.006) / max(body_top + 0.006, 0.001)) * floor_count;
-    float floor_index = floor(floor_position);
-    float floor_local = fract(floor_position);
-    float balcony_band = step(0.77, floor_local) * (1.0 - step(0.87, floor_local));
-    float balcony_mask = facade_mask * balcony_band
-        * step(0.12, facade_u) * (1.0 - step(0.88, facade_u))
-        * step(0.075, body_top);
-    background_color = mix(background_color, facade_color * 0.52, balcony_mask * 0.38);
-
-    float window_columns = mix(2.0, 4.0, step(0.075, body_top));
-    float column_position = facade_u * window_columns;
-    float column_index = floor(column_position);
-    float column_local = fract(column_position);
-    float window_shape = step(0.18, column_local)
-        * (1.0 - step(0.80, column_local))
-        * step(0.22, floor_local)
-        * (1.0 - step(0.76, floor_local));
-    float window_seed = city_hash(cell_id * 1.31 + floor_index * 7.17 + column_index * 19.23);
-    float window_fade = smoothstep(
-        0.17 + window_seed * 0.52,
-        0.33 + window_seed * 0.52,
-        clamp(skyline_night, 0.0, 1.0)
-    );
-    float window_mask = facade_mask * window_shape * step(0.08, window_seed);
-    float window_halo_mask = facade_mask
-        * step(0.12, column_local) * (1.0 - step(0.86, column_local))
-        * step(0.16, floor_local) * (1.0 - step(0.82, floor_local))
-        * step(0.12, window_seed);
-    vec3 warm_window = mix(vec3(0.90, 0.50, 0.29), vec3(0.94, 0.76, 0.54), step(0.52, window_seed));
-    // The windows glow softly rather than becoming flat, over-bright pixels.
-    background_color = mix(background_color, warm_window * 0.42,
-        window_halo_mask * window_fade * 0.16);
-    background_color = mix(background_color, warm_window,
-        window_mask * window_fade * 0.62);
-
-    COLOR = background_color;
+    float elevation = clamp(EYEDIR.y * 0.5 + 0.5, 0.0, 1.0);
+    float horizon_blend = smoothstep(0.02, 0.82, elevation);
+    vec3 day_color = mix(sky_horizon_color.rgb, sky_top_color.rgb, horizon_blend);
+    float warm_horizon = exp(-pow((elevation - 0.48) * 7.0, 2.0));
+    day_color += vec3(0.075, 0.035, 0.012) * warm_horizon;
+    float cloud_band = sin(SKY_COORDS.x * 58.0 + sin(SKY_COORDS.y * 16.0) * 2.3);
+    float cloud_mask = smoothstep(0.35, 0.92, cloud_band) * smoothstep(0.28, 0.78, elevation);
+    day_color = mix(day_color, day_color * vec3(1.08, 1.06, 1.02), cloud_mask * 0.12);
+    vec3 night_color = mix(vec3(0.010, 0.018, 0.040), vec3(0.055, 0.075, 0.095), horizon_blend);
+    COLOR = mix(day_color, night_color, clamp(skyline_night, 0.0, 1.0)) * sky_energy_multiplier;
 }
 """
     sky_material = ShaderMaterial.new()
     sky_material.shader = sky_shader
     sky_material.set_shader_parameter("sky_top_color", Color("#466d8b"))
     sky_material.set_shader_parameter("sky_horizon_color", Color("#c9a18a"))
-    sky_material.set_shader_parameter("ground_bottom_color", Color("#29362c"))
-    sky_material.set_shader_parameter("ground_horizon_color", Color("#6e7966"))
     sky_material.set_shader_parameter("sky_energy_multiplier", 1.0)
-    sky_material.set_shader_parameter("ground_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("skyline_night", 0.0)
-    sky_material.set_shader_parameter("skyline_segments", 160.0)
-    distant_city_material = sky_material
-    distant_city_building_count = 160
+    distant_city_material = null
+    distant_city_building_count = 0
     sky.sky_material = sky_material
     # The world clock changes slowly. Incremental low-resolution radiance
     # updates avoid rebuilding the sky's lighting cubemap every rendered frame.
@@ -1028,6 +830,8 @@ func _make_terrain() -> void:
 
     for lane in lanes:
         for segment in road_segments:
+            if _is_park_internal_street_segment(lane, segment):
+                continue
             var z_center: float = (segment.x + segment.y) * 0.5
             var segment_length: float = segment.y - segment.x
             _box(self, Vector3(lane, 0.005, z_center),
@@ -1035,17 +839,23 @@ func _make_terrain() -> void:
 
         for side in [-1.0, 1.0]:
             for segment in sidewalk_segments:
+                if _is_park_internal_street_segment(lane, segment):
+                    continue
                 var z_center: float = (segment.x + segment.y) * 0.5
                 var segment_length: float = segment.y - segment.x
                 _box(self, Vector3(lane + side * 4.35, 0.025, z_center),
                     Vector3(1.55, 0.12, segment_length), sidewalk, "NorthSouthSidewalkSegment")
             for segment in curb_segments:
+                if _is_park_internal_street_segment(lane, segment):
+                    continue
                 var z_center: float = (segment.x + segment.y) * 0.5
                 var segment_length: float = segment.y - segment.x
                 _box(self, Vector3(lane + side * 3.48, 0.065, z_center),
                     Vector3(0.18, 0.16, segment_length), curb, "NorthSouthCurbSegment")
 
         for segment in road_segments:
+            if _is_park_internal_street_segment(lane, segment):
+                continue
             var x_center: float = (segment.x + segment.y) * 0.5
             var segment_length: float = segment.y - segment.x
             _box(self, Vector3(x_center, 0.005, lane),
@@ -1053,11 +863,15 @@ func _make_terrain() -> void:
 
         for side in [-1.0, 1.0]:
             for segment in sidewalk_segments:
+                if _is_park_internal_street_segment(lane, segment):
+                    continue
                 var x_center: float = (segment.x + segment.y) * 0.5
                 var segment_length: float = segment.y - segment.x
                 _box(self, Vector3(x_center, 0.025, lane + side * 4.35),
                     Vector3(segment_length, 0.12, 1.55), sidewalk, "EastWestSidewalkSegment")
             for segment in curb_segments:
+                if _is_park_internal_street_segment(lane, segment):
+                    continue
                 var x_center: float = (segment.x + segment.y) * 0.5
                 var segment_length: float = segment.y - segment.x
                 _box(self, Vector3(x_center, 0.065, lane + side * 3.48),
@@ -1068,10 +882,14 @@ func _make_terrain() -> void:
     # One shared road square per 3x3 crossing and four corner pavement tiles.
     for lane_x in lanes:
         for lane_z in lanes:
+            if is_equal_approx(lane_x, 54.0) and is_equal_approx(lane_z, 54.0):
+                continue
             _box(self, Vector3(lane_x, 0.005, lane_z),
                 Vector3(6.8, 0.05, 6.8), road, "IntersectionRoad")
             for side_x in [-1.0, 1.0]:
                 for side_z in [-1.0, 1.0]:
+                    if is_equal_approx(lane_x, 54.0) and is_equal_approx(lane_z, 54.0):
+                        continue
                     _box(self, Vector3(lane_x + side_x * 4.35, 0.025,
                         lane_z + side_z * 4.35),
                         Vector3(1.55, 0.12, 1.55), sidewalk, "IntersectionCornerSidewalk")
@@ -1086,6 +904,8 @@ func _make_terrain() -> void:
     var marking := _mat(Color("#d8d0b5"), 0.8)
     for lane in lanes:
         for segment in road_segments:
+            if _is_park_internal_street_segment(lane, segment):
+                continue
             for offset in range(-60, 61, 12):
                 if float(offset) < segment.x or float(offset) > segment.y:
                     continue
@@ -1099,6 +919,8 @@ func _make_terrain() -> void:
     # Six wide bars form each zebra crossing on all four approaches.
     for lane_x in lanes:
         for lane_z in lanes:
+            if is_equal_approx(lane_x, 54.0) and is_equal_approx(lane_z, 54.0):
+                continue
             for side in [-1.0, 1.0]:
                 var cross_center_z: float = lane_z + side * 4.70
                 var cross_center_x: float = lane_x + side * 4.70
@@ -1109,6 +931,10 @@ func _make_terrain() -> void:
                     _box(self, Vector3(cross_center_x + stripe_offset, 0.052, lane_z),
                         Vector3(0.36, 0.014, 5.75), crosswalk_material, "CrosswalkZebraEastWest")
         await get_tree().process_frame
+
+
+func _is_park_internal_street_segment(lane: float, segment: Vector2) -> bool:
+    return is_equal_approx(lane, 54.0) and segment.x >= 18.0 and segment.y <= 90.0
 
 
 func _make_invisible_boundary_walls() -> void:
@@ -1150,13 +976,16 @@ func _make_village() -> void:
         var x_index: int = floori(float(block_index) / float(LOT_CENTERS.size()))
         var z_index: int = block_index % LOT_CENTERS.size()
         var center := Vector2(LOT_CENTERS[x_index], LOT_CENTERS[z_index])
+        var park_cell := x_index >= 4 and x_index <= 5 and z_index >= 4 and z_index <= 5
         if x_index == 3 and z_index == 3:
             _build_church(center)
-        elif x_index == 4 and z_index == 4:
-            _build_park(center)
         elif x_index == 1 and z_index == 4:
             _build_market(center)
-        else:
+        elif x_index == 2 and z_index == 2:
+            _build_hospital(center)
+        elif x_index == 5 and z_index == 2:
+            _build_public_parking(center)
+        elif not park_cell:
             _add_city_house(center + Vector2(-7.2, -7.2), index)
             index += 1
             _add_city_house(center + Vector2(7.2, 7.2), index)
@@ -1166,13 +995,15 @@ func _make_village() -> void:
             if (x_index + z_index) % 2 == 0:
                 _add_city_house(center + Vector2(7.2, -7.2), index)
                 index += 1
-        _set_loading_progress("Застройка кварталов...", 0.16 + 0.34 * float(block_index + 1) / float(block_count))
+        _set_loading_progress("Застройка города и общественных зон...", 0.16 + 0.34 * float(block_index + 1) / float(block_count))
         await get_tree().process_frame
+    _build_park(Vector2(54.0, 54.0))
+
 
 func _add_city_house(position_2d: Vector2, index: int) -> void:
     var widths := [5.4, 6.4, 5.8, 7.1, 6.0, 6.8, 5.6, 7.4, 6.2]
     var depths := [5.8, 6.8, 6.2, 7.2, 5.6, 6.5, 7.0, 6.0, 7.4]
-    var heights := [2.45, 2.85, 3.35, 2.65, 3.65, 2.55, 3.1, 3.9, 2.95]
+    var heights := [3.0, 3.65, 4.15, 3.25, 4.6, 3.1, 3.85, 5.0, 3.45]
     var house := Node3D.new()
     house.name = "House_%02d" % index
     house.add_to_group("city_house")
@@ -1236,56 +1067,266 @@ func _build_church(center: Vector2) -> void:
 
 func _build_park(center: Vector2) -> void:
     var root := Node3D.new()
-    root.name = "TownPark"
-    root.position = Vector3(center.x, 0, center.y)
+    root.name = "LargeTownPark"
+    root.position = Vector3(center.x, 0.0, center.y)
+    root.add_to_group("city_park")
+    root.set_meta("park_size", Vector2(60.0, 60.0))
     add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
     grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-    grass.normal_scale = 0.04
-    var path := _surface_mat(Color("#b4aa92"), 0.95, "paving")
+    var path := _surface_mat(Color("#b9ad95"), 0.95, "paving")
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
-    water.metallic = 0.15
-    _box(root, Vector3(0, 0.05, 0), Vector3(20, 0.12, 20), grass, "ParkLawn")
-    _box(root, Vector3(0, 0.13, 0), Vector3(2.2, 0.08, 20), path, "ParkPathNorthSouth")
-    _box(root, Vector3(0, 0.14, 0), Vector3(20, 0.08, 2.2), path, "ParkPathEastWest")
-    _box(root, Vector3(0, 0.32, 0), Vector3(4.4, 0.45, 4.4), stone, "FountainBase")
+    var soil := _mat(Color("#463a2c"), 1.0)
+    _box(root, Vector3(0.0, 0.045, 0.0), Vector3(60.0, 0.12, 60.0), grass, "ParkLawn")
+    _box(root, Vector3(0.0, 0.13, 0.0), Vector3(2.8, 0.10, 58.0), path, "ParkMainNorthSouthWalk")
+    _box(root, Vector3(0.0, 0.135, 0.0), Vector3(58.0, 0.10, 2.8), path, "ParkMainEastWestWalk")
+    for side in [-1.0, 1.0]:
+        _box(root, Vector3(0.0, 0.12, side * 27.0), Vector3(54.0, 0.09, 2.0), path, "ParkPerimeterWalk")
+        _box(root, Vector3(side * 27.0, 0.12, 0.0), Vector3(2.0, 0.09, 54.0), path, "ParkPerimeterWalk")
+        for offset in [-15.0, 15.0]:
+            _box(root, Vector3(offset, 0.12, side * 15.0), Vector3(2.0, 0.08, 22.0), path, "ParkSecondaryWalk")
+            _box(root, Vector3(side * 15.0, 0.12, offset), Vector3(22.0, 0.08, 2.0), path, "ParkSecondaryWalk")
+    _box(root, Vector3(0.0, 0.20, 0.0), Vector3(11.5, 0.16, 11.5), path, "ParkCentralPlaza")
+    _box(root, Vector3(0.0, 0.30, 0.0), Vector3(5.2, 0.42, 5.2), stone, "FountainBase")
     var basin := CylinderMesh.new()
-    basin.top_radius = 1.85
-    basin.bottom_radius = 1.95
-    basin.height = 0.38
-    _mesh(root, basin, Vector3(0, 0.72, 0), stone, "FountainBasin")
+    basin.top_radius = 2.2
+    basin.bottom_radius = 2.35
+    basin.height = 0.44
+    basin.radial_segments = 16
+    _mesh(root, basin, Vector3(0.0, 0.75, 0.0), stone, "FountainBasin")
     var pool := CylinderMesh.new()
-    pool.top_radius = 1.62
-    pool.bottom_radius = 1.62
-    pool.height = 0.035
-    _mesh(root, pool, Vector3(0, 0.93, 0), water, "FountainWater")
+    pool.top_radius = 1.94
+    pool.bottom_radius = 1.94
+    pool.height = 0.04
+    pool.radial_segments = 16
+    _mesh(root, pool, Vector3(0.0, 0.99, 0.0), water, "FountainWater")
+    var pedestal := CylinderMesh.new()
+    pedestal.top_radius = 0.24
+    pedestal.bottom_radius = 0.42
+    pedestal.height = 0.78
+    _mesh(root, pedestal, Vector3(0.0, 1.38, 0.0), stone, "FountainPedestal")
     var jet := CylinderMesh.new()
-    jet.top_radius = 0.06
-    jet.bottom_radius = 0.11
-    jet.height = 1.3
-    var fountain_jet := _mesh(root, jet, Vector3(0, 1.55, 0), water, "FountainJet")
+    jet.top_radius = 0.045
+    jet.bottom_radius = 0.08
+    jet.height = 1.10
+    var fountain_jet := _mesh(root, jet, Vector3(0.0, 2.12, 0.0), water, "FountainJet")
     fountain_jet.set_meta("preserve_runtime", true)
-    _add_world_interactable(root, Vector3(2.5, 0.75, 0.0), "fountain",
-        "Фонтан", "Фонтан работает.", fountain_jet)
+    _add_world_interactable(root, Vector3(2.8, 0.7, 0.0), "fountain", "Фонтан", "Фонтан работает.")
+
+    var tree_index := 200
+    for x in [-23.0, -16.0, -9.0, 9.0, 16.0, 23.0]:
+        for z in [-23.0, -16.0, -9.0, 9.0, 16.0, 23.0]:
+            if x < -11.0 and z < -11.0:
+                continue
+            if absf(x) == 9.0 and absf(z) == 9.0:
+                continue
+            _create_tree_model(root, Vector3(x, 0.0, z), tree_index)
+            tree_index += 1
+    var border_stone := _mat(Color("#888477"), 0.95)
+    var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
+    for side in [-1.0, 1.0]:
+        for offset in [-20.0, -10.0, 10.0, 20.0]:
+            var bed := Vector3(side * 25.0, 0.0, offset)
+            _box(root, bed + Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
+            _box(root, bed + Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
+            for k in range(7):
+                var flower := SphereMesh.new()
+                flower.radius = 0.14
+                flower.height = 0.18
+                _mesh(root, flower, bed + Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
+                    _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
     var bench_wood := _mat(Color("#765238"), 0.86)
     var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     for side in [-1.0, 1.0]:
-        for axis in [-1.0, 1.0]:
-            var bench_offset := Vector3(side * 6.8, 0.0, axis * 5.2)
-            var bench_rotation: float = 0.4 if side == axis else -0.4
-            # Detailed seats stay on the park lawn, away from the crossing paths.
-            _make_bench(Vector3(center.x + bench_offset.x, 0.0,
-                center.y + bench_offset.z), bench_rotation,
-                bench_wood, bench_dark_wood, bench_metal)
+        for offset in [-20.0, -8.0, 8.0, 20.0]:
+            _make_bench(Vector3(offset, 0.0, side * 5.4), 0.0, bench_wood, bench_dark_wood, bench_metal)
+            _make_bench(Vector3(side * 5.4, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal)
+    var playground := Node3D.new()
+    playground.name = "ParkPlayground"
+    playground.position = Vector3(-17.0, 0.0, -17.0)
+    playground.add_to_group("park_playground")
+    root.add_child(playground)
+    _box(playground, Vector3(0.0, 0.10, 0.0), Vector3(9.0, 0.16, 8.0), _mat(Color("#8d806c")), "PlaygroundRubberFloor")
+    var play_metal := _mat(Color("#435b5a"), 0.5, 0.45)
+    var play_color := _mat(Color("#d58e45"), 0.82)
+    for side in [-1.0, 1.0]:
+        _box(playground, Vector3(side * 2.9, 1.4, -1.8), Vector3(0.14, 2.8, 0.14), play_metal, "PlaygroundFramePost")
+        _box(playground, Vector3(side * 2.9, 2.78, -1.8), Vector3(0.18, 0.18, 0.18), play_color, "PlaygroundPostCap")
+    _box(playground, Vector3(0.0, 2.75, -1.8), Vector3(5.9, 0.18, 0.18), play_metal, "PlaygroundTopBar")
+    var slide := _box(playground, Vector3(2.4, 1.05, 1.1), Vector3(1.0, 0.14, 3.0), play_color, "PlaygroundSlide")
+    slide.rotation.x = -0.48
+    _box(playground, Vector3(2.4, 1.65, -0.55), Vector3(1.3, 0.18, 0.18), play_metal, "PlaygroundPlatform")
+    for swing_x in [-1.5, 0.0, 1.5]:
+        _box(playground, Vector3(swing_x, 1.25, -1.55), Vector3(0.06, 2.6, 0.06), play_metal, "SwingChain")
+        _box(playground, Vector3(swing_x, 0.60, -1.55), Vector3(0.62, 0.12, 0.28), play_color, "SwingSeat")
+    _box(root, Vector3(0.0, 2.25, -28.1), Vector3(8.0, 0.34, 0.48), border_stone, "ParkEntranceSign")
+    _add_world_interactable(root, Vector3(7.0, 0.4, 0.0), "park_bench",
+        "Скамейка в парке", "На скамейке видны следы от недавно оставленной книги.")
 
-    var park_tree_index := 100
-    for x in [-8.0, 8.0]:
-        for z in [-8.0, 8.0]:
-            _create_tree_model(root, Vector3(x, 0.0, z), park_tree_index)
-            park_tree_index += 1
+
+func _build_hospital(center: Vector2) -> void:
+    var root := Node3D.new()
+    root.name = "CityHospital"
+    root.position = Vector3(center.x, 0.0, center.y)
+    root.add_to_group("city_hospital")
+    add_child(root)
+    var wall := _surface_mat(Color("#c9c5b5"), 0.92, "plaster")
+    var white := _mat(Color("#e2dfd2"), 0.88)
+    var concrete := _mat(Color("#797d78"), 0.92)
+    var glass := _mat(Color("#77aab0"), 0.22, 0.12)
+    var red := _mat(Color("#b83e3c"), 0.82)
+    var green := _mat(Color("#4c8278"), 0.82)
+    var metal := _mat(Color("#384747"), 0.48, 0.55)
+    var hospital_glass := _get_window_glow_material(Color("#b3e6df"))
+    _box(root, Vector3(0.0, 0.16, 0.0), Vector3(16.0, 0.30, 15.0), concrete, "HospitalFoundation")
+    _box(root, Vector3(0.0, 3.75, 0.0), Vector3(13.8, 7.5, 11.8), wall, "HospitalMainBuilding")
+    _box(root, Vector3(5.8, 2.55, 0.5), Vector3(3.8, 5.1, 8.2), white, "HospitalEastWing")
+    _box(root, Vector3(0.0, 7.62, 0.0), Vector3(14.4, 0.24, 12.4), concrete, "HospitalRoof")
+    var collision := StaticBody3D.new()
+    var main_shape := CollisionShape3D.new()
+    var main_box := BoxShape3D.new()
+    main_box.size = Vector3(13.8, 7.5, 11.8)
+    main_shape.shape = main_box
+    main_shape.position.y = 3.75
+    collision.add_child(main_shape)
+    var wing_shape := CollisionShape3D.new()
+    var wing_box := BoxShape3D.new()
+    wing_box.size = Vector3(3.8, 5.1, 8.2)
+    wing_shape.shape = wing_box
+    wing_shape.position = Vector3(5.8, 2.55, 0.5)
+    collision.add_child(wing_shape)
+    root.add_child(collision)
+    for floor_y in [2.8, 5.7]:
+        for x in [-4.7, -1.8, 1.8, 4.7]:
+            _add_detailed_window(root, Vector3(x, floor_y, -5.96), 1.18, 1.10,
+                white, hospital_glass, green, -1.0, int(floor_y * 10.0 + x * 3.0))
+    for side in [-1.0, 1.0]:
+        for z in [-3.4, 0.0, 3.4]:
+            _add_detailed_window(root, Vector3(side * 6.98, 4.8, z), 1.05, 1.0,
+                white, hospital_glass, green, side, int(z * 10.0 + side * 4.0))
+    _box(root, Vector3(0.0, 1.25, -6.02), Vector3(2.7, 2.5, 0.18), glass, "HospitalEntranceGlass")
+    _box(root, Vector3(0.0, 2.62, -6.20), Vector3(4.2, 0.22, 1.65), white, "HospitalEntranceCanopy")
+    for x in [-1.8, 1.8]:
+        _box(root, Vector3(x, 1.28, -6.78), Vector3(0.18, 2.55, 0.18), metal, "HospitalCanopyPost")
+    for step in range(3):
+        _box(root, Vector3(0.0, 0.12 + float(step) * 0.14, -7.0 - float(step) * 0.36),
+            Vector3(4.0, 0.22, 0.42), concrete, "HospitalEntranceStep")
+    _box(root, Vector3(0.0, 6.85, -6.08), Vector3(7.8, 1.05, 0.24), green, "HospitalSignBoard")
+    _box(root, Vector3(-2.8, 6.85, -6.25), Vector3(0.92, 0.18, 0.10), red, "HospitalRedCrossHorizontal")
+    _box(root, Vector3(-2.8, 6.85, -6.26), Vector3(0.18, 0.92, 0.10), red, "HospitalRedCrossVertical")
+    var label := Label3D.new()
+    label.text = "HOSPITAL"
+    label.font_size = 64
+    label.outline_size = 8
+    label.pixel_size = 0.006
+    label.position = Vector3(0.95, 6.67, -6.27)
+    label.modulate = Color("#f3eee1")
+    root.add_child(label)
+    var asphalt := _surface_mat(Color("#696d6a"), 0.96, "asphalt")
+    _box(root, Vector3(-8.4, 0.055, -9.4), Vector3(4.0, 0.10, 6.4), asphalt, "AmbulanceAccessPad")
+    _box(root, Vector3(-8.4, 3.0, -8.4), Vector3(4.0, 0.20, 4.6), white, "AmbulanceCanopy")
+    for x in [-10.0, -6.8]:
+        _box(root, Vector3(x, 1.5, -8.4), Vector3(0.16, 3.0, 0.16), metal, "AmbulanceCanopyPost")
+    _box(root, Vector3(-8.4, 0.06, -12.9), Vector3(4.0, 0.08, 1.0), red, "AmbulanceBayMarking")
+    _build_parked_vehicle(root, Vector3(-8.4, 0.0, -9.9), Color("#e7e5db"), 3, true)
+    var parking_line := _mat(Color("#ded9c8"), 0.8)
+    _box(root, Vector3(1.8, 0.055, -10.0), Vector3(11.8, 0.10, 5.8), asphalt, "HospitalVisitorParking")
+    for i in range(5):
+        var x := -3.0 + float(i) * 2.4
+        _add_city_parking_bay(root, Vector3(x, 0.11, -10.0), Vector2(2.25, 5.2), parking_line)
+        if i == 1 or i == 3:
+            _build_parked_vehicle(root, Vector3(x, 0.0, -10.0), Color("#80918f"), i)
+    _add_world_interactable(root, Vector3(0.0, 1.0, -7.2), "hospital",
+        "Больница", "У входа работает приёмное отделение.")
+
+
+func _build_public_parking(center: Vector2) -> void:
+    var root := Node3D.new()
+    root.name = "MunicipalParkingLot"
+    root.position = Vector3(center.x, 0.0, center.y)
+    root.add_to_group("city_public_parking")
+    add_child(root)
+    var asphalt := _surface_mat(Color("#626966"), 0.96, "asphalt")
+    var lines := _mat(Color("#e2decc"), 0.82)
+    var curb := _mat(Color("#b8b1a1"), 0.94)
+    var soil := _mat(Color("#473d2e"), 1.0)
+    _box(root, Vector3(0.0, 0.05, 0.0), Vector3(22.0, 0.10, 22.0), asphalt, "PublicParkingAsphalt")
+    _box(root, Vector3(0.0, 0.12, 0.0), Vector3(22.0, 0.12, 0.25), curb, "ParkingAisleDivider")
+    var car_colors: Array[Color] = [Color("#9caa9e"), Color("#b67f5b"), Color("#7f8fa4"), Color("#d0c7b4")]
+    var slot := 0
+    for row in [-1.0, 1.0]:
+        for column in range(5):
+            var x := -6.0 + float(column) * 3.0
+            var z := row * 6.8
+            _add_city_parking_bay(root, Vector3(x, 0.11, z), Vector2(2.8, 5.4), lines)
+            if slot % 3 != 1:
+                _build_parked_vehicle(root, Vector3(x, 0.0, z), car_colors[slot % car_colors.size()], slot)
+            slot += 1
+    _box(root, Vector3(0.0, 0.06, -10.6), Vector3(9.0, 0.10, 2.6), asphalt, "ParkingEntranceApron")
+    for x in [-4.1, 4.1]:
+        _box(root, Vector3(x, 0.55, -10.3), Vector3(0.24, 1.1, 0.24), curb, "ParkingEntryBollard")
+    for x in [-9.0, 9.0]:
+        _box(root, Vector3(x, 0.12, 0.0), Vector3(2.0, 0.22, 6.8), curb, "ParkingIslandBorder")
+        _box(root, Vector3(x, 0.25, 0.0), Vector3(1.7, 0.12, 6.4), soil, "ParkingIslandSoil")
+        var shrub := SphereMesh.new()
+        shrub.radius = 0.82
+        shrub.height = 1.2
+        _mesh(root, shrub, Vector3(x, 0.95, 0.0), _mat(Color("#55784a")), "ParkingIslandShrub")
+
+
+func _add_city_parking_bay(parent: Node3D, center: Vector3, size: Vector2, line_material: Material) -> void:
+    var bay := Node3D.new()
+    bay.name = "ParkingBay_%02d" % get_tree().get_nodes_in_group("city_parking_space").size()
+    bay.position = center
+    bay.add_to_group("city_parking_space")
+    parent.add_child(bay)
+    var line_width := 0.10
+    _box(bay, Vector3(-size.x * 0.5 + line_width * 0.5, 0.015, 0.0), Vector3(line_width, 0.025, size.y), line_material, "ParkingBayLeftLine")
+    _box(bay, Vector3(size.x * 0.5 - line_width * 0.5, 0.015, 0.0), Vector3(line_width, 0.025, size.y), line_material, "ParkingBayRightLine")
+    _box(bay, Vector3(0.0, 0.015, -size.y * 0.5 + line_width * 0.5), Vector3(size.x, 0.025, line_width), line_material, "ParkingBayStopLine")
+
+
+func _build_parked_vehicle(parent: Node3D, position: Vector3, body_color: Color, variant: int, ambulance: bool = false) -> void:
+    var car := Node3D.new()
+    car.name = "ParkedVehicle_%02d" % variant
+    car.position = position
+    car.add_to_group("parked_vehicle")
+    parent.add_child(car)
+    var paint := _mat(body_color, 0.42, 0.22)
+    var glass := _mat(Color("#38545a"), 0.20, 0.10)
+    var trim := _mat(Color("#303638"), 0.55, 0.35)
+    var headlamp := _mat(Color("#f2dca8"), 0.35, 0.08)
+    var tail_lamp := _mat(Color("#a8473e"), 0.48)
+    _box(car, Vector3(0.0, 0.72, 0.0), Vector3(1.88, 0.68, 4.0), paint, "CarBody")
+    _box(car, Vector3(0.0, 1.22, -0.28), Vector3(1.55, 0.62, 2.05), glass, "CarCabin")
+    _box(car, Vector3(0.0, 1.55, -0.28), Vector3(1.50, 0.09, 1.95), paint, "CarRoof")
+    for side in [-1.0, 1.0]:
+        for axle in [-1.0, 1.0]:
+            var wheel := CylinderMesh.new()
+            wheel.top_radius = 0.30
+            wheel.bottom_radius = 0.30
+            wheel.height = 0.20
+            wheel.radial_segments = 10
+            var node := _mesh(car, wheel, Vector3(side * 0.92, 0.39, axle * 1.25), trim, "CarWheel")
+            node.rotation.z = PI * 0.5
+        _box(car, Vector3(side * 0.73, 0.78, -2.02), Vector3(0.12, 0.18, 0.05), headlamp, "CarHeadlight")
+        _box(car, Vector3(side * 0.73, 0.78, 2.02), Vector3(0.12, 0.18, 0.05), tail_lamp, "CarTailLight")
+    if ambulance:
+        _box(car, Vector3(0.0, 1.58, -0.28), Vector3(0.18, 0.12, 1.6), tail_lamp, "AmbulanceBeacon")
+        _box(car, Vector3(0.0, 0.85, -2.035), Vector3(0.82, 0.40, 0.07), tail_lamp, "AmbulanceCrossHorizontal")
+        _box(car, Vector3(0.0, 0.85, -2.04), Vector3(0.18, 0.72, 0.08), tail_lamp, "AmbulanceCrossVertical")
+    var collision := StaticBody3D.new()
+    var shape := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(1.9, 1.5, 4.0)
+    shape.shape = box
+    shape.position.y = 0.75
+    collision.add_child(shape)
+    car.add_child(collision)
+
 
 func _build_market(center: Vector2) -> void:
     var root := Node3D.new()
@@ -1411,6 +1452,51 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
         1.00, 2.02, wood, stone, metal)
 
+    var garage_side: float = -1.0 if index % 2 == 0 else 1.0
+    root.set_meta("garage_side", garage_side)
+    var garage_root := Node3D.new()
+    garage_root.name = "AttachedGarage_%02d" % index
+    garage_root.position.x = garage_side * width * 0.23
+    garage_root.add_to_group("residential_garage")
+    root.add_child(garage_root)
+    var garage_wall := _surface_mat(wall_color.darkened(0.05), 0.94, wall_texture)
+    var garage_center_z: float = -depth * 0.5 - 0.92
+    _box(garage_root, Vector3(0.0, 1.22, garage_center_z),
+        Vector3(2.72, 2.44, 2.45), garage_wall, "GarageMasonry")
+    _box(garage_root, Vector3(0.0, 2.48, garage_center_z),
+        Vector3(2.98, 0.16, 2.70), roof, "GarageRoof")
+    var garage_door_mat := _mat(Color("#43504f") if index % 2 == 0 else Color("#665548"), 0.72, 0.15)
+    var garage_front_z: float = garage_center_z - 1.25
+    _box(garage_root, Vector3(0.0, 1.02, garage_front_z),
+        Vector3(2.18, 1.92, 0.11), garage_door_mat, "GarageDoorLeaf")
+    for side in [-1.0, 1.0]:
+        _box(garage_root, Vector3(side * 1.17, 1.12, garage_front_z - 0.04),
+            Vector3(0.15, 2.12, 0.18), stone, "GarageDoorJamb")
+    _box(garage_root, Vector3(0.0, 2.10, garage_front_z - 0.04),
+        Vector3(2.48, 0.18, 0.18), stone, "GarageDoorLintel")
+    for slat in range(5):
+        _box(garage_root, Vector3(0.0, 0.32 + float(slat) * 0.30, garage_front_z - 0.07),
+            Vector3(2.05, 0.055, 0.025), _mat(Color("#a6a69a")), "GarageDoorHorizontalSlat")
+    var garage_collision := StaticBody3D.new()
+    var garage_shape := CollisionShape3D.new()
+    var garage_box := BoxShape3D.new()
+    garage_box.size = Vector3(2.65, 2.38, 2.38)
+    garage_shape.shape = garage_box
+    garage_shape.position = Vector3(0.0, 1.20, garage_center_z)
+    garage_collision.add_child(garage_shape)
+    garage_root.add_child(garage_collision)
+
+    var driveway := Node3D.new()
+    driveway.name = "Driveway_%02d" % index
+    driveway.position = Vector3(garage_side * width * 0.23, 0.0, -depth * 0.5 - 2.86)
+    driveway.add_to_group("residential_driveway")
+    root.add_child(driveway)
+    _box(driveway, Vector3(0.0, 0.045, 0.0), Vector3(3.45, 0.08, 1.75),
+        _surface_mat(Color("#8f8a7f"), 0.96, "paving"), "DrivewayPaving")
+    for side in [-1.0, 1.0]:
+        _box(driveway, Vector3(side * 1.42, 0.095, 0.0),
+            Vector3(0.055, 0.025, 1.55), dark_stone, "DrivewayEdge")
+
     var window_colors: Array[Color] = [
         Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
         Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
@@ -1421,11 +1507,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         var wx: float = side * width * 0.27
         var front_window := Vector3(wx, height * 0.66, -depth * 0.5 - 0.025)
         var rear_window := Vector3(wx, height * 0.66, depth * 0.5 + 0.025)
-        _add_detailed_window(root, front_window, 0.96, 0.88,
-            stone, glass, shutter, -1.0, index)
+        if side != garage_side:
+            _add_detailed_window(root, front_window, 0.96, 0.88,
+                stone, glass, shutter, -1.0, index)
         _add_detailed_window(root, rear_window, 0.82, 0.66,
             stone, glass, shutter, 1.0, index + 1)
-        if index % 3 == 0 and side < 0.0:
+        if index % 3 == 0 and side < 0.0 and side != garage_side:
             _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
                 window_color, 0.42, 4.4)
         if index % 8 == 0 and side < 0.0:
@@ -1742,6 +1829,7 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
     var root := Node3D.new()
     root.name = "LowPolyTree_%02d" % variant
     root.position = position
+    root.add_to_group("world_tree")
     parent.add_child(root)
     var bark := _mat(Color("#5c402d") if variant % 2 == 0 else Color("#6e5038"), 1.0)
     var branch_bark := _mat(Color("#745638"), 1.0)
@@ -1814,6 +1902,160 @@ func _make_trees() -> void:
         if (i + 1) % 3 == 0 or i == positions.size() - 1:
             _set_loading_progress("Посадка деревьев...", 0.50 + 0.10 * float(i + 1) / float(positions.size()))
             await get_tree().process_frame
+
+
+func _make_distant_skyline() -> void:
+    const BUILDING_COUNT := 144
+    const TREE_COUNT := 36
+    const HORIZON_RADIUS := 55.0
+    distant_skyline_root = Node3D.new()
+    distant_skyline_root.name = "DistantSkyline360"
+    distant_skyline_root.add_to_group("distant_skyline")
+    distant_skyline_root.position = Vector3(player.global_position.x, 0.0, player.global_position.z)
+    add_child(distant_skyline_root)
+    var body_mesh := BoxMesh.new()
+    body_mesh.size = Vector3.ONE
+    var bodies := MultiMesh.new()
+    bodies.transform_format = MultiMesh.TRANSFORM_3D
+    bodies.use_colors = true
+    bodies.mesh = body_mesh
+    bodies.instance_count = BUILDING_COUNT
+    var body_material := StandardMaterial3D.new()
+    body_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    body_material.vertex_color_use_as_albedo = true
+    body_material.roughness = 1.0
+    body_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    distant_city_material = body_material
+    var roof_mesh := BoxMesh.new()
+    roof_mesh.size = Vector3.ONE
+    var roofs := MultiMesh.new()
+    roofs.transform_format = MultiMesh.TRANSFORM_3D
+    roofs.use_colors = true
+    roofs.mesh = roof_mesh
+    roofs.instance_count = BUILDING_COUNT
+    var roof_material := StandardMaterial3D.new()
+    roof_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    roof_material.vertex_color_use_as_albedo = true
+    roof_material.roughness = 1.0
+    roof_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var window_mesh := BoxMesh.new()
+    window_mesh.size = Vector3.ONE
+    var windows := MultiMesh.new()
+    windows.transform_format = MultiMesh.TRANSFORM_3D
+    windows.use_colors = true
+    windows.mesh = window_mesh
+    windows.instance_count = BUILDING_COUNT * 4
+    var window_material := StandardMaterial3D.new()
+    window_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    window_material.vertex_color_use_as_albedo = true
+    window_material.emission_enabled = true
+    window_material.emission = Color("#b47b4b")
+    window_material.emission_energy_multiplier = 0.42
+    var facades: Array[Color] = [Color("#907b68"), Color("#a28b71"), Color("#887d6f"),
+        Color("#8f6c57"), Color("#768577"), Color("#b09a7b"), Color("#7c7b72"), Color("#a17b66")]
+    var roof_colors: Array[Color] = [Color("#493a32"), Color("#5a493d"), Color("#625b50"),
+        Color("#69483a"), Color("#4d5551")]
+    for i in range(BUILDING_COUNT):
+        var angle := TAU * float(i) / float(BUILDING_COUNT)
+        var random_value := fract(absf(sin(float(i) * 12.9898) * 43758.5453))
+        var width := 3.3 + random_value * 2.0
+        var depth := 2.4 + absf(sin(float(i) * 5.381)) * 1.8
+        var height := 6.0 + absf(cos(float(i) * 7.13)) * 5.6
+        var radius := HORIZON_RADIUS + sin(float(i) * 2.17) * 2.5
+        var yaw := PI * 0.5 - angle
+        var rotation_basis := Basis(Vector3.UP, yaw)
+        var building_position := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+        bodies.set_instance_transform(i, Transform3D(rotation_basis.scaled(Vector3(width, height, depth)),
+            building_position + Vector3(0.0, height * 0.5, 0.0)))
+        bodies.set_instance_color(i, facades[i % facades.size()])
+        roofs.set_instance_transform(i, Transform3D(rotation_basis.scaled(Vector3(width + 0.34, 0.36, depth + 0.34)),
+            building_position + Vector3(0.0, height + 0.18, 0.0)))
+        roofs.set_instance_color(i, roof_colors[(i * 3) % roof_colors.size()])
+        for row in range(2):
+            for column in range(2):
+                var local_x := (float(column) - 0.5) * width * 0.48
+                var local_y := height * (0.34 if row == 0 else 0.72)
+                var local_pos := Vector3(local_x, local_y, -depth * 0.5 - 0.055)
+                var window_index := i * 4 + row * 2 + column
+                windows.set_instance_transform(window_index, Transform3D(
+                    rotation_basis.scaled(Vector3(0.46, 0.56, 0.07)),
+                    building_position + rotation_basis * local_pos))
+                var lit := (i + row * 3 + column * 7) % 5 == 0
+                windows.set_instance_color(window_index, Color("#f0bd78") if lit else Color("#30434a"))
+    var bounds := AABB(Vector3(-78.0, -2.0, -78.0), Vector3(156.0, 28.0, 156.0))
+    bodies.custom_aabb = bounds
+    roofs.custom_aabb = bounds
+    windows.custom_aabb = bounds
+    _add_skyline_multimesh(distant_skyline_root, "BuildingBodies", bodies, body_material)
+    _add_skyline_multimesh(distant_skyline_root, "BuildingRoofs", roofs, roof_material)
+    _add_skyline_multimesh(distant_skyline_root, "BuildingWindows", windows, window_material)
+    var crown_mesh := SphereMesh.new()
+    crown_mesh.radius = 0.85
+    crown_mesh.height = 1.65
+    crown_mesh.radial_segments = 8
+    crown_mesh.rings = 5
+    var crowns := MultiMesh.new()
+    crowns.transform_format = MultiMesh.TRANSFORM_3D
+    crowns.use_colors = true
+    crowns.mesh = crown_mesh
+    crowns.instance_count = TREE_COUNT
+    var crown_material := StandardMaterial3D.new()
+    crown_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    crown_material.vertex_color_use_as_albedo = true
+    crown_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var trunk_mesh := CylinderMesh.new()
+    trunk_mesh.top_radius = 0.10
+    trunk_mesh.bottom_radius = 0.17
+    trunk_mesh.height = 1.0
+    trunk_mesh.radial_segments = 6
+    var trunks := MultiMesh.new()
+    trunks.transform_format = MultiMesh.TRANSFORM_3D
+    trunks.use_colors = true
+    trunks.mesh = trunk_mesh
+    trunks.instance_count = TREE_COUNT
+    var trunk_material := StandardMaterial3D.new()
+    trunk_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    trunk_material.vertex_color_use_as_albedo = true
+    var tree_colors: Array[Color] = [Color("#35583b"), Color("#466b42"), Color("#5c7749"), Color("#334e3d")]
+    for i in range(TREE_COUNT):
+        var angle := TAU * (float(i) + 0.45) / float(TREE_COUNT)
+        var radius := HORIZON_RADIUS + 2.6 + sin(float(i) * 3.91) * 1.2
+        var position := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+        crowns.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(2.3, 2.6 + float(i % 3) * 0.25, 2.1)),
+            position + Vector3(0.0, 3.5, 0.0)))
+        crowns.set_instance_color(i, tree_colors[i % tree_colors.size()])
+        trunks.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 2.8, 1.0)),
+            position + Vector3(0.0, 1.4, 0.0)))
+        trunks.set_instance_color(i, Color("#5c4430"))
+    crowns.custom_aabb = bounds
+    trunks.custom_aabb = bounds
+    _add_skyline_multimesh(distant_skyline_root, "TreeCrowns", crowns, crown_material)
+    _add_skyline_multimesh(distant_skyline_root, "TreeTrunks", trunks, trunk_material)
+    distant_city_building_count = BUILDING_COUNT
+    print("DISTANT_SKYLINE_360 buildings=%d trees=%d ring_radius=%.1f" % [BUILDING_COUNT, TREE_COUNT, HORIZON_RADIUS])
+
+
+func _add_skyline_multimesh(parent: Node3D, node_name: String, multi: MultiMesh, material: Material) -> void:
+    var instance := MultiMeshInstance3D.new()
+    instance.name = node_name
+    instance.multimesh = multi
+    instance.material_override = material
+    instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    instance.layers = 1
+    instance.extra_cull_margin = 80.0
+    parent.add_child(instance)
+
+
+func _update_distant_skyline() -> void:
+    if not is_instance_valid(distant_skyline_root) or player == null:
+        return
+    var target := Vector3(player.global_position.x, 0.0, player.global_position.z)
+    if distant_skyline_root.position.distance_to(target) > 0.15:
+        distant_skyline_root.position = target
+
+
+
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
@@ -2168,7 +2410,7 @@ func _make_street_furniture() -> void:
     var stone := _mat(Color("#888477"), 0.95)
     var soil := _mat(Color("#493d30"), 1.0)
     var leaves := [_mat(Color("#476c3c")), _mat(Color("#5c8045")), _mat(Color("#718d4d"))]
-    var park_center := Vector2(36.0, 36.0)
+    var park_center := Vector2(54.0, 54.0)
 
     # Park planters and bins remain on the lawn, away from the crossing paths.
     var planter_positions: Array[Vector3] = [
@@ -2220,18 +2462,19 @@ func _make_residential_frontage_props() -> void:
         var outward := -house.global_transform.basis.z.normalized()
         var right := house.global_transform.basis.x.normalized()
         var rotation_y: float = house.rotation.y
+        var free_side: float = -float(house.get_meta("garage_side", -1.0))
 
         # Keep the full sidewalk clear, but use the narrow frontage strip
         # between the pavement edge and the building instead of hiding props
         # deep inside residential lots.
         if index % 5 == 0:
-            var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30
+            var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30 * free_side
             mailbox_position.y = 0.0
             if not _is_near_road_or_sidewalk(mailbox_position, 0.20) and not _is_inside_other_house(mailbox_position, house, 0.25):
                 _make_mailbox(mailbox_position, rotation_y, metal)
                 mailbox_count += 1
         if index % 7 == 2:
-            var bin_position: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28
+            var bin_position: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28 * free_side
             bin_position.y = 0.0
             if not _is_near_road_or_sidewalk(bin_position, 0.20) and not _is_inside_other_house(bin_position, house, 0.30):
                 _make_trash_bin(bin_position, metal, stone)
@@ -2822,6 +3065,33 @@ func _store_surface_image(tile: Image, texture_name: String, bump_scale: float) 
 
 
 func _create_generated_surface_textures() -> void:
+    # Seamless lime plaster with subtle, repeating pigment variation.
+    var plaster := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    for y in range(64):
+        for x in range(64):
+            var xf := float(x) * TAU / 64.0
+            var yf := float(y) * TAU / 64.0
+            var grain := sin(xf * 7.0 + yf * 3.0) * 0.025
+            grain += cos(xf * 11.0 - yf * 5.0) * 0.016
+            grain += sin(xf * 17.0 + yf * 13.0) * 0.008
+            var value := clampf(0.78 + grain, 0.70, 0.86)
+            plaster.set_pixel(x, y, Color(value, value * 0.985, value * 0.95, 1.0))
+    _store_surface_image(plaster, "plaster", 0.10)
+
+    # Seamless staggered terracotta roof tiles, with real mortar joints.
+    var terracotta := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    for y in range(64):
+        var row := floori(float(y) / 16.0)
+        var offset := 16 if row % 2 == 1 else 0
+        for x in range(64):
+            var local_x := posmod(x + offset, 32)
+            var local_y := posmod(y, 16)
+            var joint := local_x <= 1 or local_x >= 30 or local_y <= 1 or local_y >= 14
+            var tile_seed := posmod(row * 7 + floori(float(x) / 32) * 5, 4)
+            var colors: Array[Color] = [Color("#844b3a"), Color("#985943"), Color("#a3664b"), Color("#754236")]
+            terracotta.set_pixel(x, y, Color("#473a34") if joint else colors[tile_seed])
+    _store_surface_image(terracotta, "terracotta", 0.16)
+
     # Periodic deterministic tiles: asphalt grain, staggered paving slabs and
     # subtle canvas weave. This adds no external assets or runtime draw calls.
     var asphalt := Image.create(64, 64, false, Image.FORMAT_RGBA8)
@@ -2889,13 +3159,15 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
         "paving":
             material.uv1_scale = Vector3(0.52, 0.52, 0.52)
         "terracotta":
-            material.uv1_scale = Vector3(0.30, 0.30, 0.30)
+            material.uv1_scale = Vector3(0.78, 0.78, 0.78)
         "plaster":
-            material.uv1_scale = Vector3(0.24, 0.24, 0.24)
+            material.uv1_scale = Vector3(0.64, 0.64, 0.64)
         "fabric":
-            material.uv1_scale = Vector3(0.36, 0.36, 0.36)
+            material.uv1_scale = Vector3(0.58, 0.58, 0.58)
+        "brick":
+            material.uv1_scale = Vector3(0.76, 0.76, 0.76)
         _:
-            material.uv1_scale = Vector3(0.28, 0.28, 0.28)
+            material.uv1_scale = Vector3(0.42, 0.42, 0.42)
     if surface_normal_textures.has(texture_name):
         material.normal_enabled = true
         material.normal_texture = surface_normal_textures[texture_name] as Texture2D
@@ -2956,8 +3228,10 @@ func _roof_surface_mat(color: Color) -> StandardMaterial3D:
     material.albedo_texture = surface_textures.get("terracotta") as Texture2D
     material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
     material.texture_repeat = true
-    material.uv1_triplanar = false
-    material.uv1_scale = Vector3(0.32, 0.32, 1.0)
+    material.uv1_triplanar = true
+    material.uv1_world_triplanar = true
+    material.uv1_triplanar_sharpness = 10.0
+    material.uv1_scale = Vector3(0.78, 0.78, 0.78)
     _surface_material_cache[key] = material
     return material
 

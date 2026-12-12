@@ -369,7 +369,6 @@ func _run() -> void:
         return
     var paving_joint := paving_image.get_pixel(0, 0)
     var paving_slab := paving_image.get_pixel(4, 4)
-    var roof_sample := roof_image.get_pixel(8, 8)
     if paving_slab.r < 0.50 or absf(paving_slab.r - paving_slab.g) > 0.07 or absf(paving_slab.g - paving_slab.b) > 0.12:
         push_error("Paving texels are not neutral concrete-grey.")
         quit(1)
@@ -378,8 +377,16 @@ func _run() -> void:
         push_error("Generated paving is missing its visible slab/joint pattern.")
         quit(1)
         return
-    if roof_sample.r <= roof_sample.g + 0.08:
-        push_error("Terracotta roof atlas tile no longer contains the expected warm roof colour.")
+    # Test a broad region instead of a single atlas pixel: a sample can land
+    # on a dark tile joint even when the surrounding roof tile is correct.
+    var roof_warm_samples := 0
+    for y in range(roof_image.get_height()):
+        for x in range(roof_image.get_width()):
+            var roof_sample := roof_image.get_pixel(x, y)
+            if roof_sample.r > roof_sample.g + 0.08 and roof_sample.r > roof_sample.b + 0.04:
+                roof_warm_samples += 1
+    if roof_warm_samples < 256:
+        push_error("Terracotta roof atlas tile no longer contains enough warm roof texels. samples=%d" % roof_warm_samples)
         quit(1)
         return
 

@@ -113,6 +113,11 @@ func _run() -> void:
         push_error("The map placement audit did not include the expected parking/ambulance vehicles.")
         quit(1)
         return
+    var placement_categories: Dictionary = layout_audit.get("category_counts", {})
+    if int(placement_categories.get("flowerbed", 0)) < 15 or int(placement_categories.get("playground", 0)) != 1:
+        push_error("Flowerbed/playground placement registration is incomplete.")
+        quit(1)
+        return
     var light_supports: int = world.get_tree().get_nodes_in_group("street_light_support").size()
     var signal_supports: int = world.get_tree().get_nodes_in_group("traffic_light_support").size()
     if light_supports < 40 or signal_supports < 20:

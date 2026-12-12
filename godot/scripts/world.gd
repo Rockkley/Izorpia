@@ -1083,10 +1083,13 @@ func _build_park(center: Vector2) -> void:
     var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -10.0, 10.0, 20.0]:
+            # Reserve the southwest corner for the playground footprint.
+            if side < 0.0 and is_equal_approx(offset, -20.0):
+                continue
             var bed_root := Node3D.new()
             bed_root.name = "ParkFlowerBed_%s_%s" % [str(int(side)), str(int(offset))]
             bed_root.position = Vector3(side * 23.0, 0.0, offset)
-            _register_level_prop(bed_root, Vector2(2.4, 3.8), "park")
+            _register_level_prop(bed_root, Vector2(2.4, 3.8), "flowerbed")
             root.add_child(bed_root)
             _box(bed_root, Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
             _box(bed_root, Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
@@ -1107,7 +1110,7 @@ func _build_park(center: Vector2) -> void:
     playground.name = "ParkPlayground"
     playground.position = Vector3(-21.0, 0.0, -21.0)
     playground.add_to_group("park_playground")
-    _register_level_prop(playground, Vector2(9.0, 8.0), "park")
+    _register_level_prop(playground, Vector2(9.0, 8.0), "playground")
     root.add_child(playground)
     _box(playground, Vector3(0.0, 0.10, 0.0), Vector3(9.0, 0.16, 8.0), _mat(Color("#8d806c")), "PlaygroundRubberFloor")
     var play_metal := _mat(Color("#435b5a"), 0.5, 0.45)
@@ -2307,6 +2310,17 @@ func _is_park_path_overlap(position: Vector3, footprint: Vector2, clearance: flo
     )
 
 
+func _is_park_playground_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.12) -> bool:
+    var local_x := position.x - 54.0
+    var local_z := position.z - 54.0
+    var half_x := footprint.x * 0.5 + clearance
+    var half_z := footprint.y * 0.5 + clearance
+    return (
+        _intervals_overlap(local_x - half_x, local_x + half_x, -25.5, -16.5)
+        and _intervals_overlap(local_z - half_z, local_z + half_z, -25.0, -17.0)
+    )
+
+
 func _register_level_prop(root: Node3D, footprint: Vector2, category: String) -> void:
     root.add_to_group("map_placed_prop")
     root.set_meta("placement_footprint", footprint)
@@ -2315,7 +2329,7 @@ func _register_level_prop(root: Node3D, footprint: Vector2, category: String) ->
 
 func get_level_layout_audit() -> Dictionary:
     var violations: Array[String] = []
-    var category_counts: Dictionary = {"street": 0, "park": 0}
+    var category_counts: Dictionary = {"street": 0, "park": 0, "flowerbed": 0, "playground": 0}
     var prop_nodes := get_tree().get_nodes_in_group("map_placed_prop")
     for value in prop_nodes:
         var prop := value as Node3D
@@ -2331,8 +2345,16 @@ func get_level_layout_audit() -> Dictionary:
         if category == "street" and _footprint_near_road_or_sidewalk(
                 prop.global_position, footprint, prop.global_rotation.y, 0.12):
             violations.append("%s intersects a carriageway, curb or sidewalk" % prop.name)
-        elif category == "park" and _is_park_path_overlap(prop.global_position, footprint):
+        elif category != "street" and category != "unknown" and _is_park_path_overlap(prop.global_position, footprint):
             violations.append("%s blocks a park path or plaza" % prop.name)
+        if category == "park" and _is_park_flowerbed_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps a park flowerbed" % prop.name)
+        if category == "park" and _is_park_playground_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps the playground clearance zone" % prop.name)
+        if category == "flowerbed" and _is_park_playground_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps the playground" % prop.name)
+        if category == "playground" and _is_park_flowerbed_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps a park flowerbed" % prop.name)
 
         if category == "street":
             for house_value in get_tree().get_nodes_in_group("city_house"):
@@ -2380,6 +2402,8 @@ func get_level_layout_audit() -> Dictionary:
                 violations.append("%s blocks a park path or plaza" % tree_root.name)
             if _is_park_flowerbed_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
                 violations.append("%s overlaps a park flowerbed" % tree_root.name)
+            if _is_park_playground_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
+                violations.append("%s overlaps the playground" % tree_root.name)
 
     return {
         "valid": violations.is_empty(),

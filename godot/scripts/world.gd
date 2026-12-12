@@ -18,7 +18,8 @@ const LAMP_LOCAL_LIGHT_BUDGET := 20
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
-const STATIC_CHUNK_SIZE := 54.0
+// Larger spatial batches offset the garage/park geometry increase while retaining per-quarter culling.
+const STATIC_CHUNK_SIZE := 72.0
 const STATIC_INITIAL_RADIUS := 78.0
 const STATIC_INITIAL_LOD_BUDGET := 96
 const ROTATION_BASE_TIME := 0.36

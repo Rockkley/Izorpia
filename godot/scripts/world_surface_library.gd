@@ -257,7 +257,9 @@ func make_roof_surface_material(color: Color) -> StandardMaterial3D:
     var key := "roof_uv|%s" % color.to_html(true)
     if _surface_material_cache.has(key):
         return _surface_material_cache[key] as StandardMaterial3D
-    var material := make_material(color, 0.88) as StandardMaterial3D
+    # A roof is a specialized material. Never mutate the shared generic-material
+    # cache: other geometry may still hold the cached object by reference.
+    var material := (make_material(color, 0.88) as StandardMaterial3D).duplicate() as StandardMaterial3D
     _apply_surface_texture(material, "terracotta")
     _surface_material_cache[key] = material
     return material

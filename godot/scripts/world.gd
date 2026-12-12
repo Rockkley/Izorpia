@@ -375,6 +375,10 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float glasses_blur = 0.0;
 uniform float glasses_blur_scale = 0.42;
+uniform vec3 player_world_position = vec3(0.0);
+uniform float glasses_start_distance = 7.0;
+uniform float glasses_full_blur_distance = 34.0;
+uniform float glasses_max_mix = 0.62;
 uniform float depth_blur_start = 48.0;
 uniform float depth_blur_end = 75.0;
 uniform float boundary_haze_strength = 0.055;
@@ -390,7 +394,10 @@ void fragment() {
     vec2 ndc_xy = SCREEN_UV * 2.0 - 1.0;
     vec4 view_position = INV_PROJECTION_MATRIX * vec4(ndc_xy, raw_depth, 1.0);
     vec3 view_position_xyz = view_position.xyz / max(abs(view_position.w), 0.000001);
+    vec4 world_position_h = INV_VIEW_MATRIX * vec4(view_position_xyz, 1.0);
+    vec3 world_position = world_position_h.xyz / max(abs(world_position_h.w), 0.000001);
     float view_distance = length(view_position_xyz);
+    float player_distance = distance(world_position, player_world_position);
     float depth_valid = step(0.000001, raw_depth);
 
     // Radial view-space distance keeps the horizon treatment stable across the frame.
@@ -401,12 +408,17 @@ void fragment() {
         view_distance
     );
     progressive_depth_blur = pow(progressive_depth_blur, 1.0);
-    // Glasses OFF is an intentional, clearly visible optical defocus effect.
-    // Start close enough to affect the playable scene, not only the far skyline.
-    float glasses_field = smoothstep(3.0, 14.0, view_distance);
+    // Glasses OFF uses distance from the player, not from the camera.
+    // The character and nearby ground stay sharp; blur ramps up gradually
+    // as world geometry gets farther from the player.
+    float glasses_field = smoothstep(
+        glasses_start_distance,
+        glasses_full_blur_distance,
+        player_distance
+    );
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
     float distance_blur_mix = progressive_depth_blur * 0.34;
-    float glasses_distance_mix = glasses_field * glasses_amount * 0.92;
+    float glasses_distance_mix = glasses_field * glasses_amount * glasses_max_mix;
     float blur_mix = clamp(max(distance_blur_mix, glasses_distance_mix), 0.0, 0.70);
     blur_mix *= depth_valid;
 
@@ -418,9 +430,9 @@ void fragment() {
     // Sample the screen's generated mip chain once. This is a stable low-pass
     // blur; directional offset taps caused temporal shimmering and strobing.
     float blur_lod = clamp(
-        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 2.4),
+        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 1.85),
         0.0,
-        2.20
+        1.85
     );
     vec3 center = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
     vec3 softened = textureLod(screen_texture, SCREEN_UV, blur_lod).rgb;
@@ -442,6 +454,10 @@ void fragment() {
     # returns null for shader defaults until a value is assigned.
     post_effect_material.set_shader_parameter("night_amount", 0.0)
     post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
+    post_effect_material.set_shader_parameter("player_world_position", Vector3.ZERO)
+    post_effect_material.set_shader_parameter("glasses_start_distance", 7.0)
+    post_effect_material.set_shader_parameter("glasses_full_blur_distance", 34.0)
+    post_effect_material.set_shader_parameter("glasses_max_mix", 0.62)
     post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
     post_effect_material.set_shader_parameter("depth_blur_end", 75.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
@@ -480,6 +496,7 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
+        post_effect_material.set_shader_parameter("player_world_position", player.global_position)
         post_effect_material.set_shader_parameter("depth_blur_start", 44.0)
         post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
 

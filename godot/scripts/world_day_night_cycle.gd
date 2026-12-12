@@ -2,7 +2,12 @@ class_name WorldDayNightCycle
 extends Node
 
 const LIGHTING_UPDATE_INTERVAL := 0.35
-const LAMP_LOCAL_LIGHT_BUDGET := 20
+# Godot Mobile supports at most eight OmniLights affecting one mesh resource.
+# Keep one slot in reserve for any independent local source in a scene.
+const MOBILE_MAX_OMNI_LIGHTS_PER_MESH := 8
+const RESERVED_OMNI_LIGHTS_PER_MESH := 1
+const ACCENT_LOCAL_LIGHT_BUDGET := 2
+const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - RESERVED_OMNI_LIGHTS_PER_MESH - ACCENT_LOCAL_LIGHT_BUDGET
 
 var clock_hours := 9.0
 var daylight_level := 1.0
@@ -156,21 +161,21 @@ func update_visual_state(delta: float) -> void:
         var lamp := ranked_lamps[lamp_index]["light"] as OmniLight3D
         lamp.light_energy = 1.85 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
 
-    var accent_distances: Array[float] = []
+    var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:
         if is_instance_valid(light):
-            accent_distances.append(light.global_position.distance_to(_player.global_position))
-    accent_distances.sort()
-    var active_accent_distance := 0.0
-    if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(2, accent_distances.size() - 1)]
-    for light in _accent_lights:
-        if not is_instance_valid(light):
-            continue
-        var distance_to_player := light.global_position.distance_to(_player.global_position)
+            ranked_accents.append({
+                "light": light,
+                "distance": light.global_position.distance_to(_player.global_position)
+            })
+    ranked_accents.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        return float(a["distance"]) < float(b["distance"])
+    )
+    for accent_index in range(ranked_accents.size()):
+        var light := ranked_accents[accent_index]["light"] as OmniLight3D
         var source_energy := float(light.get_meta("night_energy", 0.0))
         light.light_energy = (
-            source_energy * night if distance_to_player <= active_accent_distance + 0.01 else 0.0
+            source_energy * night if accent_index < ACCENT_LOCAL_LIGHT_BUDGET else 0.0
         )
 
     if _lamp_glow_material != null:

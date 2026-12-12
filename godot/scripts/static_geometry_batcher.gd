@@ -1,0 +1,268 @@
+class_name StaticGeometryBatcher
+extends Node3D
+
+signal progress_requested(message: String, progress: float)
+signal diagnostic_event_requested(event_name: String, data: Dictionary)
+
+const CHUNK_SIZE := 72.0
+const INITIAL_RADIUS := 78.0
+const INITIAL_LOD_BUDGET := 96
+
+var player: PlayerController
+var static_batch_count := 0
+var static_shadow_batch_count := 0
+var initial_batch_count := 0
+var merge_complete := false
+var merge_total_groups := 0
+var merge_started_usec := 0
+var lod_generated_meshes := 0
+var lod_generated_levels := 0
+var lod_source_triangles := 0
+var lod_reduced_triangles := 0
+
+var _registered_meshes: Array[MeshInstance3D] = []
+var _lod_mesh_cache: Dictionary = {}
+
+
+func configure(target_player: PlayerController) -> void:
+    player = target_player
+
+
+func register_mesh(instance: MeshInstance3D) -> void:
+    if is_instance_valid(instance):
+        _registered_meshes.append(instance)
+
+
+func get_registered_mesh_count() -> int:
+    return _registered_meshes.size()
+
+
+func combine_initial() -> Dictionary:
+    merge_started_usec = Time.get_ticks_usec()
+    static_batch_count = 0
+    static_shadow_batch_count = 0
+    var groups: Dictionary = {}
+    var processed_meshes := 0
+    var total_meshes := _registered_meshes.size()
+
+    for instance in _registered_meshes:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+        if instance.has_meta("preserve_runtime") and bool(instance.get_meta("preserve_runtime")):
+            continue
+        var material: Material = instance.material_override
+        if material == null:
+            continue
+
+        var chunk_x := floori(instance.global_position.x / CHUNK_SIZE)
+        var chunk_z := floori(instance.global_position.z / CHUNK_SIZE)
+        var key := "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+        var origin := Vector3(
+            float(chunk_x) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+            0.0,
+            float(chunk_z) * CHUNK_SIZE + CHUNK_SIZE * 0.5
+        )
+        if not groups.has(key):
+            groups[key] = {
+                "instances": [],
+                "origin": origin,
+                "material": material
+            }
+        var group: Dictionary = groups[key]
+        var instances: Array = group["instances"]
+        instances.append(instance)
+        group["instances"] = instances
+        processed_meshes += 1
+        if processed_meshes % 1024 == 0:
+            await get_tree().process_frame
+
+    _registered_meshes.clear()
+    merge_total_groups = groups.size()
+    var sorted_groups: Array = []
+    for group_key in groups.keys():
+        var group: Dictionary = groups[group_key]
+        sorted_groups.append({
+            "key": String(group_key),
+            "distance": _chunk_distance_to_player(group)
+        })
+    sorted_groups.sort_custom(
+        func(a: Dictionary, b: Dictionary) -> bool:
+            return float(a["distance"]) < float(b["distance"])
+    )
+
+    var remaining_groups: Dictionary = {}
+    var initial_group_count := 0
+    for entry in sorted_groups:
+        var group_key := String(entry["key"])
+        var group: Dictionary = groups[group_key]
+        if float(entry["distance"]) <= INITIAL_RADIUS:
+            var generate_initial_lod := lod_generated_meshes < INITIAL_LOD_BUDGET
+            _merge_static_group(group_key, group, generate_initial_lod)
+            initial_group_count += 1
+            if initial_group_count % 8 == 0:
+                progress_requested.emit("Подготовка ближайших кварталов...", 0.95)
+                await get_tree().process_frame
+        else:
+            remaining_groups[group_key] = group
+
+    initial_batch_count = static_batch_count
+    print("STATIC_INITIAL_READY batches=%d total_groups=%d remaining_groups=%d source_meshes=%d lod_meshes=%d lod_budget=%d" % [
+        initial_batch_count, merge_total_groups, remaining_groups.size(), total_meshes,
+        lod_generated_meshes, INITIAL_LOD_BUDGET
+    ])
+    diagnostic_event_requested.emit("STATIC_INITIAL_READY", {
+        "batches": initial_batch_count,
+        "total_groups": merge_total_groups,
+        "remaining_groups": remaining_groups.size(),
+        "source_meshes": total_meshes,
+        "lod_meshes": lod_generated_meshes,
+        "lod_budget": INITIAL_LOD_BUDGET
+    })
+    if remaining_groups.is_empty():
+        merge_complete = true
+    return remaining_groups
+
+
+func finish_remaining(remaining_groups: Dictionary) -> void:
+    var sorted_groups: Array = []
+    for group_key in remaining_groups.keys():
+        var group: Dictionary = remaining_groups[group_key]
+        sorted_groups.append({
+            "key": String(group_key),
+            "distance": _chunk_distance_to_player(group)
+        })
+    sorted_groups.sort_custom(
+        func(a: Dictionary, b: Dictionary) -> bool:
+            return float(a["distance"]) < float(b["distance"])
+    )
+
+    var completed := 0
+    for entry in sorted_groups:
+        var group_key := String(entry["key"])
+        _merge_static_group(group_key, remaining_groups[group_key], false)
+        completed += 1
+        if completed % 2 == 0:
+            await get_tree().process_frame
+
+    merge_complete = true
+    var elapsed := float(Time.get_ticks_usec() - merge_started_usec) / 1000000.0
+    print("STATIC_MERGE_COMPLETE batches=%d shadow_batches=%d lod_meshes=%d lod_levels=%d seconds=%.2f" % [
+        static_batch_count, static_shadow_batch_count, lod_generated_meshes,
+        lod_generated_levels, elapsed
+    ])
+    diagnostic_event_requested.emit("STATIC_MERGE_COMPLETE", {
+        "batches": static_batch_count,
+        "shadow_batches": static_shadow_batch_count,
+        "lod_meshes": lod_generated_meshes,
+        "lod_levels": lod_generated_levels,
+        "seconds": elapsed
+    })
+
+
+func _mesh_triangle_count(source_mesh: Mesh) -> int:
+    var triangle_count := 0
+    for surface_index in source_mesh.get_surface_count():
+        var arrays: Array = source_mesh.surface_get_arrays(surface_index)
+        if arrays.is_empty():
+            continue
+        var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+        if not indices.is_empty():
+            triangle_count += int(indices.size() / 3)
+        else:
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            triangle_count += int(vertices.size() / 3)
+    return triangle_count
+
+
+func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
+    var cache_key := source_mesh.get_instance_id()
+    if _lod_mesh_cache.has(cache_key):
+        return _lod_mesh_cache[cache_key] as Mesh
+
+    var source_triangles := _mesh_triangle_count(source_mesh)
+    if source_triangles < 512:
+        _lod_mesh_cache[cache_key] = source_mesh
+        return source_mesh
+
+    var import_mesh := ImporterMesh.new()
+    for surface_index in source_mesh.get_surface_count():
+        import_mesh.add_surface(
+            Mesh.PRIMITIVE_TRIANGLES,
+            source_mesh.surface_get_arrays(surface_index),
+            [],
+            {},
+            source_mesh.surface_get_material(surface_index)
+        )
+    import_mesh.generate_lods(25.0, 60.0, [])
+
+    var generated_levels := 0
+    var reduced_triangles := 0
+    for surface_index in import_mesh.get_surface_count():
+        var surface_lod_count := import_mesh.get_surface_lod_count(surface_index)
+        generated_levels += surface_lod_count
+        if surface_lod_count > 0:
+            var lowest_lod := import_mesh.get_surface_lod_indices(
+                surface_index, surface_lod_count - 1
+            )
+            reduced_triangles += int(lowest_lod.size() / 3)
+
+    if generated_levels == 0:
+        _lod_mesh_cache[cache_key] = source_mesh
+        return source_mesh
+
+    var lod_mesh: Mesh = import_mesh.get_mesh()
+    _lod_mesh_cache[cache_key] = lod_mesh
+    lod_generated_meshes += 1
+    lod_generated_levels += generated_levels
+    lod_source_triangles += source_triangles
+    lod_reduced_triangles += reduced_triangles
+    return lod_mesh
+
+
+func _chunk_distance_to_player(group: Dictionary) -> float:
+    var origin: Vector3 = group["origin"]
+    var half_extent := CHUNK_SIZE * 0.5
+    var dx := maxf(absf(player.global_position.x - origin.x) - half_extent, 0.0)
+    var dz := maxf(absf(player.global_position.z - origin.z) - half_extent, 0.0)
+    return Vector2(dx, dz).length()
+
+
+func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true) -> void:
+    var builder := SurfaceTool.new()
+    builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var material: Material = group["material"]
+    builder.set_material(material)
+    var origin: Vector3 = group["origin"]
+    var inverse_origin := Transform3D(Basis(), origin).affine_inverse()
+    var source_instances: Array = group["instances"]
+
+    for instance in source_instances:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+        var source_mesh: Mesh = instance.mesh
+        var local_transform: Transform3D = inverse_origin * instance.global_transform
+        for surface_index in source_mesh.get_surface_count():
+            builder.append_from(source_mesh, surface_index, local_transform)
+        instance.queue_free()
+
+    var merged_mesh := builder.commit()
+    if merged_mesh == null or merged_mesh.get_surface_count() == 0:
+        return
+    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if generate_lod else merged_mesh
+    var batch := MeshInstance3D.new()
+    batch.name = "StaticMergedBatch_%s" % key
+    batch.mesh = optimized_mesh
+    batch.layers = 1
+    batch.add_to_group("static_merged_batch")
+    batch.material_override = material
+    batch.set_meta("background_lod_deferred", not generate_lod)
+    batch.position = origin
+    batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    batch.visibility_range_end = 0.0
+    batch.visibility_range_end_margin = 0.0
+    batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+    batch.lod_bias = 0.75
+    batch.set_meta("static_shadow_batch", true)
+    add_child(batch)
+    static_batch_count += 1
+    static_shadow_batch_count += 1

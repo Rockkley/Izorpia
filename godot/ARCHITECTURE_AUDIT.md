@@ -16,7 +16,7 @@ A concrete cross-project dependency remains: `.github/workflows/godot-android.ym
 
 | Priority | Area | Finding | Consequence |
 |---|---|---|---|
-| Critical | `world.gd` | Initially 3,465 lines / 104 functions; it handled world creation, materials, lighting, camera, interactions, post-processing, diagnostics and static mesh batching. | A change in one subsystem could affect unrelated gameplay systems. |
+| Critical | `world.gd` | Initially 3,465 lines / 104 functions. After extracting five independent subsystems it is 2,596 lines / 87 functions; remaining world generation and bootstrap responsibilities are still large. | A change in one subsystem could affect unrelated gameplay systems. |
 | High | `player.gd` | 661 lines; movement, frame extraction, animation state, sprite presentation, shadow proxy and flashlight aiming live together. | Animation fixes can accidentally alter locomotion or light placement. |
 | High | `hud.gd` | 676 lines; builds every control and calls concrete `WorldController` and `PlayerController` methods directly. | UI and world implementation are coupled; replacing either side becomes expensive. |
 | High | Runtime smoke test | The test reads internal fields and calls private methods by string. | Renaming or moving implementation details requires broad test edits; some checks validate structure rather than rendered output. |
@@ -44,6 +44,14 @@ The panorama now lives in `DistantCityPanorama` (`distant_city_panorama.gd`). It
 
 Camera creation, orbit interpolation, movement-aware following, pitch, height and perspective are now owned by `WorldCameraRig` (`world_camera_rig.gd`). It receives a typed player reference and has no dependency on `WorldController`. The world controller retains a small forwarding API for the HUD, while post-processing attaches to the camera instance exposed by the rig.
 
+### World interaction service
+
+Target registration, nearest-facing-target detection, highlight visibility and action dispatch now live in `WorldInteractionService` (`world_interaction_service.gd`). It owns its indicator material/mesh and emits availability/message signals. The world controller no longer scans interaction targets or contains the action switch; HUD notification is wired at setup through signal connections.
+
+### Static geometry and LOD
+
+Registration, material/chunk grouping, near-field merge, deferred distant merge and mesh LOD generation now live in `StaticGeometryBatcher` (`static_geometry_batcher.gd`). It receives a player reference and emits progress/diagnostic signals; it has no reference to `WorldController`. The world builder registers new static meshes through one explicit method.
+
 ### Day/night and local lighting
 
 Clock progression, sunlight, ambient transition, street-light activation, accent lights, window/sign emission, traffic-signal phases and player local fill now live in `WorldDayNightCycle` (`world_day_night_cycle.gd`). It is configured with explicit references and does not call back into `WorldController`.
@@ -52,21 +60,19 @@ The world controller retains a small public compatibility surface for the HUD an
 
 ### Architecture guardrails
 
-The runtime smoke test now checks that the extracted panorama, surface library, day/night cycle and camera rig scripts do not reference `WorldController` or use a dynamic `world.call(...)` back-channel. It also places a 3,100-line ceiling on `world.gd` so the monolith cannot silently grow back while further extraction is pending. The camera extraction reduced the controller to roughly 2,900 lines.
+The runtime smoke test now checks that the panorama, surface library, day/night cycle, camera rig, interaction service and static batcher do not reference `WorldController` or use a dynamic `world.call(...)` back-channel. It verifies that the batcher is active and places a 3,100-line ceiling on `world.gd`; the controller is now 2,596 lines / 87 functions.
 
 ## Remaining architecture debt
 
 This is a meaningful first refactoring pass, not a claim that every god object has been eliminated.
 
 1. **World generation still belongs to `WorldController`.** Terrain, roads, residential blocks, houses, park, hospital, props, trees, street lights and traffic lights should be split into small builders with explicit inputs and outputs. A likely division is `TerrainBuilder`, `CityBlockBuilder`, `BuildingFactory`, `StreetFurnitureFactory` and `StreetLightingBuilder`.
-2. **Static mesh batching and LOD remain in `world.gd`.** Move registration, grouping, LOD generation and merge scheduling into a `StaticGeometryBatcher`. It should accept mesh instances and a player position, not know about HUD or game rules.
-3. **Interaction lookup and action dispatch remain in `world.gd`.** Move target scanning, highlight state and action handling into `WorldInteractionService`; expose signals for availability and messages rather than calling HUD methods from world logic.
-4. **Player movement and presentation remain combined.** A dedicated animation/presentation controller should consume movement/facing state and own sprite-sheet loading, frame selection and flashlight visual anchoring.
-5. **HUD still depends on concrete game classes.** Replace direct implementation calls with a small command/signal contract. Keep UI construction separate from input routing and touch layout.
-6. **Diagnostics should consume a typed snapshot/provider contract.** The logger should not need an arbitrary world node or dynamic method name.
-7. **Tests should move away from private implementation details.** Add public read-only diagnostics for the stable behaviors under test. Keep a smaller number of scene-level integration tests for actual end-to-end wiring.
-8. **Character assets should become a deliberate shared asset package or be vendored into the Godot project.** Avoid a CI copy from another app's source tree.
-9. **Clarify repository entry points.** Root README should explain the two projects and point to the Godot README/workflow when that is the intended target.
+2. **Player movement and presentation remain combined.** A dedicated animation/presentation controller should consume movement/facing state and own sprite-sheet loading, frame selection and flashlight visual anchoring.
+3. **HUD still depends on concrete game classes.** Replace direct implementation calls with a small command/signal contract. Keep UI construction separate from input routing and touch layout.
+4. **Diagnostics should consume a typed snapshot/provider contract.** The logger should not need an arbitrary world node or dynamic method name.
+5. **Tests should move away from private implementation details.** Add public read-only diagnostics for the stable behaviors under test. Keep a smaller number of scene-level integration tests for actual end-to-end wiring.
+6. **Character assets should become a deliberate shared asset package or be vendored into the Godot project.** Avoid a CI copy from another app's source tree.
+7. **Clarify repository entry points.** Root README should explain the two projects and point to the Godot README/workflow when that is the intended target.
 
 ## Refactoring policy
 

@@ -1260,7 +1260,7 @@ func _build_public_parking(center: Vector2) -> void:
     for row in [-1.0, 1.0]:
         for column in range(5):
             var x := -6.0 + float(column) * 3.0
-            var z := row * 6.8
+            var z: float = float(row) * 6.8
             _add_city_parking_bay(root, Vector3(x, 0.11, z), Vector2(2.8, 5.4), lines)
             if slot % 3 != 1:
                 _build_parked_vehicle(root, Vector3(x, 0.0, z), car_colors[slot % car_colors.size()], slot)
@@ -3065,6 +3065,7 @@ func _create_generated_surface_textures() -> void:
 
     # Seamless staggered terracotta roof tiles, with real mortar joints.
     var terracotta := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+    var terracotta_colors: Array[Color] = [Color("#844b3a"), Color("#985943"), Color("#a3664b"), Color("#754236")]
     for y in range(64):
         var row := floori(float(y) / 16.0)
         var offset := 16 if row % 2 == 1 else 0
@@ -3073,8 +3074,7 @@ func _create_generated_surface_textures() -> void:
             var local_y := posmod(y, 16)
             var joint := local_x <= 1 or local_x >= 30 or local_y <= 1 or local_y >= 14
             var tile_seed := posmod(row * 7 + floori(float(x) / 32) * 5, 4)
-            var colors: Array[Color] = [Color("#844b3a"), Color("#985943"), Color("#a3664b"), Color("#754236")]
-            terracotta.set_pixel(x, y, Color("#473a34") if joint else colors[tile_seed])
+            terracotta.set_pixel(x, y, Color("#473a34") if joint else terracotta_colors[tile_seed])
     _store_surface_image(terracotta, "terracotta", 0.16)
 
     # Periodic deterministic tiles: asphalt grain, staggered paving slabs and

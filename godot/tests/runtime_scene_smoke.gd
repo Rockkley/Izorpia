@@ -194,14 +194,23 @@ func _run() -> void:
         return
     var pool_shader_code: String = lamp_pool_material.shader.code
     var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
+    var first_pool_world_transform: Transform3D = lamp_pool.global_transform * first_pool_transform
     var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
-    print("LAMP_POOL_AUDIT y=%.4f plane_x=%.2f has_radial_peak=%s" % [
-        first_pool_transform.origin.y,
-        pool_plane.size.x if pool_plane != null else -1.0,
-        pool_shader_code.contains("0.36")
-    ])
-    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y < 0.085 or first_pool_transform.origin.y > 0.10 or pool_plane.size.x < 11.5:
+    var pool_bounds: AABB = lamp_pool.multimesh.custom_aabb
+    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_world_transform.origin.y < 0.085 or first_pool_world_transform.origin.y > 0.10 or pool_plane.size.x < 11.5:
         push_error("Streetlamp ground glow is buried below the sidewalk or too high/narrow.")
+        quit(1)
+        return
+    if not pool_bounds.has_point(first_pool_transform.origin + Vector3(-6.0, 0.0, -6.0)) or not pool_bounds.has_point(first_pool_transform.origin + Vector3(6.0, 0.0, 6.0)):
+        push_error("Streetlamp MultiMesh culling bounds do not contain the full footprint of its instances.")
+        quit(1)
+        return
+    for pool_index in range(lamp_pool.multimesh.instance_count):
+        var pool_origin: Vector3 = lamp_pool.multimesh.get_instance_transform(pool_index).origin
+        if not pool_bounds.has_point(pool_origin):
+            push_error("Streetlamp MultiMesh culling bounds exclude instance %d." % pool_index)
+            quit(1)
+            return
         quit(1)
         return
     if active_lamp_points != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:

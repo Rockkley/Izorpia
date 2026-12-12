@@ -2086,12 +2086,20 @@ void fragment() {
         # was below them, hiding lamp pools on pedestrian surfaces.
         multi.set_instance_transform(i, Transform3D(
             Basis.IDENTITY,
-            Vector3(p.x, 0.095, p.y)
+            Vector3(p.x, 0.0, p.y)
         ))
+    # MultiMesh is culled as one object. Its default bounds do not cover
+    # instances distributed over the city, so the renderer can discard all
+    # 224 ground pools. Include every 12 m pool footprint in the local AABB.
+    multi.custom_aabb = AABB(
+        Vector3(-CITY_LIMIT - 6.0, -0.20, -CITY_LIMIT - 6.0),
+        Vector3(CITY_LIMIT * 2.0 + 12.0, 0.40, CITY_LIMIT * 2.0 + 12.0)
+    )
 
     streetlamp_pool_instance = MultiMeshInstance3D.new()
     streetlamp_pool_instance.name = "StreetLampGroundGlowPools"
     streetlamp_pool_instance.multimesh = multi
+    streetlamp_pool_instance.position.y = 0.095
     streetlamp_pool_instance.material_override = streetlamp_pool_material
     streetlamp_pool_instance.layers = 1
     streetlamp_pool_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

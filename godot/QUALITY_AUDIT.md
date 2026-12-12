@@ -1,3 +1,10 @@
+# Izorpia quality audit — 1.12.0
+
+- Streetlamp floor glow uses an explicit city-wide MultiMesh custom AABB covering all 224 instances and their 12 m footprints. The runtime audit confirms every instance lies within those visibility bounds.
+- The shared ground-pool node provides the vertical offset; the effective world-space plane height is checked against the sidewalk top.
+- Mobile light budget, world-space floor receiver overlap checks, residential no-LOD policy, facade/roof texture and UV assertions remain enabled.
+- Headless CI verifies scene data, bounds and configuration. Final visual confirmation still requires an Android device using the Mobile renderer.
+
 # Izorpia quality audit — 1.11.9
 
 - Mobile local-light budgeting explicitly hides every inactive OmniLight; only the selected streetlamp/accent/signal candidates remain visible. The runtime audit verifies that inactive lights cannot occupy the light candidate list.

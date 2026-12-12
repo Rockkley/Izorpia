@@ -1,3 +1,10 @@
+## 1.12.0 — restore city-wide streetlamp ground pools
+
+- Added an explicit MultiMesh custom AABB covering all 224 streetlamp pools and their 12 m footprints. The previous MultiMesh relied on default bounds and could be culled as one object.
+- Moved the vertical offset to the MultiMeshInstance3D node so every pool is consistently positioned above the sidewalk, independent of instance transform packing.
+- Added runtime checks for the effective world-space height and coverage of all instance transforms by the MultiMesh culling bounds.
+- Retained the Mobile light budget, direct floor receiver checks, full-detail residential batching and post-merge texture/UV audits.
+
 ## 1.11.9 — enforce the mobile local-light budget
 
 - Inactive streetlamp, accent and traffic-signal OmniLights are now hidden, not merely assigned zero energy. The Mobile renderer receives only the selected local light candidates.

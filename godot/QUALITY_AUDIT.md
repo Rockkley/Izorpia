@@ -1,3 +1,14 @@
+# Rendering and architecture correction — 1.11.2
+
+- Asphalt, sidewalk, curb, lane paint and crosswalks now use an explicit Lambert + Schlick-GGX light-receiver profile. The material library's generic toon/non-specular preset remains unchanged for non-ground objects.
+- Surface texture/image creation and material caches moved to `WorldSurfaceLibrary`, which has no dependency on `WorldController`.
+- The 360-degree city backdrop is a separate `DistantCityPanorama`: more saturated facade/roof/vegetation colours, 40 rolling hills, smooth twilight/night tinting and per-window warm emission as night increases.
+- `WorldDayNightCycle` now owns the in-game clock, sun/ambient transition, streetlamp and accent-light activation, emissive windows/signs, traffic-signal phases and the player's local coloured fill. It receives typed references during setup and has no world-controller callback.
+- Runtime smoke tests verify material response on all five walkable hard-surface categories and verify panorama day/night parameters, lit-window shader and rolling landscape batch.
+- Architecture guardrails reject direct `WorldController` references or dynamic `world.call(...)` callbacks in the extracted components, and cap `world.gd` at 3,100 lines.
+- Remaining debt: procedural city generation, camera, interactions, static geometry batching, player animation and HUD contracts still need their own staged refactors. See `ARCHITECTURE_AUDIT.md`.
+- Headless parsing/smoke tests and Android export can be verified by CI. The final lighting balance, panorama composition, glow appearance, sustained FPS and thermal behaviour still require testing on the target handset.
+
 # Rendering correction — stable blur, road response and closer skyline (1.11.1)
 
 - Post-processing reads the screen texture through the generated linear mip chain and samples one depth-controlled LOD. There are no directional displaced taps, removing the strobing/ghost-like blur.

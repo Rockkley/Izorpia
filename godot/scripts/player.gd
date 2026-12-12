@@ -399,7 +399,6 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     var facing_step: float = heading_steps + flashlight_facing_steps
     var facing_angle: float = (facing_step - 1.0) * PI / 4.0
     var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
-    var right := Vector3(cos(facing_angle), 0.0, sin(facing_angle))
 
     var sway_yaw: float = sin(flashlight_sway_phase) * flashlight_sway_strength
     var sway_pitch: float = cos(flashlight_sway_phase * 2.0) * flashlight_sway_strength * 0.48
@@ -414,7 +413,7 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     # instead of placing it at a fixed point on the CharacterBody3D capsule.
     var hand_side: float = -1.0 if sprite.flip_h else 1.0
     var hand_anchor := Vector3(
-        hand_side * 0.21 + right.dot(Vector3(sway_side, 0.0, 0.0)) * 0.0,
+        hand_side * 0.21 + sway_side,
         -0.13 + body_bob,
         0.055
     )

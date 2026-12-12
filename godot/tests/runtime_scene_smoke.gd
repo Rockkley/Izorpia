@@ -160,6 +160,14 @@ func _run() -> void:
             return
         if lamp.light_energy > 0.01:
             active_lamp_points += 1
+            if not lamp.visible:
+                push_error("An active streetlamp is hidden from the Mobile renderer.")
+                quit(1)
+                return
+        elif lamp.visible:
+            push_error("An inactive streetlamp remains visible and can consume a Mobile light slot.")
+            quit(1)
+            return
     if lamp_material == null or not lamp_material.emission_enabled or lamp_material.emission_energy_multiplier < 3.5:
         push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
         quit(1)
@@ -202,11 +210,27 @@ func _run() -> void:
         var accent := accent_value as OmniLight3D
         if accent != null and accent.light_energy > 0.01:
             active_accent_points += 1
+            if not accent.visible:
+                push_error("An active accent light is hidden from the Mobile renderer.")
+                quit(1)
+                return
+        elif accent != null and accent.visible:
+            push_error("An inactive accent light remains visible in the Mobile light candidate list.")
+            quit(1)
+            return
     var active_signal_points := 0
     for signal_group in world.get("traffic_signal_groups"):
         var signal_light := signal_group.get("point_light") as OmniLight3D
         if signal_light != null and signal_light.light_energy > 0.01:
             active_signal_points += 1
+            if not signal_light.visible:
+                push_error("An active traffic-signal light is hidden from the Mobile renderer.")
+                quit(1)
+                return
+        elif signal_light != null and signal_light.visible:
+            push_error("An inactive traffic-signal light remains visible in the Mobile light candidate list.")
+            quit(1)
+            return
     if active_accent_points > WorldDayNightCycle.ACCENT_LOCAL_LIGHT_BUDGET or active_signal_points > WorldDayNightCycle.TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET:
         push_error("Accent or traffic-signal lights exceed their explicit mobile budgets. accents=%d signals=%d" % [
             active_accent_points, active_signal_points
@@ -231,6 +255,12 @@ func _run() -> void:
         push_error("Distant panorama remains dark during full daylight.")
         quit(1)
         return
+    for lamp_value in world_lamps:
+        var daylight_lamp := lamp_value as OmniLight3D
+        if daylight_lamp.visible or daylight_lamp.light_energy > 0.01:
+            push_error("Streetlamp OmniLights must be fully hidden during daylight.")
+            quit(1)
+            return
     world.set("world_time", saved_lighting_time)
     world.call("_update_sun", 1.0)
 

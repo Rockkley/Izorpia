@@ -1,3 +1,8 @@
+## 1.11.9 — enforce the mobile local-light budget
+
+- Inactive streetlamp, accent and traffic-signal OmniLights are now hidden, not merely assigned zero energy. The Mobile renderer receives only the selected local light candidates.
+- Runtime smoke tests now verify the exact active/inactive visibility state in both night and daytime conditions.
+
 ## 1.11.8 — correct mobile floor lighting and protect building textures
 
 - Raised the street-lamp ground projection above the sidewalk top; the old plane was below the sidewalk surface and was occluded there.

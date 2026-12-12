@@ -1645,6 +1645,7 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
     light.position = local_position
     light.light_color = color
     light.light_energy = 0.0
+    light.visible = false
     light.omni_range = light_range
     light.omni_attenuation = 1.45
     light.light_specular = 0.22
@@ -2028,6 +2029,7 @@ func _make_lamps() -> void:
         light.position = Vector3(0.64, 3.02, 0.0)
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
+        light.visible = false
         light.light_cull_mask = 1
         light.omni_range = 22.0
         light.omni_attenuation = 1.0
@@ -2172,6 +2174,7 @@ func _make_traffic_lights() -> void:
                     point_light.position = Vector3(0, 2.72, -0.42)
                     point_light.light_cull_mask = 1
                     point_light.light_energy = 0.0
+                    point_light.visible = false
                     point_light.omni_range = 4.2
                     point_light.omni_attenuation = 1.25
                     point_light.light_specular = 0.30

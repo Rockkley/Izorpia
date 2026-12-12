@@ -1,3 +1,8 @@
+# Izorpia quality audit — 1.11.9
+
+- Mobile local-light budgeting explicitly hides every inactive OmniLight; only the selected streetlamp/accent/signal candidates remain visible. The runtime audit verifies that inactive lights cannot occupy the light candidate list.
+- Previous 1.11.8 floor receiver, streetlamp pool height, residential texture/UV preservation and post-merge LOD checks remain active.
+
 # Izorpia quality audit — 1.11.8
 
 - Floor-light validation checks active streetlamp influence volumes and the player's flashlight beam against rendered floor geometry after static batching. This is stronger than checking light nodes, masks, energy and material settings alone; visual confirmation on the physical Android GPU is still required.

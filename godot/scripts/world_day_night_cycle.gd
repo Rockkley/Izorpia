@@ -162,7 +162,11 @@ func update_visual_state(delta: float) -> void:
     )
     for lamp_index in range(ranked_lamps.size()):
         var lamp := ranked_lamps[lamp_index]["light"] as OmniLight3D
-        lamp.light_energy = 2.35 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
+        # Hidden lights are removed from Mobile's per-mesh light candidate list.
+        # Zero energy alone leaves hundreds of visible Light3D nodes in the scene.
+        var lamp_is_active: bool = lamp_index < LAMP_LOCAL_LIGHT_BUDGET and night > 0.01
+        lamp.visible = lamp_is_active
+        lamp.light_energy = 2.35 * night if lamp_is_active else 0.0
 
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:
@@ -177,9 +181,9 @@ func update_visual_state(delta: float) -> void:
     for accent_index in range(ranked_accents.size()):
         var light := ranked_accents[accent_index]["light"] as OmniLight3D
         var source_energy := float(light.get_meta("night_energy", 0.0))
-        light.light_energy = (
-            source_energy * night if accent_index < ACCENT_LOCAL_LIGHT_BUDGET else 0.0
-        )
+        var accent_is_active: bool = accent_index < ACCENT_LOCAL_LIGHT_BUDGET and night > 0.01
+        light.visible = accent_is_active
+        light.light_energy = source_energy * night if accent_is_active else 0.0
 
     if _lamp_glow_material != null:
         _lamp_glow_material.emission_energy_multiplier = night * 3.8
@@ -275,12 +279,14 @@ func _update_traffic_signals(delta: float, night: float) -> void:
         var point_light := group["point_light"] as OmniLight3D
         var signal_position: Vector3 = group["position"]
         var is_near := is_instance_valid(point_light) and active_signal_ids.has(point_light.get_instance_id())
-        if is_instance_valid(point_light) and is_near:
-            point_light.light_color = (
-                Color("#48f08a") if green_on
-                else Color("#ffb52f") if amber_on
-                else Color("#ff3434")
-            )
-            point_light.light_energy = 0.72 * maxf(night, 0.28)
-        elif is_instance_valid(point_light):
-            point_light.light_energy = 0.0
+        if is_instance_valid(point_light):
+            point_light.visible = is_near
+            if is_near:
+                point_light.light_color = (
+                    Color("#48f08a") if green_on
+                    else Color("#ffb52f") if amber_on
+                    else Color("#ff3434")
+                )
+                point_light.light_energy = 0.72 * maxf(night, 0.28)
+            else:
+                point_light.light_energy = 0.0

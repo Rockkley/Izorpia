@@ -17,6 +17,7 @@ const STATIC_INITIAL_LOD_BUDGET := 96
 var player: PlayerController
 var camera: Camera3D
 var camera_rig: WorldCameraRig
+var interaction_service: WorldInteractionService
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
@@ -105,8 +106,6 @@ var _unit_box_mesh: BoxMesh
 var loading_hud: CanvasLayer
 var _world_initialized := false
 var _load_started_usec := 0
-var _interaction_scan_timer := 0.0
-var _current_interactable: Node3D
 
 func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
@@ -125,6 +124,17 @@ func _ready() -> void:
     loading_hud.layer = 2
     add_child(loading_hud)
     loading_hud.call("setup", player, self)
+
+    interaction_service = WorldInteractionService.new()
+    interaction_service.name = "WorldInteractionService"
+    add_child(interaction_service)
+    interaction_service.configure(player)
+    interaction_service.interaction_availability_changed.connect(
+        Callable(loading_hud, "set_interaction_available")
+    )
+    interaction_service.interaction_message_requested.connect(
+        Callable(loading_hud, "show_interaction_message")
+    )
     _set_loading_progress("Подготовка игры...", 0.01)
     await get_tree().process_frame
 
@@ -331,10 +341,8 @@ func _process(delta: float) -> void:
     if is_instance_valid(camera_rig):
         camera_rig.tick(delta)
     _update_distant_skyline()
-    _interaction_scan_timer += delta
-    if _interaction_scan_timer >= INTERACTION_SCAN_INTERVAL:
-        _interaction_scan_timer = 0.0
-        _refresh_interaction_target()
+    if is_instance_valid(interaction_service):
+        interaction_service.tick(delta)
     _update_post_process_parameters(delta)
 
 func _create_post_processing() -> void:
@@ -529,130 +537,23 @@ func set_camera_perspective(value: float) -> void:
 func get_camera_perspective() -> float:
     return camera_perspective_strength
 
-func _add_world_interactable(parent: Node3D, local_position: Vector3,
-        action_id: String, title: String, message: String, target: Node = null) -> void:
-    var marker := Node3D.new()
-    marker.name = "Interactable_" + action_id
-    marker.position = local_position
-    parent.add_child(marker)
-    marker.add_to_group("world_interactable")
-    marker.set_meta("action_id", action_id)
-    marker.set_meta("title", title)
-    marker.set_meta("message", message)
-    if target != null:
-        marker.set_meta("target", target)
-    var ring_material := _mat(Color("#9ce9a4"), 0.35, 0.0) as StandardMaterial3D
-    ring_material.emission_enabled = true
-    ring_material.emission = Color("#7dff9a")
-    ring_material.emission_energy_multiplier = 1.35
-    var ring_mesh := TorusMesh.new()
-    ring_mesh.inner_radius = 0.48
-    ring_mesh.outer_radius = 0.58
-    ring_mesh.rings = 8
-    ring_mesh.ring_segments = 16
-    var indicator := _mesh(parent, ring_mesh, local_position + Vector3(0.0, 0.09, 0.0), ring_material, "InteractionHighlight")
-    indicator.visible = false
-    indicator.set_meta("preserve_runtime", true)
-    marker.set_meta("indicator", indicator)
-
-
-func _find_nearby_interactable() -> Node3D:
-    if player == null:
-        return null
-    var facing_step: float = player.heading_steps + (4.0 if player.facing_backward else 0.0)
-    var facing_angle: float = (facing_step - 1.0) * PI / 4.0
-    var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
-    var nearest: Node3D
-    var nearest_distance := 3.6
-    for candidate in get_tree().get_nodes_in_group("world_interactable"):
-        if not (candidate is Node3D):
-            continue
-        var marker := candidate as Node3D
-        var offset: Vector3 = marker.global_position - player.global_position
-        offset.y = 0.0
-        var distance := offset.length()
-        if distance < 0.15 or distance > nearest_distance:
-            continue
-        if forward.dot(offset / distance) < 0.15:
-            continue
-        nearest = marker
-        nearest_distance = distance
-    return nearest
-
-
-func _refresh_interaction_target() -> void:
-    var found := _find_nearby_interactable()
-    if found == _current_interactable:
-        return
-    if is_instance_valid(_current_interactable):
-        var old_indicator := _current_interactable.get_meta("indicator", null) as MeshInstance3D
-        if is_instance_valid(old_indicator):
-            old_indicator.visible = false
-    _current_interactable = found
-    if is_instance_valid(_current_interactable):
-        var new_indicator := _current_interactable.get_meta("indicator", null) as MeshInstance3D
-        if is_instance_valid(new_indicator):
-            new_indicator.visible = true
-    if is_instance_valid(loading_hud):
-        loading_hud.call("set_interaction_available", is_instance_valid(_current_interactable))
+func _add_world_interactable(
+    parent: Node3D,
+    local_position: Vector3,
+    action_id: String,
+    title: String,
+    message: String,
+    target: Node = null
+) -> void:
+    if is_instance_valid(interaction_service):
+        interaction_service.register_interactable(
+            parent, local_position, action_id, title, message, target
+        )
 
 
 func interact_nearby() -> void:
-    if player == null:
-        return
-    var nearest := _find_nearby_interactable()
-    if nearest == null:
-        return
-    var action_id := str(nearest.get_meta("action_id", ""))
-    var message := str(nearest.get_meta("message", ""))
-    match action_id:
-        "fountain":
-            var target := nearest.get_meta("target", null) as Node3D
-            if is_instance_valid(target):
-                target.visible = not target.visible
-                message = "Вы отключили струю фонтана." if not target.visible else "Вы снова включили фонтан."
-        "market_stall":
-            var visits := int(nearest.get_meta("visits", 0)) + 1
-            nearest.set_meta("visits", visits)
-            message = "Продавец предлагает сезонные фрукты. Запах цитрусов тянется до перекрёстка." if visits % 2 == 1 else "Вы оставили монету в жестяной кассе. Продавец кивает."
-        "bench":
-            message = "Вы присели и перевели дыхание. Шум улицы становится тише."
-        "noticeboard":
-            message = "На доске: рынок до 18:00; вечером во дворе церкви будет музыка."
-        "church":
-            message = "Дверь закрыта, но изнутри доносится тихое пение."
-        "trash_bin":
-            var hinge := nearest.get_meta("target", null) as Node3D
-            var opened: bool = not bool(nearest.get_meta("open_state", false))
-            nearest.set_meta("open_state", opened)
-            if is_instance_valid(hinge):
-                hinge.rotation.x = -0.92 if opened else 0.0
-            message = "Вы приоткрыли крышку контейнера." if opened else "Вы закрыли контейнер."
-        "mailbox":
-            var visits := int(nearest.get_meta("visits", 0)) + 1
-            nearest.set_meta("visits", visits)
-            message = "В ящике письмо и рекламная листовка." if visits % 2 == 1 else "Сегодня больше писем нет."
-        "street_lamp":
-            message = "Фонарь работает. На металле видны следы старой краски."
-        "planter":
-            var watered: bool = not bool(nearest.get_meta("watered", false))
-            nearest.set_meta("watered", watered)
-            message = "Вы полили растение." if watered else "Земля у растения всё ещё влажная."
-        "window":
-            var visits := int(nearest.get_meta("visits", 0)) + 1
-            nearest.set_meta("visits", visits)
-            message = "За окном кто-то отодвинул занавеску." if visits % 2 == 1 else "В окне снова тихо."
-        "hydrant":
-            message = "Пожарный гидрант закрыт и исправен."
-        "newspaper_box":
-            var papers := int(nearest.get_meta("visits", 0)) + 1
-            nearest.set_meta("visits", papers)
-            message = "Вы взяли свежую газету." if papers % 2 == 1 else "В ящике остались только старые выпуски."
-        "bike_rack":
-            message = "Велопарковка свободна. Рядом можно оставить велосипед."
-    if is_instance_valid(loading_hud):
-        loading_hud.call("show_interaction_message", message)
-
+    if is_instance_valid(interaction_service):
+        interaction_service.interact_nearby()
 
 func _make_environment() -> void:
     world_environment = Environment.new()

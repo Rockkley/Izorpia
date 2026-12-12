@@ -130,6 +130,14 @@ func _run() -> void:
         push_error("The park/city grass surface is missing from the merged lighting test.")
         quit(1)
         return
+    if int(world.get("ground_tile_count")) != 36:
+        push_error("City grass must be split into 36 spatial light-receiver tiles.")
+        quit(1)
+        return
+    if ground.scale.x > 54.1 or ground.scale.z > 54.1:
+        push_error("The retained diagnostic ground mesh still has an oversized world AABB.")
+        quit(1)
+        return
 
     var camera := world.get("camera") as Camera3D
     if camera == null or camera.far > 76.0:
@@ -194,13 +202,17 @@ func _run() -> void:
         quit(1)
         return
 
-    var backdrop := world.get_node_or_null("DistantCityBackdrop") as MeshInstance3D
-    if backdrop == null or int(backdrop.get_meta("background_building_count", 0)) < 100:
-        push_error("Distant city panorama was not generated.")
+    var skyline_material := world.get("sky_material") as ShaderMaterial
+    if skyline_material == null or int(world.get("distant_city_building_count")) < 100:
+        push_error("The 360-degree distant city skyline was not generated.")
         quit(1)
         return
-    if world.get_node_or_null("DistantCityGround") == null:
-        push_error("Ground extension beyond the playable city edge is missing.")
+    if skyline_material.shader == null or not skyline_material.shader.code.contains("shader_type sky")             or not skyline_material.shader.code.contains("SKY_COORDS"):
+        push_error("The skyline must be drawn by the sky background shader.")
+        quit(1)
+        return
+    if camera.far > 76.0:
+        push_error("The panorama must not require extending the mobile camera far plane.")
         quit(1)
         return
 

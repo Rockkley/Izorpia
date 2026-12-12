@@ -2,6 +2,10 @@ class_name WorldController
 extends Node3D
 
 const CITY_LIMIT := 148.0
+const DEFAULT_VISIBILITY_DISTANCE := 120.0
+const MIN_VISIBILITY_DISTANCE := 80.0
+const MAX_VISIBILITY_DISTANCE := 160.0
+const VISIBILITY_DISTANCE_STEP := 5.0
 const PLAYER_SPAWN_POSITION := Vector3(18.0, 1.15, 18.0)
 const CITY_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
 const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
@@ -11,6 +15,7 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 
 var player: PlayerController
 var camera: Camera3D
+var visibility_distance := DEFAULT_VISIBILITY_DISTANCE
 var camera_rig: WorldCameraRig
 var interaction_service: WorldInteractionService
 var static_geometry_batcher: StaticGeometryBatcher
@@ -328,6 +333,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "camera_position": str(camera.global_position) if is_instance_valid(camera) else "n/a",
         "camera_projection": camera.projection if is_instance_valid(camera) else -1,
         "camera_far": camera.far if is_instance_valid(camera) else -1.0,
+        "visibility_distance": visibility_distance,
         "flashlight": flashlight_info, "ground_layers": ground_layers,
         "road_layers": road_layers, "ground_diffuse_mode": ground_diffuse,
         "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
@@ -382,6 +388,8 @@ uniform float glasses_max_mix = 0.62;
 uniform float depth_blur_start = 48.0;
 uniform float depth_blur_end = 75.0;
 uniform float boundary_haze_strength = 0.055;
+uniform float haze_start_distance = 98.4;
+uniform float haze_end_distance = 112.8;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
 
@@ -439,7 +447,7 @@ void fragment() {
     vec3 scene_color = mix(center, softened, blur_mix);
 
     // Keep atmospheric perspective faint and confined to the last part of the horizon.
-    float haze_field = smoothstep(69.0, 82.0, view_distance) * depth_valid;
+    float haze_field = smoothstep(haze_start_distance, haze_end_distance, view_distance) * depth_valid;
     vec3 haze_color = mix(vec3(0.54, 0.62, 0.58), vec3(0.025, 0.040, 0.070), night_amount);
     scene_color = mix(scene_color, haze_color, haze_field * boundary_haze_strength);
     scene_color = mix(scene_color, vec3(0.006, 0.010, 0.020), night_vignette);
@@ -458,8 +466,10 @@ void fragment() {
     post_effect_material.set_shader_parameter("glasses_start_distance", 7.0)
     post_effect_material.set_shader_parameter("glasses_full_blur_distance", 34.0)
     post_effect_material.set_shader_parameter("glasses_max_mix", 0.62)
-    post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
-    post_effect_material.set_shader_parameter("depth_blur_end", 75.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", DEFAULT_VISIBILITY_DISTANCE * 0.55)
+    post_effect_material.set_shader_parameter("depth_blur_end", DEFAULT_VISIBILITY_DISTANCE * 0.76)
+    post_effect_material.set_shader_parameter("haze_start_distance", DEFAULT_VISIBILITY_DISTANCE * 0.82)
+    post_effect_material.set_shader_parameter("haze_end_distance", DEFAULT_VISIBILITY_DISTANCE * 0.94)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
     post_effect_material.set_shader_parameter("glasses_blur_scale", 1.0)
     post_effect_material.set_shader_parameter("boundary_haze_strength", 0.055)
@@ -497,8 +507,10 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
         post_effect_material.set_shader_parameter("player_world_position", player.global_position)
-        post_effect_material.set_shader_parameter("depth_blur_start", 44.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", visibility_distance * 0.55)
+        post_effect_material.set_shader_parameter("depth_blur_end", visibility_distance * 0.76)
+        post_effect_material.set_shader_parameter("haze_start_distance", visibility_distance * 0.82)
+        post_effect_material.set_shader_parameter("haze_end_distance", visibility_distance * 0.94)
 
 
 
@@ -554,6 +566,21 @@ func advance_world_time(game_seconds: float = 1800.0) -> void:
         "previous_time_hours": previous_time,
         "world_time_hours": world_time
     })
+
+func set_visibility_distance(value: float) -> void:
+    if not is_finite(value):
+        return
+    var stepped_value := roundf(value / VISIBILITY_DISTANCE_STEP) * VISIBILITY_DISTANCE_STEP
+    visibility_distance = clampf(stepped_value, MIN_VISIBILITY_DISTANCE, MAX_VISIBILITY_DISTANCE)
+    if is_instance_valid(camera):
+        camera.far = visibility_distance
+    if is_instance_valid(post_effect_material):
+        _update_post_process_parameters(0.016)
+
+
+func get_visibility_distance() -> float:
+    return visibility_distance
+
 
 func set_camera_pitch_degrees(value: float) -> void:
     if is_instance_valid(camera_rig):
@@ -2825,6 +2852,9 @@ func _make_camera() -> void:
     add_child(camera_rig)
     camera_rig.configure(player)
     camera = camera_rig.camera
+    # The camera rig remains frozen; WorldController applies the approved
+    # visibility policy to its public Camera3D instance.
+    camera.far = visibility_distance
 
 func _update_sun_shadow_transform() -> void:
     if is_instance_valid(day_night_cycle):

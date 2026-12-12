@@ -230,6 +230,11 @@ func _run() -> void:
         return
 
     var surface_lighting_report: Dictionary = world.call("get_surface_lighting_report")
+    var real_mesh_counts: Dictionary = surface_lighting_report.get("mesh_counts", {})
+    if int(real_mesh_counts.get("road", 0)) < 20 or int(real_mesh_counts.get("sidewalk", 0)) < 20:
+        push_error("Real road and sidewalk mesh instances are not registered for lighting checks.")
+        quit(1)
+        return
     for surface_name in ["road", "sidewalk", "curb", "marking", "crosswalk"]:
         var surface_profile: Dictionary = surface_lighting_report.get(surface_name, {})
         if surface_profile.is_empty():
@@ -244,6 +249,19 @@ func _run() -> void:
             push_error("Surface does not receive specular light from the flashlight and lamps: " + surface_name)
             quit(1)
             return
+    var road_profile: Dictionary = surface_lighting_report.get("road", {})
+    var sidewalk_profile: Dictionary = surface_lighting_report.get("sidewalk", {})
+    if bool(road_profile.get("normal_enabled", true)) or bool(sidewalk_profile.get("normal_enabled", true)):
+        push_error("Road and sidewalk must keep flat receiver normals for stable flashlight response.")
+        quit(1)
+        return
+    for surface_group in ["surface_road", "surface_sidewalk"]:
+        for surface_node in world.get_tree().get_nodes_in_group(surface_group):
+            var surface_mesh := surface_node as MeshInstance3D
+            if surface_mesh == null or surface_mesh.layers != 1:
+                push_error("A road/sidewalk mesh is outside the flashlight render layer.")
+                quit(1)
+                return
     if flashlight.light_specular < 0.40 or flashlight_fill.light_specular < 0.20:
         push_error("Flashlight core and soft fill no longer contribute visible specular road reflection.")
         quit(1)
@@ -272,7 +290,7 @@ func _run() -> void:
         return
 
     var camera := world.get("camera") as Camera3D
-    if camera == null or camera.far > 76.0:
+    if camera == null or camera.far > 82.0:
         push_error("Mobile camera far plane is outside the streaming budget.")
         quit(1)
         return

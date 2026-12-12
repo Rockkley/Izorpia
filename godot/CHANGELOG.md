@@ -1,3 +1,10 @@
+## 1.10.3 — expose the city horizon in the default camera view
+
+- Reduced the default camera pitch from 25° to 16°. The orthographic/perspective view now includes a real strip of sky above the city instead of aiming entirely below the horizon; camera distance and zoom are unchanged.
+- Matched city silhouette heights to this visible angular band: low-rise buildings are the majority, with fewer mid-rise residential blocks and only rare taller buildings. This allows rooflines to appear in the normal city view rather than only when the player reaches the map boundary.
+- Retained 360-degree spherical panorama mapping and per-window dusk/night lighting.
+- Added a runtime smoke-test guard against a default pitch that would hide the horizon again.
+
 ## 1.10.2 — visible low-rise city panorama, night windows and 30-minute time step
 
 - Raised the city panorama in angular sky space and restored spherical 360-degree coordinates, so the skyline is visible in the sky while looking down across the playable city and rotates naturally with the camera.

@@ -1,3 +1,11 @@
+# Mobile visual correction and diagnostics — 1.10.3
+
+- The default camera pitch is 16° instead of 25°. With the current camera size/distance and normal perspective setting, the upper part of the viewport now looks above the ground horizon, making the background sky/panorama visible during ordinary city traversal. Camera zoom/distance are unchanged.
+- City angular silhouette heights were reduced to fit the visible horizon band: primarily 2–4 storey buildings, fewer medium residential blocks and rare taller buildings. The panorama remains spherical and follows camera rotation.
+- Dusk/night darkening and independent per-window warm-light thresholds remain connected to the in-game clock.
+- Runtime smoke tests guard against a default camera pitch that would once again hide the horizon.
+- Device visual verification remains necessary to confirm the final screen-space position and balance of the skyline on the target handset.
+
 # Mobile visual correction and diagnostics — 1.10.2
 
 - City panorama now uses spherical sky coordinates and angular height based on EYEDIR.y. The lower-rise silhouette band was raised sufficiently to remain visible above the playable city when the orthographic camera is aimed down. It follows camera rotation around the full horizon.

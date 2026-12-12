@@ -144,6 +144,10 @@ func _run() -> void:
         push_error("Mobile camera far plane is outside the streaming budget.")
         quit(1)
         return
+    if float(world.get("camera_pitch_degrees")) > 18.0:
+        push_error("The default camera pitch hides the city horizon behind the ground.")
+        quit(1)
+        return
 
     var sun := world.get("sun") as DirectionalLight3D
     if sun == null:

@@ -40,7 +40,7 @@ var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
 var _lighting_update_accumulator := 0.0
 var pixel_art_texture: ImageTexture
-var camera_pitch_degrees := 25.0
+var camera_pitch_degrees := 16.0
 var camera_height_offset := 0.0
 var camera_perspective_strength := 20.0
 var camera_yaw := 0.0
@@ -703,13 +703,13 @@ void sky() {
     float building_top = 0.0;
     if (style < 0.70) {
         // The majority are ordinary low-rise houses and 2–4 storey blocks.
-        building_top = mix(0.38, 0.53, height_roll);
+        building_top = mix(0.055, 0.115, height_roll);
     } else if (style < 0.94) {
         // Less frequent 4–7 storey residential buildings.
-        building_top = mix(0.52, 0.68, height_roll);
+        building_top = mix(0.11, 0.19, height_roll);
     } else {
         // Only an occasional taller apartment or office building.
-        building_top = mix(0.68, 0.82, height_roll);
+        building_top = mix(0.18, 0.30, height_roll);
     }
 
     float roof_style = city_hash(cell_id + 73.0);
@@ -777,7 +777,7 @@ void sky() {
     float floor_count = floor(mix(
         2.0,
         7.0,
-        clamp((body_top - 0.38) / 0.44, 0.0, 1.0)
+        clamp((body_top - 0.055) / 0.245, 0.0, 1.0)
     ) + 0.5);
     float floor_position = (
         (angular_height + 0.012) / max(body_top + 0.012, 0.001)

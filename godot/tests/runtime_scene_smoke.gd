@@ -110,6 +110,12 @@ func _run() -> void:
         push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
         quit(1)
         return
+
+    var panorama_material := world.get("distant_city_material") as ShaderMaterial
+    if panorama_material == null or float(panorama_material.get_shader_parameter("night_amount")) < 0.98:
+        push_error("Distant panorama is not darkened together with the night cycle.")
+        quit(1)
+        return
     var lamp_pool := world.get_node_or_null("StreetLampGroundGlowPools") as MultiMeshInstance3D
     var lamp_pool_material := world.get("streetlamp_pool_material") as ShaderMaterial
     if lamp_pool == null or lamp_pool.multimesh == null or lamp_pool.multimesh.instance_count != 224:
@@ -133,6 +139,12 @@ func _run() -> void:
         return
     if active_lamp_points != 20:
         push_error("The nearby dynamic street-light budget should contain exactly twenty sources. active=%d" % active_lamp_points)
+        quit(1)
+        return
+    world.set("world_time", 12.0)
+    world.call("_update_sun", 1.0)
+    if float(panorama_material.get_shader_parameter("night_amount")) > 0.02:
+        push_error("Distant panorama remains dark during full daylight.")
         quit(1)
         return
     world.set("world_time", saved_lighting_time)
@@ -184,6 +196,22 @@ func _run() -> void:
         push_error("Road asphalt must retain visible specular response to the flashlight and street lamps.")
         quit(1)
         return
+
+    var surface_lighting_report: Dictionary = world.call("get_surface_lighting_report")
+    for surface_name in ["road", "sidewalk", "curb", "marking", "crosswalk"]:
+        var surface_profile: Dictionary = surface_lighting_report.get(surface_name, {})
+        if surface_profile.is_empty():
+            push_error("Light-receiver profile is not registered for surface: " + surface_name)
+            quit(1)
+            return
+        if int(surface_profile.get("diffuse_mode", -1)) != BaseMaterial3D.DIFFUSE_LAMBERT:
+            push_error("Surface does not use a smooth diffuse response: " + surface_name)
+            quit(1)
+            return
+        if int(surface_profile.get("specular_mode", -1)) == BaseMaterial3D.SPECULAR_DISABLED or float(surface_profile.get("specular", 0.0)) < 0.65:
+            push_error("Surface does not receive specular light from the flashlight and lamps: " + surface_name)
+            quit(1)
+            return
     if flashlight.light_specular < 0.40 or flashlight_fill.light_specular < 0.20:
         push_error("Flashlight core and soft fill no longer contribute visible specular road reflection.")
         quit(1)
@@ -350,9 +378,20 @@ func _run() -> void:
         push_error("The distant skyline has no complete line of trees.")
         quit(1)
         return
-    var skyline_body_material := world.get("distant_city_material") as StandardMaterial3D
-    if skyline_body_material == null or not skyline_body_material.vertex_color_use_as_albedo or skyline_body_material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
-        push_error("Distant city material is not configured for the low-cost vertex-colour batches.")
+    var skyline_body_material := world.get("distant_city_material") as ShaderMaterial
+    var skyline_body_shader := skyline_body_material.shader.code if skyline_body_material != null and skyline_body_material.shader != null else ""
+    if skyline_body_material == null or not skyline_body_shader.contains("twilight_amount") or not skyline_body_shader.contains("night_amount") or not skyline_body_shader.contains("ALBEDO"):
+        push_error("Distant skyline facade materials do not respond to the day/night cycle.")
+        quit(1)
+        return
+    var skyline_hills := skyline_root.get_node_or_null("RollingHills") as MultiMeshInstance3D
+    var skyline_window_material := skyline_windows.material_override as ShaderMaterial
+    if skyline_hills == null or skyline_hills.multimesh == null or skyline_hills.multimesh.instance_count != 40:
+        push_error("The panorama is missing its rolling landscape layer.")
+        quit(1)
+        return
+    if skyline_window_material == null or skyline_window_material.shader == null or not skyline_window_material.shader.code.contains("EMISSION") or not skyline_window_material.shader.code.contains("night_amount"):
+        push_error("Distant city windows do not illuminate gradually after dusk.")
         quit(1)
         return
     var park_roots: Array = world.get_tree().get_nodes_in_group("city_park")

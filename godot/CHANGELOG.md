@@ -1,3 +1,10 @@
+## 1.11.3 — stable street-light receivers and extended view distance
+
+- Stabilized asphalt and sidewalk flashlight response with explicit Lambert/Schlick-GGX profiles, flat receiver normals and restrained texture normal detail. Material tuning remains scoped to road, sidewalk and curb surfaces rather than changing the generic toon material.
+- Registered generated road, sidewalk and curb meshes in dedicated runtime groups. Smoke tests now check real mesh counts/layers and normal-response settings instead of trusting only a material report.
+- Increased the mobile camera far plane from 74 m to 80 m and shifted depth blur/haze outward to keep the immediate play area sharp.
+- Moved the low-rise panorama ring slightly farther away; its existing colour palette and day/night window animation are preserved.
+
 ## 1.11.2 — surface lighting, colourful living skyline and subsystem extraction
 
 - Restored diffuse and specular light response on asphalt, sidewalks, curbs, lane markings and crosswalk stripes through explicit material profiles. The generic toon material default remains unchanged for props/buildings.

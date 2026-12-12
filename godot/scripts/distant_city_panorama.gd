@@ -214,7 +214,7 @@ func _build_buildings() -> void:
             rotation_basis.scaled(Vector3(width + 0.22, roof_height, depth + 0.22)),
             building_position + Vector3(0.0, height + roof_height * 0.5, 0.0)
         ))
-        roofs.set_instance_color(i, roof_colors[(i * 3 + i / 9) % roof_colors.size()])
+        roofs.set_instance_color(i, roof_colors[(i * 3 + floori(float(i) / 9.0)) % roof_colors.size()])
 
         var cornice_y := height * (0.52 if floors == 2 else 0.78)
         cornices.set_instance_transform(i, Transform3D(
@@ -246,7 +246,7 @@ func _build_buildings() -> void:
         doors.set_instance_color(i, door_colors[i % door_colors.size()])
 
         if i % 2 == 0:
-            var balcony_index := i / 2
+            var balcony_index := int(i / 2)
             balconies.set_instance_transform(balcony_index, Transform3D(
                 rotation_basis.scaled(Vector3(width * 0.78, 0.12, 0.38)),
                 building_position + rotation_basis * Vector3(0.0, height * 0.68, -depth * 0.5 - 0.22)
@@ -254,7 +254,7 @@ func _build_buildings() -> void:
             balconies.set_instance_color(balcony_index, roof_colors[(i + 2) % roof_colors.size()])
 
         if i % 3 == 0:
-            var chimney_index := i / 3
+            var chimney_index := int(i / 3)
             var chimney_height := 0.62 + float(i % 4) * 0.08
             chimneys.set_instance_transform(chimney_index, Transform3D(
                 rotation_basis.scaled(Vector3(0.24, chimney_height, 0.28)),

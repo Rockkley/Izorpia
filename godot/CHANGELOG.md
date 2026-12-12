@@ -1,3 +1,14 @@
+## 1.11.4 — full-level lighting and placement audit
+
+- Applied one light-receiver material profile to every texture-backed world surface family: asphalt, paving, grass, plaster, terracotta, brick and fabric. This covers parking aprons, hospital access, residential driveways and park paths in addition to main roads.
+- Reduced broad-surface normal-map strength to fine micro-detail and retained Lambert diffuse plus controlled Schlick-GGX response. Valid atlas tiles are preserved; generated textures fill missing atlas slots instead of overwriting imported tiles.
+- Extended nearby streetlamp OmniLight range from 12 m to 22 m without increasing the 20-light mobile budget; widened the low-cost night ground pool to 12 m.
+- Added a full receiver-material census and merged-batch checks for render layer, diffuse and specular consistency.
+- Added footprint-aware map placement audits for benches, bins, planters, mailboxes, hydrants, newspaper cabinets, bike racks and park noticeboard. Corrected the park's omitted-road handling, moved the noticeboard off the promenade, moved benches clear of the plaza, shifted flowerbeds away from the perimeter walk and relocated the playground away from secondary walks.
+- Tripled each procedural tree's branch/crown component budget from 15 to 45 meshes (18 branches + 27 foliage clusters) and added a runtime count assertion.
+- Added stale-source-mesh cleanup validation after static geometry merging. Kept the legacy Android sprite asset source because the current Godot workflow imports those images during export.
+- Headless checks validate generated positions, material profiles and mesh cleanup. Actual handset GPU response, visual appearance and sustained FPS still require device-side playtesting.
+
 ## 1.11.3 — stable street-light receivers and extended view distance
 
 - Stabilized asphalt and sidewalk flashlight response with explicit Lambert/Schlick-GGX profiles, flat receiver normals and restrained texture normal detail. Material tuning remains scoped to road, sidewalk and curb surfaces rather than changing the generic toon material.

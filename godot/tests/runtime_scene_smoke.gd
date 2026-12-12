@@ -95,10 +95,20 @@ func _run() -> void:
 
     for group_name in ["street_bench", "street_bin", "street_mailbox", "street_hydrant", "street_newspaper_box", "street_bike_rack"]:
         for prop in world.get_tree().get_nodes_in_group(group_name):
-            if world.call("_is_near_road_or_sidewalk", prop.global_position, 0.15):
+            if prop.get_meta("placement_category", "park") == "street"                     and world.call("_is_near_road_or_sidewalk", prop.global_position, 0.15):
                 push_error("Street furniture overlaps sidewalk clearance: " + group_name)
                 quit(1)
                 return
+    var layout_audit: Dictionary = world.call("get_level_layout_audit")
+    var layout_violations: Array = layout_audit.get("violations", [])
+    if not bool(layout_audit.get("valid", false)) or not layout_violations.is_empty():
+        push_error("Full map placement audit found invalid objects: " + str(layout_violations.slice(0, 12)))
+        quit(1)
+        return
+    if int(layout_audit.get("prop_count", 0)) < 35:
+        push_error("The map placement audit did not include enough actual world props.")
+        quit(1)
+        return
     var light_supports: int = world.get_tree().get_nodes_in_group("street_light_support").size()
     var signal_supports: int = world.get_tree().get_nodes_in_group("traffic_light_support").size()
     if light_supports < 40 or signal_supports < 20:
@@ -165,7 +175,7 @@ func _run() -> void:
     var pool_shader_code: String = lamp_pool_material.shader.code
     var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
     var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
-    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y > 0.09 or pool_plane.size.x < 8.0:
+    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y > 0.09 or pool_plane.size.x < 11.5:
         push_error("Streetlamp ground glow is too weak, too high above the street or too narrow.")
         quit(1)
         return
@@ -173,6 +183,12 @@ func _run() -> void:
         push_error("The nearby dynamic street-light budget should contain exactly twenty sources. active=%d" % active_lamp_points)
         quit(1)
         return
+    for lamp_value in world_lamps:
+        var lamp := lamp_value as OmniLight3D
+        if lamp.omni_range < 20.0:
+            push_error("Street-lamp dynamic light radius does not bridge gaps between 36 m-spaced sources.")
+            quit(1)
+            return
     world.set("world_time", 12.0)
     world.call("_update_sun", 1.0)
     if float(panorama_material.get_shader_parameter("night_amount")) > 0.02:
@@ -230,6 +246,20 @@ func _run() -> void:
         return
 
     var surface_lighting_report: Dictionary = world.call("get_surface_lighting_report")
+    var receiver_mesh_count := int(surface_lighting_report.get("receiver_mesh_count", 0))
+    var receiver_profile_errors := int(surface_lighting_report.get("receiver_profile_errors", -1))
+    var receiver_texture_counts: Dictionary = surface_lighting_report.get("receiver_texture_counts", {})
+    if receiver_mesh_count < 500 or receiver_profile_errors != 0:
+        push_error("The complete level does not use one coherent light-receiver profile. meshes=%d errors=%d" % [
+            receiver_mesh_count, receiver_profile_errors
+        ])
+        quit(1)
+        return
+    for required_texture in ["asphalt", "paving", "grass", "plaster", "terracotta"]:
+        if int(receiver_texture_counts.get(required_texture, 0)) <= 0:
+            push_error("A major textured surface family is missing from the receiver audit: " + required_texture)
+            quit(1)
+            return
     var real_mesh_counts: Dictionary = surface_lighting_report.get("mesh_counts", {})
     if int(real_mesh_counts.get("road", 0)) < 20 or int(real_mesh_counts.get("sidewalk", 0)) < 20:
         push_error("Real road and sidewalk mesh instances are not registered for lighting checks.")
@@ -276,8 +306,20 @@ func _run() -> void:
                 quit(1)
                 return
             grass_batches += 1
-    if grass_batches <= 0:
-        push_error("The park/city grass surface is missing from the merged lighting test.")
+    var receiver_batches := 0
+    for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_node := batch as MeshInstance3D
+        var batch_material := batch_node.material_override as StandardMaterial3D
+        if batch_material != null and batch_material.has_meta("light_receiver_surface"):
+            if batch_node.layers != 1 or batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT                     or batch_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
+                push_error("A merged textured receiver batch lost its standardized lighting profile.")
+                quit(1)
+                return
+            receiver_batches += 1
+    if grass_batches <= 0 or receiver_batches < 4:
+        push_error("Merged city/park/road receiver batches are incomplete. grass=%d receivers=%d" % [
+            grass_batches, receiver_batches
+        ])
         quit(1)
         return
     if int(world.get("ground_tile_count")) != 36:
@@ -470,6 +512,18 @@ func _run() -> void:
         push_error("The park is missing its tree groves or playground.")
         quit(1)
         return
+    var expected_tree_detail_meshes := world.get_tree().get_nodes_in_group("world_tree").size() * 45
+    if int(world.get("tree_detail_mesh_count")) != expected_tree_detail_meshes:
+        push_error("Tree branch/foliage component count is not exactly 3x the original budget. actual=%d expected=%d" % [
+            int(world.get("tree_detail_mesh_count")), expected_tree_detail_meshes
+        ])
+        quit(1)
+        return
+    var playground := park.get_node_or_null("ParkPlayground") as Node3D
+    if playground == null or playground.position.distance_to(Vector3(-21.0, 0.0, -21.0)) > 0.01:
+        push_error("The park playground is not in its corrected, path-clear location.")
+        quit(1)
+        return
     var hospitals: Array = world.get_tree().get_nodes_in_group("city_hospital")
     var public_parking: Array = world.get_tree().get_nodes_in_group("city_public_parking")
     if hospitals.size() != 1 or public_parking.size() != 1:
@@ -626,6 +680,13 @@ func _run() -> void:
         push_error("Final static batches or shadow casters are invalid. batches=%d shadows=%d" % [final_batch_count, shadow_batch_count])
         quit(1)
         return
+    var source_meshes := world.get_tree().get_nodes_in_group("world_source_geometry")
+    for source_value in source_meshes:
+        var source_mesh := source_value as MeshInstance3D
+        if source_mesh != null and is_instance_valid(source_mesh)                 and not source_mesh.is_queued_for_deletion()                 and not bool(source_mesh.get_meta("preserve_runtime", false)):
+            push_error("A mergeable source mesh remains in the live scene after static batching: " + source_mesh.name)
+            quit(1)
+            return
     print(
         "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
         % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]

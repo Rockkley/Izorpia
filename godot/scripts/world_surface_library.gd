@@ -218,13 +218,7 @@ func make_roof_surface_material(color: Color) -> StandardMaterial3D:
     if _surface_material_cache.has(key):
         return _surface_material_cache[key] as StandardMaterial3D
     var material := make_material(color, 0.88) as StandardMaterial3D
-    material.albedo_texture = surface_textures.get("terracotta") as Texture2D
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-    material.texture_repeat = true
-    material.uv1_triplanar = true
-    material.uv1_world_triplanar = true
-    material.uv1_triplanar_sharpness = 10.0
-    material.uv1_scale = Vector3(0.78, 0.78, 0.78)
+    _apply_surface_texture(material, "terracotta")
     _surface_material_cache[key] = material
     return material
 

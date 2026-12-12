@@ -214,3 +214,12 @@ MVP в коде: кнопка «ОСМОТР» ищет ближайшую це�
 ## 13. Статус реализации
 
 В версии 1.1.0 реализованы исправленная привязка atlas-текстур, отдельные материалы фасада/крыши/асфальта/плитки/ткани, tileable процедурные asphalt/paving/fabric textures, единый cache для поверхности, текстурированные варианты кровельной черепицы, кнопка осмотра и реакции фонтана/прилавка/скамейки/доски/церкви. Планирование NPC-расписаний, полноценные маршруты пешеходов, погода и реакции на преступные действия остаются следующими системными задачами, а не частью текущего APK.
+
+## Level consistency pass — 1.11.4
+
+- All texture-backed world surfaces share one lighting contract. Asphalt/paving retain broad diffuse plus controlled specular response; grass and architecture use restrained specular levels and fine normal detail.
+- The central park's removed internal street segments are excluded from street-clearance checks. Furniture is checked against the promenades, secondary paths, perimeter loop and central plaza.
+- The playground is moved clear of the secondary paths; perimeter flowerbeds are shifted inward; benches are placed outside the central paved plaza; the noticeboard is moved off the main promenade.
+- Street-prop validation uses rotated footprint bounds, not just an object's pivot.
+- The procedural tree budget rises from 6 branches + 9 crown clusters to 18 branches + 27 foliage clusters per tree. Static geometry merging keeps these small meshes from becoming separate draw calls.
+- Original character sheet files under `game/src/main/assets/characters` remain required inputs to the current Android export workflow.

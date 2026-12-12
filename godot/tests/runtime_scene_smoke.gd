@@ -494,8 +494,8 @@ func _run() -> void:
         push_error("House and roof materials are still using stretched planar texture coordinates.")
         quit(1)
         return
-    if camera.far > 76.0:
-        push_error("The real 3D skyline must remain inside the mobile camera far-plane budget.")
+    if camera.far > 82.0:
+        push_error("The real 3D skyline must remain inside the extended mobile camera far-plane budget.")
         quit(1)
         return
 

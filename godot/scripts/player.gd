@@ -411,12 +411,21 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
     # sprite is camera-facing, this keeps the source attached to the visible hand
     # instead of placing it at a fixed point on the CharacterBody3D capsule.
     var hand_side: float = -1.0 if sprite.flip_h else 1.0
-    var hand_anchor := Vector3(
-        hand_side * 0.21 + sway_side,
-        -0.13 + body_bob,
-        0.055
+    var view_right := Vector3.RIGHT
+    var view_up := Vector3.UP
+    var view_toward_camera := Vector3.BACK
+    var active_camera := get_viewport().get_camera_3d()
+    if active_camera != null:
+        var camera_basis: Basis = active_camera.global_transform.basis.orthonormalized()
+        view_right = camera_basis.x.normalized()
+        view_up = camera_basis.y.normalized()
+        view_toward_camera = camera_basis.z.normalized()
+    var hand_offset := (
+        view_right * (hand_side * 0.21 + sway_side)
+        + view_up * (-0.13 + body_bob)
+        + view_toward_camera * 0.055
     )
-    flashlight.global_position = sprite.to_global(hand_anchor)
+    flashlight.global_position = sprite.global_position + hand_offset
     flashlight.global_rotation = Vector3(-0.58 + sway_pitch, -facing_angle + sway_yaw, 0.0)
     if flashlight_ground_fill != null:
         flashlight_ground_fill.global_position = flashlight.global_position

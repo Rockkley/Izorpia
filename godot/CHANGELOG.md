@@ -3,7 +3,7 @@
 - Restored diffuse and specular light response on asphalt, sidewalks, curbs, lane markings and crosswalk stripes through explicit material profiles. The generic toon material default remains unchanged for props/buildings.
 - Extracted texture generation, material creation and surface caches into `WorldSurfaceLibrary`.
 - Replaced the fixed muted skyline batches with an isolated `DistantCityPanorama` component: a richer facade/roof palette, greener tree line, rolling hills, day/night darkening and warm windows that illuminate after dusk.
-- Extracted the world clock, sun/ambient transition, street/accent lights, signal phases and player local-light selection into `WorldDayNightCycle`.
+- Extracted camera orbit/follow/projection into `WorldCameraRig` so camera motion and settings no longer live in the world controller.\n- Extracted the world clock, sun/ambient transition, street/accent lights, signal phases and player local-light selection into `WorldDayNightCycle`.
 - Reduced `world.gd` from 3,465 lines / 104 functions to approximately 3,000 lines. The remaining world-generation, camera, interaction and static-batching responsibilities are documented as separate follow-up refactors; this release does not claim the central controller has been fully eliminated.
 - Extended runtime validation for all named road surfaces, daytime/nighttime panorama state, glowing skyline windows, rolling hills and module boundaries.
 - Android prototype version 1.11.2, version code 42. Physical-device visual validation remains outstanding.

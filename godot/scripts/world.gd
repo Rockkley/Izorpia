@@ -1127,8 +1127,8 @@ func _build_park(center: Vector2) -> void:
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -8.0, 8.0, 20.0]:
-            _make_bench(Vector3(offset, 0.0, side * 7.0), 0.0, bench_wood, bench_dark_wood, bench_metal)
-            _make_bench(Vector3(side * 7.0, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal)
+            _make_bench(root, Vector3(offset, 0.0, side * 7.0), 0.0, bench_wood, bench_dark_wood, bench_metal)
+            _make_bench(root, Vector3(side * 7.0, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal)
     var playground := Node3D.new()
     playground.name = "ParkPlayground"
     playground.position = Vector3(-21.0, 0.0, -21.0)
@@ -1149,8 +1149,6 @@ func _build_park(center: Vector2) -> void:
         _box(playground, Vector3(swing_x, 1.25, -1.55), Vector3(0.06, 2.6, 0.06), play_metal, "SwingChain")
         _box(playground, Vector3(swing_x, 0.60, -1.55), Vector3(0.62, 0.12, 0.28), play_color, "SwingSeat")
     _box(root, Vector3(0.0, 2.25, -28.1), Vector3(8.0, 0.34, 0.48), border_stone, "ParkEntranceSign")
-    _add_world_interactable(root, Vector3(7.0, 0.4, 0.0), "park_bench",
-        "Скамейка в парке", "На скамейке видны следы от недавно оставленной книги.")
 
 
 func _build_hospital(center: Vector2) -> void:
@@ -2390,6 +2388,8 @@ func get_level_layout_audit() -> Dictionary:
         if prop.is_in_group("park_bench"):
             if category != "park" or String(prop.get_meta("bench_zone", "")) != "public_park":
                 violations.append("%s has no valid public-park seating designation" % prop.name)
+            if prop.get_parent() == null or not prop.get_parent().is_in_group("city_park"):
+                violations.append("%s is not parented to the designated public park" % prop.name)
             if absf(prop.global_position.x - 54.0) > 29.0 or absf(prop.global_position.z - 54.0) > 29.0:
                 violations.append("%s is outside the public park seating area" % prop.name)
         if category == "flowerbed" and _is_park_playground_overlap(prop.global_position, footprint):
@@ -2673,7 +2673,7 @@ func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3)
     body.add_child(shape)
     parent.add_child(body)
 
-func _make_bench(position: Vector3, rotation_y: float, wood: Material,
+func _make_bench(parent: Node3D, position: Vector3, rotation_y: float, wood: Material,
         dark_wood: Material, metal: Material) -> void:
     var root := Node3D.new()
     root.name = "SlattedCastIronBench"
@@ -2682,7 +2682,7 @@ func _make_bench(position: Vector3, rotation_y: float, wood: Material,
     root.add_to_group("park_bench")
     root.set_meta("bench_zone", "public_park")
     _register_level_prop(root, Vector2(2.05, 0.90), "park")
-    add_child(root)
+    parent.add_child(root)
 
     _box(root, Vector3(0.0, 0.52, 0.0), Vector3(1.90, 0.14, 0.58),
         wood, "BenchSeat")

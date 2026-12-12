@@ -124,6 +124,12 @@ func _run() -> void:
         push_error("Streetlamp ground pools do not respond to night or have no radial falloff.")
         quit(1)
         return
+    var pool_shader_code: String = lamp_pool_material.shader.code
+    var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
+    if not pool_shader_code.contains("0.36") or first_pool_transform.origin.y > 0.09 or lamp_pool.multimesh.mesh.size.x < 8.0:
+        push_error("Streetlamp ground glow is too weak, too high above the street or too narrow.")
+        quit(1)
+        return
     if active_lamp_points != 20:
         push_error("The nearby dynamic street-light budget should contain exactly twenty sources. active=%d" % active_lamp_points)
         quit(1)
@@ -171,6 +177,14 @@ func _run() -> void:
         return
     if grass_material.albedo_color.get_luminance() < 0.20:
         push_error("City grass albedo is too dark for the flashlight diffuse response.")
+        quit(1)
+        return
+    if asphalt_material.roughness > 0.70 or asphalt_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
+        push_error("Road asphalt must retain visible specular response to the flashlight and street lamps.")
+        quit(1)
+        return
+    if flashlight.light_specular < 0.40 or flashlight_fill.light_specular < 0.20:
+        push_error("Flashlight core and soft fill no longer contribute visible specular road reflection.")
         quit(1)
         return
     var grass_batches := 0
@@ -261,15 +275,15 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 12.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 44.0) > 0.01:
         push_error("Progressive distance blur must begin at the configured near depth.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 54.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 68.0) > 0.01:
         push_error("Progressive distance blur ends before the culling edge.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.16 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.20:
+    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.045 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.065:
         push_error("Far-boundary haze is missing or too strong.")
         quit(1)
         return
@@ -282,8 +296,14 @@ func _run() -> void:
         push_error("Depth blur does not reconstruct view-space distance from the actual depth buffer.")
         quit(1)
         return
-    if not shader_code.contains("progressive_depth_blur") or not shader_code.contains("distance_blur_mix") or not shader_code.contains("blur_radius = progressive_depth_blur * 58.0") or not shader_code.contains("length(view_position_xyz)"):
-        push_error("Distance blur does not progressively increase in both strength and radius with depth.")
+    if not shader_code.contains("progressive_depth_blur") or not shader_code.contains("distance_blur_mix") or not shader_code.contains("filter_linear_mipmap") or not shader_code.contains("textureLod(screen_texture, SCREEN_UV, blur_lod)") or not shader_code.contains("progressive_depth_blur * 1.15") or not shader_code.contains("length(view_position_xyz)"):
+        push_error("Distance blur must use a stable, low-mip screen sample rather than multiple displaced taps.")
+        quit(1)
+        return
+    if shader_code.contains("SCREEN_UV + vec2(px") or shader_code.contains("blur_radius"):
+        push_error("The old multi-tap blur that caused strobing is still active.")
+        quit(1)
+        return
         quit(1)
         return
     if shader_code.contains("day_vignette"):
@@ -312,6 +332,10 @@ func _run() -> void:
     var skyline_root := world.get_node_or_null("DistantSkyline360") as Node3D
     if skyline_root == null or not skyline_root.is_in_group("distant_skyline") or int(world.get("distant_city_building_count")) != 144:
         push_error("The actual 3D 360-degree low-rise skyline was not instantiated.")
+        quit(1)
+        return
+    if absf(float(world.get("distant_skyline_radius")) - 42.0) > 0.01 or absf(float(skyline_root.get_meta("horizon_radius")) - 42.0) > 0.01:
+        push_error("The 3D city panorama has not been moved closer to the player.")
         quit(1)
         return
     var skyline_bodies := skyline_root.get_node_or_null("BuildingBodies") as MultiMeshInstance3D

@@ -1,4 +1,12 @@
-# City generation, skyline and material pass — 1.11.0
+# Rendering correction — stable blur, road response and closer skyline (1.11.1)
+
+- Post-processing reads the screen texture through the generated linear mip chain and samples one depth-controlled LOD. There are no directional displaced taps, removing the strobing/ghost-like blur.
+- Blur is softened and restricted to the far view: depth range 44–68 m, maximum mix 0.42, LOD cap 1.35. Haze is 0.055 and begins at 60 m.
+- Asphalt is brighter, has roughness 0.66 and Schlick-GGX specular response. Player flashlight and nearby street lamps now retain explicit specular contribution.
+- Ground-light pools use a larger 8.4 m plane only 6.5 cm above the road surface, with maximum alpha 0.36 and stronger spill. The 20 closest real OmniLights have improved range and specular intensity.
+- Actual skyline ring radius is 42 m instead of 55 m, follows the player and is exposed for diagnostics.
+- Headless tests validate shader structure and parameter limits, asphalt/light specular settings, pool dimensions and height, and skyline radius. The device screen still needs visual confirmation on the target phone.
+
 
 - The skyline is no longer a shader-only angular silhouette. It is a real 360° 3D ring containing 144 separate low-rise building transforms, 144 roof elements, 576 window panels, 36 crowns and 36 trunks. Batches use MultiMesh, vertex colours and disabled shadow casting.
 - The city plan reserves a contiguous 2 × 2 lot area for a 60 × 60 m public park; inner road, pavement, curb, marking, junction and crosswalk pieces are omitted through the park footprint.

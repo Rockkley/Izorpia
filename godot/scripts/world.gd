@@ -671,34 +671,38 @@ uniform float skyline_night = 0.0;
 uniform float skyline_segments = 160.0;
 
 void sky() {
-    float elevation = EYEDIR.y;
-    float below_horizon = smoothstep(0.0, 0.62, -elevation);
+    // Screen-space gradient and horizontal panorama keep the skyline stable
+    // with the game's orthographic camera as well as in perspective mode.
+    float screen_y = SCREEN_UV.y;
+    float upper_horizon = smoothstep(0.0, 0.58, screen_y);
+    float lower_blend = smoothstep(0.58, 0.78, screen_y);
+    float ground_depth = smoothstep(0.70, 0.98, screen_y);
     vec3 upper_sky = mix(
-        sky_horizon_color.rgb,
         sky_top_color.rgb,
-        smoothstep(0.0, 0.82, elevation)
+        sky_horizon_color.rgb,
+        upper_horizon
     ) * sky_energy_multiplier;
     vec3 lower_sky = mix(
         ground_horizon_color.rgb,
         ground_bottom_color.rgb,
-        below_horizon
+        ground_depth
     ) * ground_energy_multiplier;
-    vec3 background_color = mix(upper_sky, lower_sky, below_horizon);
+    vec3 background_color = mix(upper_sky, lower_sky, lower_blend);
 
-    // A lightweight 360-degree low-poly city silhouette. Each angular cell
-    // represents one block; the skyline is independent of Camera3D.far.
-    float cell_position = fract(SKY_COORDS.x) * skyline_segments;
+    // A lightweight screen-wide city silhouette; it remains behind all 3D
+    // geometry and does not depend on the camera projection or far distance.
+    float cell_position = fract(SCREEN_UV.x) * skyline_segments;
     float cell_id = floor(cell_position);
     float local_x = fract(cell_position);
     float random_value = fract(sin(cell_id * 12.9898 + 78.233) * 43758.5453);
     float random_width = fract(random_value * 91.17);
     float left_edge = 0.055 + random_value * 0.12;
     float building_width = 0.66 + random_width * 0.27;
-    float building_top = 0.018 + random_value * 0.105;
+    float building_top = 0.39 + random_value * 0.19;
     float within_building = step(left_edge, local_x)
         * (1.0 - step(left_edge + building_width, local_x));
-    float visible_height = step(-0.018, elevation)
-        * (1.0 - step(building_top, elevation));
+    float visible_height = step(building_top, screen_y)
+        * (1.0 - step(0.80, screen_y));
     float skyline_mask = within_building * visible_height;
 
     vec3 day_building = vec3(0.20, 0.25, 0.27) * (0.84 + random_value * 0.22);
@@ -717,9 +721,9 @@ void sky() {
     sky_material.set_shader_parameter("sky_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("ground_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("skyline_night", 0.0)
-    sky_material.set_shader_parameter("skyline_segments", 160.0)
+    sky_material.set_shader_parameter("skyline_segments", 96.0)
     distant_city_material = sky_material
-    distant_city_building_count = 160
+    distant_city_building_count = 96
     sky.sky_material = sky_material
     # The world clock changes slowly. Incremental low-resolution radiance
     # updates avoid rebuilding the sky's lighting cubemap every rendered frame.

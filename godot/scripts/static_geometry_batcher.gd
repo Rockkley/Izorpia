@@ -269,7 +269,7 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     batch.visibility_range_end = 0.0
     batch.visibility_range_end_margin = 0.0
     batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-    batch.lod_bias = 0.45
+    batch.lod_bias = 1.25
     batch.set_meta("static_shadow_batch", true)
     add_child(batch)
     static_batch_count += 1

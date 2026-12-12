@@ -261,15 +261,15 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 32.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 12.0) > 0.01:
         push_error("Progressive distance blur must begin at the configured near depth.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_end")) < 72.0:
+    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 54.0) > 0.01:
         push_error("Progressive distance blur ends before the culling edge.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.035 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.055:
+    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.16 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.20:
         push_error("Far-boundary haze is missing or too strong.")
         quit(1)
         return
@@ -282,7 +282,7 @@ func _run() -> void:
         push_error("Depth blur does not reconstruct view-space distance from the actual depth buffer.")
         quit(1)
         return
-    if not shader_code.contains("progressive_depth_blur") or not shader_code.contains("distance_blur_mix") or not shader_code.contains("blur_radius = progressive_depth_blur * 36.0"):
+    if not shader_code.contains("progressive_depth_blur") or not shader_code.contains("distance_blur_mix") or not shader_code.contains("blur_radius = progressive_depth_blur * 58.0") or not shader_code.contains("length(view_position_xyz)"):
         push_error("Distance blur does not progressively increase in both strength and radius with depth.")
         quit(1)
         return
@@ -300,37 +300,82 @@ func _run() -> void:
         return
 
     var skyline_material := world.get("sky_material") as ShaderMaterial
-    if skyline_material == null or int(world.get("distant_city_building_count")) < 80:
-        push_error("The 360-degree distant city skyline was not generated.")
+    var skyline_code: String = skyline_material.shader.code if skyline_material != null and skyline_material.shader != null else ""
+    if skyline_material == null or not skyline_code.contains("shader_type sky") or not skyline_code.contains("skyline_night"):
+        push_error("The replacement sky gradient was not initialized.")
         quit(1)
         return
-    var skyline_code: String = skyline_material.shader.code if skyline_material.shader != null else ""
-    if not skyline_code.contains("shader_type sky")             or not skyline_code.contains("SKY_COORDS.x")             or not skyline_code.contains("EYEDIR.y"):
-        push_error("The skyline must be a 360-degree angular panorama in the sky background shader.")
+    if skyline_code.contains("building_top") or skyline_code.contains("window_halo_mask") or skyline_code.contains("distant_ridge"):
+        push_error("The previous shader-drawn skyline has not been removed.")
         quit(1)
         return
-    if not skyline_code.contains("window_fade") or not skyline_code.contains("warm_window"):
-        push_error("The city panorama must progressively illuminate its windows at night.")
+    var skyline_root := world.get_node_or_null("DistantSkyline360") as Node3D
+    if skyline_root == null or not skyline_root.is_in_group("distant_skyline") or int(world.get("distant_city_building_count")) != 144:
+        push_error("The actual 3D 360-degree low-rise skyline was not instantiated.")
         quit(1)
         return
-    if not skyline_code.contains("distant_ridge") or not skyline_code.contains("tree_mask") or not skyline_code.contains("building_width"):
-        push_error("The distant city must read as a landscaped low-rise horizon.")
+    var skyline_bodies := skyline_root.get_node_or_null("BuildingBodies") as MultiMeshInstance3D
+    var skyline_roofs := skyline_root.get_node_or_null("BuildingRoofs") as MultiMeshInstance3D
+    var skyline_windows := skyline_root.get_node_or_null("BuildingWindows") as MultiMeshInstance3D
+    var skyline_crowns := skyline_root.get_node_or_null("TreeCrowns") as MultiMeshInstance3D
+    var skyline_trunks := skyline_root.get_node_or_null("TreeTrunks") as MultiMeshInstance3D
+    if skyline_bodies == null or skyline_roofs == null or skyline_windows == null or skyline_crowns == null or skyline_trunks == null:
+        push_error("One or more real skyline geometry batches are missing.")
         quit(1)
         return
-    if not skyline_code.contains("building_top = mix(0.034, 0.056") or not skyline_code.contains("building_top = mix(0.105, 0.145"):
-        push_error("The skyline height profile is not tuned for low-rise homes and occasional landmarks.")
+    if skyline_bodies.multimesh.instance_count != 144 or skyline_roofs.multimesh.instance_count != 144 or skyline_windows.multimesh.instance_count != 576:
+        push_error("Distant skyline batch counts do not contain all facade/roof/window geometry.")
         quit(1)
         return
-    if not skyline_code.contains("window_halo_mask") or not skyline_code.contains("window_mask * window_fade * 0.62"):
-        push_error("The panorama is missing its restrained dusk-to-night window glow.")
+    if skyline_crowns.multimesh.instance_count != 36 or skyline_trunks.multimesh.instance_count != 36:
+        push_error("The distant skyline has no complete line of trees.")
         quit(1)
         return
-    if skyline_code.contains("0.225, 0.335") or skyline_code.contains("0.18, 0.30"):
-        push_error("The panorama still contains oversized high-rise silhouette bands.")
+    var skyline_body_material := world.get("distant_city_material") as StandardMaterial3D
+    if skyline_body_material == null or not skyline_body_material.vertex_color_use_as_albedo or skyline_body_material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+        push_error("Distant city material is not configured for the low-cost vertex-colour batches.")
+        quit(1)
+        return
+    var park_roots: Array = world.get_tree().get_nodes_in_group("city_park")
+    if park_roots.size() != 1:
+        push_error("The city must contain exactly one large public park.")
+        quit(1)
+        return
+    var park := park_roots[0] as Node3D
+    if park.name != "LargeTownPark" or park.get_meta("park_size") != Vector2(60.0, 60.0):
+        push_error("The new park does not occupy its intended four-block, 60-by-60 footprint.")
+        quit(1)
+        return
+    if park.find_children("LowPolyTree_*", "Node3D", true, false).size() < 24 or park.find_children("ParkPlayground", "Node3D", true, false).size() != 1:
+        push_error("The park is missing its tree groves or playground.")
+        quit(1)
+        return
+    var hospitals: Array = world.get_tree().get_nodes_in_group("city_hospital")
+    var public_parking: Array = world.get_tree().get_nodes_in_group("city_public_parking")
+    if hospitals.size() != 1 or public_parking.size() != 1:
+        push_error("The hospital or public parking facility is missing from the city plan.")
+        quit(1)
+        return
+    if (hospitals[0] as Node3D).find_children("*", "StaticBody3D", true, false).is_empty():
+        push_error("The hospital does not have collision for its building volume.")
+        quit(1)
+        return
+    if world.get_tree().get_nodes_in_group("city_parking_space").size() < 15 or world.get_tree().get_nodes_in_group("parked_vehicle").size() < 8:
+        push_error("Marked parking bays or parked vehicle models are missing.")
+        quit(1)
+        return
+    if world.get_tree().get_nodes_in_group("residential_garage").size() < city_houses.size() or world.get_tree().get_nodes_in_group("residential_driveway").size() < city_houses.size():
+        push_error("Not every generated home has a garage and driveway.")
+        quit(1)
+        return
+    var test_roof := world.call("_roof_surface_mat", Color("#785345")) as StandardMaterial3D
+    var test_wall := world.call("_surface_mat", Color("#a98d73"), 0.9, "plaster") as StandardMaterial3D
+    if test_roof == null or test_wall == null or not test_roof.uv1_triplanar or not test_roof.uv1_world_triplanar or not test_wall.uv1_triplanar or not test_wall.uv1_world_triplanar:
+        push_error("House and roof materials are still using stretched planar texture coordinates.")
         quit(1)
         return
     if camera.far > 76.0:
-        push_error("The panorama must not require extending the mobile camera far plane.")
+        push_error("The real 3D skyline must remain inside the mobile camera far-plane budget.")
         quit(1)
         return
 

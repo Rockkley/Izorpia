@@ -74,6 +74,49 @@ func _run() -> void:
         quit(1)
         return
 
+    var city_houses: Array = world.get_tree().get_nodes_in_group("city_house")
+    if city_houses.size() < 100:
+        push_error("The generated city is missing its expected house population.")
+        quit(1)
+        return
+    for house in city_houses:
+        var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))
+        var cap_gap: float = float(house.get_meta("chimney_cap_gap", 1.0))
+        var opening_above_cap: bool = bool(house.get_meta("chimney_opening_above_cap", false))
+        if roof_error > 0.10 or cap_gap > 0.03 or not opening_above_cap:
+            push_error("House chimney geometry is disconnected: %s roof_error=%.3f cap_gap=%.3f" % [house.name, roof_error, cap_gap])
+            quit(1)
+            return
+
+    var world_lamps: Array = world.get("lamps")
+    if world_lamps.size() != 224 or int(world.get("lamp_bulb_count")) != world_lamps.size():
+        push_error("Not all generated street lamps have a complete light source. lamps=%d bulbs=%d" % [world_lamps.size(), int(world.get("lamp_bulb_count"))])
+        quit(1)
+        return
+    var saved_lighting_time: float = float(world.get("world_time"))
+    world.set("world_time", 0.0)
+    world.call("_update_sun", 1.0)
+    var lamp_material := world.get("lamp_glow_material") as StandardMaterial3D
+    var active_lamp_points := 0
+    for lamp_value in world_lamps:
+        var lamp := lamp_value as OmniLight3D
+        if lamp == null or (lamp.light_cull_mask & 1) == 0 or lamp.omni_range < 9.0:
+            push_error("A street lamp is missing its world light configuration.")
+            quit(1)
+            return
+        if lamp.light_energy > 0.01:
+            active_lamp_points += 1
+    if lamp_material == null or not lamp_material.emission_enabled or lamp_material.emission_energy_multiplier < 3.5:
+        push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
+        quit(1)
+        return
+    if active_lamp_points != 16:
+        push_error("The nearby dynamic street-light budget should contain exactly sixteen sources. active=%d" % active_lamp_points)
+        quit(1)
+        return
+    world.set("world_time", saved_lighting_time)
+    world.call("_update_sun", 1.0)
+
     var player_sprite := world.get_node("Player/OriginalPlayerSprite") as Sprite3D
     if player_sprite == null or player_sprite.layers != 2:
         push_error("Player sprite is not isolated on its colored-light render layer.")
@@ -220,6 +263,14 @@ func _run() -> void:
         push_error("The city panorama must progressively illuminate its windows at night.")
         quit(1)
         return
+    if not skyline_code.contains("rooftop_feature") or not skyline_code.contains("balcony_mask") or not skyline_code.contains("building_width"):
+        push_error("The distant skyline is missing varied roof, facade and building silhouettes.")
+        quit(1)
+        return
+    if not skyline_code.contains("window_fade * 0.68"):
+        push_error("Distant city windows are still too bright.")
+        quit(1)
+        return
     if camera.far > 76.0:
         push_error("The panorama must not require extending the mobile camera far plane.")
         quit(1)
@@ -304,6 +355,32 @@ func _run() -> void:
     var blur_on: float = float(post_material.get_shader_parameter("glasses_blur"))
     if blur_on > 0.08:
         push_error("Glasses ON did not restore the normal view. amount=%.3f" % blur_on)
+        quit(1)
+        return
+
+    var player_controller := world.get_node("Player") as CharacterBody3D
+    if player_controller == null or float(player_controller.get("idle_sway_phase")) <= 0.0 or float(player_controller.get("idle_sway_strength")) < 0.50:
+        push_error("The stationary player sprite is missing its subtle idle sway.")
+        quit(1)
+        return
+    player_controller.call("_update_sprite", false)
+    player_controller.call("_update_idle_sway", 0.016)
+    player_controller.call("_update_flashlight_aim", 0.016, false)
+    var hand_side: float = -1.0 if player_sprite.flip_h else 1.0
+    var sway_phase: float = float(player_controller.get("flashlight_sway_phase"))
+    var sway_strength: float = float(player_controller.get("flashlight_sway_strength"))
+    var expected_hand_position: Vector3 = player_sprite.to_global(Vector3(
+        hand_side * 0.21 + sin(sway_phase) * sway_strength * 0.20,
+        -0.13,
+        0.055
+    ))
+    if flashlight.global_position.distance_to(expected_hand_position) > 0.035:
+        push_error("The player flashlight source is not anchored to the visible hand.")
+        quit(1)
+        return
+    var flashlight_height: float = flashlight.global_position.y - player_controller.global_position.y
+    if flashlight_height < 0.65 or flashlight_height > 1.25:
+        push_error("The player flashlight is too low or detached from the hand. height=%.3f" % flashlight_height)
         quit(1)
         return
 

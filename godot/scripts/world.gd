@@ -1873,45 +1873,39 @@ func _make_lamps() -> void:
         arm_brace.radial_segments = 8
         var brace_node := _mesh(post, arm_brace, Vector3(0.29, 2.86, 0.0), metal_edge, "LampArmBrace")
         brace_node.rotation.z = -0.72
-        _preserve_lod_critical_mesh(brace_node, "street_light_support")
 
         var lower_collar := CylinderMesh.new()
         lower_collar.top_radius = 0.13
         lower_collar.bottom_radius = 0.13
         lower_collar.height = 0.09
         lower_collar.radial_segments = 10
-        _preserve_lod_critical_mesh(_mesh(post, lower_collar,
-            Vector3(0.0, 0.34, 0.0), metal_edge, "LampBaseCollar"), "street_light_support")
+        _mesh(post, lower_collar, Vector3(0.0, 0.34, 0.0),
+            metal_edge, "LampBaseCollar")
         var upper_collar := CylinderMesh.new()
         upper_collar.top_radius = 0.085
         upper_collar.bottom_radius = 0.085
         upper_collar.height = 0.07
         upper_collar.radial_segments = 10
-        _preserve_lod_critical_mesh(_mesh(post, upper_collar,
-            Vector3(0.0, 2.84, 0.0), metal_edge, "LampNeckCollar"), "street_light_support")
+        _mesh(post, upper_collar, Vector3(0.0, 2.84, 0.0),
+            metal_edge, "LampNeckCollar")
 
         var lantern := _box(post, Vector3(0.64, 3.02, 0), Vector3(0.30, 0.36, 0.28), glass, "LanternGlass")
         lantern.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         for sx in [-1.0, 1.0]:
             for sz in [-1.0, 1.0]:
-                _preserve_lod_critical_mesh(_box(post,
-                    Vector3(0.64 + sx * 0.145, 3.02, sz * 0.135),
-                    Vector3(0.035, 0.37, 0.035), metal_edge, "LanternCornerFrame"),
-                    "street_light_support")
-        _preserve_lod_critical_mesh(_box(post, Vector3(0.64, 2.83, 0),
-            Vector3(0.38, 0.055, 0.34), metal_edge, "LanternLowerFrame"),
-            "street_light_support")
-        _preserve_lod_critical_mesh(_box(post, Vector3(0.64, 3.22, 0),
-            Vector3(0.40, 0.065, 0.36), metal_edge, "LanternUpperFrame"),
-            "street_light_support")
+                _box(post, Vector3(0.64 + sx * 0.145, 3.02, sz * 0.135),
+                    Vector3(0.035, 0.37, 0.035), metal_edge, "LanternCornerFrame")
+        _box(post, Vector3(0.64, 2.83, 0),
+            Vector3(0.38, 0.055, 0.34), metal_edge, "LanternLowerFrame")
+        _box(post, Vector3(0.64, 3.22, 0),
+            Vector3(0.40, 0.065, 0.36), metal_edge, "LanternUpperFrame")
         var bulb_core := SphereMesh.new()
         bulb_core.radius = 0.085
         bulb_core.height = 0.17
         bulb_core.radial_segments = 10
         bulb_core.rings = 6
-        _preserve_lod_critical_mesh(_mesh(post, bulb_core,
-            Vector3(0.64, 3.02, 0.0), glass, "LanternBulbCore"),
-            "street_light_support")
+        _mesh(post, bulb_core, Vector3(0.64, 3.02, 0.0),
+            glass, "LanternBulbCore")
 
         var canopy := CylinderMesh.new()
         canopy.top_radius = 0.02
@@ -1922,9 +1916,8 @@ func _make_lamps() -> void:
         var finial := SphereMesh.new()
         finial.radius = 0.055
         finial.height = 0.11
-        _preserve_lod_critical_mesh(_mesh(post, finial,
-            Vector3(0.64, 3.39, 0), metal_edge, "LanternFinial"),
-            "street_light_support")
+        _mesh(post, finial, Vector3(0.64, 3.39, 0),
+            metal_edge, "LanternFinial")
 
         var light := OmniLight3D.new()
         light.position = Vector3(0.64, 3.02, 0.0)

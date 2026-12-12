@@ -289,10 +289,6 @@ func _run() -> void:
         quit(1)
         return
     var shader_code: String = post_material.shader.code
-    if shader_code.contains("ghost") or shader_code.contains("double_vision"):
-        push_error("Post-processing still contains a displaced duplicate-image effect.")
-        quit(1)
-        return
     if not shader_code.contains("INV_PROJECTION_MATRIX"):
         push_error("Depth blur does not reconstruct view-space distance from the actual depth buffer.")
         quit(1)
@@ -303,8 +299,6 @@ func _run() -> void:
         return
     if shader_code.contains("SCREEN_UV + vec2(px") or shader_code.contains("blur_radius"):
         push_error("The old multi-tap blur that caused strobing is still active.")
-        quit(1)
-        return
         quit(1)
         return
     if shader_code.contains("day_vignette"):

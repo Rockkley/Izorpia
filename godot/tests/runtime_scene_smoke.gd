@@ -199,9 +199,20 @@ func _run() -> void:
         var accent := accent_value as OmniLight3D
         if accent != null and accent.light_energy > 0.01:
             active_accent_points += 1
-    if active_lamp_points + active_accent_points > WorldDayNightCycle.MOBILE_MAX_OMNI_LIGHTS_PER_MESH - WorldDayNightCycle.RESERVED_OMNI_LIGHTS_PER_MESH:
-        push_error("Active local OmniLights exceed the reserved Mobile per-mesh budget. lamps=%d accents=%d" % [
-            active_lamp_points, active_accent_points
+    var active_signal_points := 0
+    for signal_group in world.get("traffic_signal_groups"):
+        var signal_light := signal_group.get("point_light") as OmniLight3D
+        if signal_light != null and signal_light.light_energy > 0.01:
+            active_signal_points += 1
+    if active_accent_points > WorldDayNightCycle.ACCENT_LOCAL_LIGHT_BUDGET or active_signal_points > WorldDayNightCycle.TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET:
+        push_error("Accent or traffic-signal lights exceed their explicit mobile budgets. accents=%d signals=%d" % [
+            active_accent_points, active_signal_points
+        ])
+        quit(1)
+        return
+    if active_lamp_points + active_accent_points + active_signal_points > WorldDayNightCycle.MOBILE_MAX_OMNI_LIGHTS_PER_MESH - WorldDayNightCycle.RESERVED_OMNI_LIGHTS_PER_MESH:
+        push_error("Active world OmniLights exceed the reserved Mobile per-mesh budget. lamps=%d accents=%d signals=%d" % [
+            active_lamp_points, active_accent_points, active_signal_points
         ])
         quit(1)
         return

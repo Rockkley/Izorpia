@@ -235,10 +235,16 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     var origin: Vector3 = group["origin"]
     var inverse_origin := Transform3D(Basis(), origin).affine_inverse()
     var source_instances: Array = group["instances"]
+    var merged_source_groups: Dictionary = {}
 
     for instance in source_instances:
         if not is_instance_valid(instance) or instance.mesh == null:
             continue
+        # Preserve semantic surface groups after source meshes are replaced by
+        # merged batches, so post-merge audits inspect the rendered geometry.
+        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "light_receiver_surface"]:
+            if instance.is_in_group(group_name):
+                merged_source_groups[group_name] = true
         var source_mesh: Mesh = instance.mesh
         var local_transform: Transform3D = inverse_origin * instance.global_transform
         for surface_index in source_mesh.get_surface_count():
@@ -254,6 +260,8 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     batch.mesh = optimized_mesh
     batch.layers = 1
     batch.add_to_group("static_merged_batch")
+    for group_name in merged_source_groups.keys():
+        batch.add_to_group(String(group_name))
     batch.material_override = material
     batch.set_meta("background_lod_deferred", not generate_lod)
     batch.position = origin

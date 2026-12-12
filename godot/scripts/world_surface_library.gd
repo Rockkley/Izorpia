@@ -163,7 +163,8 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     if surface_normal_textures.has(texture_name):
         material.normal_enabled = true
         material.normal_texture = surface_normal_textures[texture_name] as Texture2D
-        material.normal_scale = 0.18 if texture_name == "asphalt" else 0.24
+        # Restrained micro-normal detail keeps broad horizontal receivers coherent.
+        material.normal_scale = 0.035 if texture_name == "asphalt" else 0.055
 
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a

@@ -290,8 +290,8 @@ func _run() -> void:
         return
 
     var camera := world.get("camera") as Camera3D
-    if camera == null or camera.far > 82.0:
-        push_error("Mobile camera far plane is outside the streaming budget.")
+    if camera == null or camera.far < 79.5 or camera.far > 82.0:
+        push_error("Mobile camera far plane must be extended to 80 m within the streaming budget.")
         quit(1)
         return
     if absf(float(world.get("camera_pitch_degrees")) - 25.0) > 0.001:

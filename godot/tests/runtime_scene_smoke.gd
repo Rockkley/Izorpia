@@ -354,11 +354,11 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 44.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 48.0) > 0.01:
         push_error("Progressive distance blur must begin at the configured near depth.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 68.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 75.0) > 0.01:
         push_error("Progressive distance blur ends before the culling edge.")
         quit(1)
         return
@@ -407,7 +407,7 @@ func _run() -> void:
         push_error("The actual 3D 360-degree low-rise skyline was not instantiated.")
         quit(1)
         return
-    if absf(float(world.get("distant_skyline_radius")) - 42.0) > 0.01 or absf(float(skyline_root.get_meta("horizon_radius")) - 42.0) > 0.01:
+    if absf(float(world.get("distant_skyline_radius")) - 45.0) > 0.01 or absf(float(skyline_root.get_meta("horizon_radius")) - 45.0) > 0.01:
         push_error("The 3D city panorama has not been moved closer to the player.")
         quit(1)
         return

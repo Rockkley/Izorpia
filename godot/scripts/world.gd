@@ -1418,7 +1418,6 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         chimney_roof_y = roof_y + 0.18 + 0.09 * cos(0.30) - sin(0.30) * chimney_x
     elif roof_style != 1:
         var chimney_slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
-        var chimney_panel_width: float = width * (0.61 if index % 3 == 0 else 0.68)
         var chimney_panel_dx: float = chimney_x - width * 0.235
         chimney_roof_y = roof_y + 0.09 * cos(chimney_slope) - sin(chimney_slope) * chimney_panel_dx
 

@@ -378,12 +378,12 @@ func _run() -> void:
                 push_error("A road/sidewalk mesh is outside the flashlight render layer.")
                 quit(1)
                 return
-    if absf(flashlight.light_energy - 2.9) > 0.001 or absf(flashlight.spot_range - 9.0) > 0.001 or absf(flashlight.spot_angle - 26.0) > 0.001 or absf(flashlight.light_specular - 0.48) > 0.001:
-        push_error("Player flashlight was changed from its established 2.9 / 9 m / 26 degree baseline.")
+    if absf(flashlight.light_energy - 3.6) > 0.001 or absf(flashlight.spot_range - 12.0) > 0.001 or absf(flashlight.spot_angle - 38.0) > 0.001 or absf(flashlight.light_specular - 0.48) > 0.001:
+        push_error("Player flashlight does not match the updated 3.6 / 12 m / 38 degree floor-coverage profile.")
         quit(1)
         return
-    if absf(flashlight_fill.light_energy - 0.58) > 0.001 or absf(flashlight_fill.spot_range - 9.5) > 0.001 or absf(flashlight_fill.spot_angle - 42.0) > 0.001 or absf(flashlight_fill.light_specular - 0.24) > 0.001:
-        push_error("Player flashlight soft fill was changed from its established baseline.")
+    if absf(flashlight_fill.light_energy - 0.82) > 0.001 or absf(flashlight_fill.spot_range - 12.5) > 0.001 or absf(flashlight_fill.spot_angle - 56.0) > 0.001 or absf(flashlight_fill.light_specular - 0.24) > 0.001:
+        push_error("Player flashlight soft fill does not match the updated 0.82 / 12.5 m / 56 degree profile.")
         quit(1)
         return
     var surface_library := world.get("surface_library") as WorldSurfaceLibrary

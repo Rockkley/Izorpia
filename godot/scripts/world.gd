@@ -13,8 +13,6 @@ const CAMERA_SIZE := 8.2
 const CAMERA_HORIZONTAL_DISTANCE := 10.394
 const MOBILE_VIEW_DISTANCE := 74.0
 const INTERACTION_SCAN_INTERVAL := 0.12
-const LIGHTING_UPDATE_INTERVAL := 0.35
-const LAMP_LOCAL_LIGHT_BUDGET := 20
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
@@ -30,15 +28,12 @@ var camera: Camera3D
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
-var traffic_signal_clock := 0.0
 var accent_lights: Array[OmniLight3D] = []
 var window_glow_materials: Array[StandardMaterial3D] = []
 var sign_glow_materials: Array[StandardMaterial3D] = []
 var world_environment: Environment
 var sky_material: ShaderMaterial
 var lamp_glow_material: StandardMaterial3D
-var sky_update_accumulator := 0.0
-var _lighting_update_accumulator := 0.0
 var camera_pitch_degrees := 25.0
 var camera_height_offset := 0.0
 var camera_perspective_strength := 20.0
@@ -54,9 +49,21 @@ var last_turn_direction := 1
 var camera_anchor_offset := 0.0
 var camera_idle_time := 0.0
 var camera_height_current := -1.0
-var world_time := 9.0
+var _initial_world_time := 9.0
+var day_night_cycle: WorldDayNightCycle
+var world_time: float:
+    get:
+        return day_night_cycle.clock_hours if is_instance_valid(day_night_cycle) else _initial_world_time
+    set(value):
+        if not is_finite(value):
+            return
+        _initial_world_time = fposmod(value, 24.0)
+        if is_instance_valid(day_night_cycle):
+            day_night_cycle.set_time_hours(_initial_world_time)
 var flashlight_on := false
-var daylight_level := 1.0
+var daylight_level: float:
+    get:
+        return day_night_cycle.daylight_level if is_instance_valid(day_night_cycle) else 1.0
 var glasses_enabled := true
 var glasses_blur_current := 0.0
 var post_effect_layer: MeshInstance3D
@@ -148,6 +155,25 @@ func _ready() -> void:
     phase_started_usec = Time.get_ticks_usec()
     await _make_traffic_lights()
     _record_load_phase("traffic_lights", phase_started_usec)
+
+    day_night_cycle = WorldDayNightCycle.new()
+    day_night_cycle.name = "DayNightCycle"
+    add_child(day_night_cycle)
+    day_night_cycle.configure(
+        player,
+        sun,
+        world_environment,
+        sky_material,
+        distant_skyline_root,
+        lamps,
+        accent_lights,
+        window_glow_materials,
+        sign_glow_materials,
+        lamp_glow_material,
+        streetlamp_pool_material,
+        traffic_signal_groups,
+        _initial_world_time
+    )
 
     _set_loading_progress("Расстановка объектов...", 0.88)
     _make_street_furniture()
@@ -275,7 +301,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "road_layers": road_layers, "ground_diffuse_mode": ground_diffuse,
         "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
         "active_accent_lights": active_accents, "total_lamps": lamps.size(),
-        "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": LAMP_LOCAL_LIGHT_BUDGET,
+        "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET,
         "lamp_ground_pools": streetlamp_pool_count,
         "total_accent_lights": accent_lights.size(), "static_batches": _static_batch_count,
         "static_shadow_batches": _static_shadow_batch_count,
@@ -299,15 +325,8 @@ func get_diagnostics_snapshot() -> Dictionary:
 func _process(delta: float) -> void:
     if not _world_initialized:
         return
-    world_time = fmod(world_time + delta * 0.08, 24.0)
-    # Directional shadows must follow the sun every rendered frame. The slower
-    # lighting tick below remains responsible for sky, local lights and signals.
-    _update_sun_shadow_transform()
-    _lighting_update_accumulator += delta
-    if _lighting_update_accumulator >= LIGHTING_UPDATE_INTERVAL:
-        var lighting_delta: float = minf(_lighting_update_accumulator, 0.5)
-        _lighting_update_accumulator = 0.0
-        _update_sun(lighting_delta)
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.tick(delta)
     _update_camera_rotation(delta)
     camera_yaw = camera_yaw_steps * PI / 4.0
     player.set_camera_yaw_steps(camera_yaw_steps)
@@ -507,19 +526,17 @@ func toggle_flashlight() -> void:
 
 
 func advance_world_time(game_seconds: float = 1800.0) -> void:
+    if not is_instance_valid(day_night_cycle):
+        return
     if not is_finite(game_seconds) or game_seconds <= 0.0:
         return
     var previous_time := world_time
-    world_time = fposmod(world_time + game_seconds / 3600.0, 24.0)
-    _update_sun_shadow_transform()
-    sky_update_accumulator = 1.0
-    _update_sun(1.0)
+    day_night_cycle.advance_game_seconds(game_seconds)
     _record_diagnostic_event("WORLD_TIME_ADVANCED", {
         "game_seconds": game_seconds,
         "previous_time_hours": previous_time,
         "world_time_hours": world_time
     })
-
 
 func set_camera_pitch_degrees(value: float) -> void:
     camera_pitch_degrees = clampf(value, CAMERA_PITCH_MIN, CAMERA_PITCH_MAX)
@@ -2680,182 +2697,22 @@ func _update_camera(delta: float) -> void:
     camera.look_at(target, Vector3.UP)
 
 func _update_sun_shadow_transform() -> void:
-    if sun == null:
-        return
-    var angle := (world_time - 6.0) / 24.0 * TAU
-    var elevation: float = sin(angle)
-    sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0)
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.update_sun_shadow_transform()
 
 
 func _update_sun(delta: float) -> void:
-    var angle := (world_time - 6.0) / 24.0 * TAU
-    var elevation: float = sin(angle)
-
-    # Fade daylight over the horizon instead of leaving a constant bright sky
-    # and ambient fill after the direct sun has disappeared.
-    var daylight: float = clampf((elevation + 0.12) / 0.52, 0.0, 1.0)
-    daylight = daylight * daylight * (3.0 - 2.0 * daylight)
-    daylight_level = daylight
-    var twilight: float = 1.0 - clampf(absf(elevation) / 0.48, 0.0, 1.0)
-    var night: float = 1.0 - daylight
-    if is_instance_valid(distant_skyline_root):
-        distant_skyline_root.set_day_night(twilight, night)
-    player.set_world_illumination(daylight)
-
-    var day_top := Color("#466d8b")
-    var dusk_top := Color("#263553")
-    var night_top := Color("#080f20")
-    var day_horizon := Color("#c9a18a")
-    var dusk_horizon := Color("#c17862")
-    var night_horizon := Color("#172137")
-
-    # Ambient color and energy can change smoothly every frame without
-    # requiring the sky's reflection/radiance cubemap to be regenerated.
-    world_environment.ambient_light_color = Color("#182237").lerp(Color("#66504c"), twilight).lerp(Color("#b2c1ad"), daylight)
-    world_environment.ambient_light_energy = lerpf(0.08, 0.68, daylight)
-
-    # Update the visible sky and its low-resolution radiance map once per
-    # second. The sun itself is excluded from sky rendering above.
-    sky_update_accumulator += delta
-    if sky_update_accumulator >= 1.0:
-        sky_update_accumulator = fmod(sky_update_accumulator, 1.0)
-        sky_material.set_shader_parameter(
-            "sky_top_color",
-            night_top.lerp(dusk_top, twilight).lerp(day_top, daylight)
-        )
-        sky_material.set_shader_parameter(
-            "sky_horizon_color",
-            night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
-        )
-        sky_material.set_shader_parameter("sky_energy_multiplier", lerpf(0.24, 1.0, daylight))
-        sky_material.set_shader_parameter("skyline_night", night)
-    world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
-    world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)
-
-    sun.light_color = Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
-    sun.light_energy = 1.35 * daylight
-    sun.shadow_enabled = daylight > 0.035
-
-    # Every lamp's glass is driven by the shared night-emission material below,
-    # so all 224 lanterns visibly switch on together. Real OmniLights are limited
-    # to the nearest twenty to keep the mobile renderer inside its light budget.
-    var ranked_lamps: Array[Dictionary] = []
-    for lamp in lamps:
-        ranked_lamps.append({
-            "light": lamp,
-            "distance": lamp.global_position.distance_to(player.global_position)
-        })
-    ranked_lamps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
-    )
-    for lamp_index in range(ranked_lamps.size()):
-        var lamp: OmniLight3D = ranked_lamps[lamp_index]["light"] as OmniLight3D
-        lamp.light_energy = 1.85 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
-
-    var accent_distances: Array[float] = []
-    for light in accent_lights:
-        accent_distances.append(light.global_position.distance_to(player.global_position))
-    accent_distances.sort()
-    var active_accent_distance := 0.0
-    if not accent_distances.is_empty():
-        active_accent_distance = accent_distances[mini(2, accent_distances.size() - 1)]
-    for light in accent_lights:
-        var distance_to_player: float = light.global_position.distance_to(player.global_position)
-        var source_energy: float = float(light.get_meta("night_energy", 0.0))
-        light.light_energy = source_energy * night if distance_to_player <= active_accent_distance + 0.01 else 0.0
-    if lamp_glow_material != null:
-        lamp_glow_material.emission_energy_multiplier = night * 3.8
-    if streetlamp_pool_material != null:
-        streetlamp_pool_material.set_shader_parameter("night_amount", night)
-    for window_material in window_glow_materials:
-        window_material.emission_energy_multiplier = lerpf(0.10, 2.8, night)
-    for sign_material in sign_glow_materials:
-        sign_material.emission_energy_multiplier = lerpf(0.10, 3.0, night)
-
-    _update_traffic_signals(delta, night)
-    _update_player_local_light()
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.update_visual_state(delta)
 
 func _update_player_local_light() -> void:
-    if player == null:
-        return
-    var best_energy := 0.0
-    var best_color := Color("#ffffff")
-
-    for lamp in lamps:
-        if lamp.light_energy <= 0.01:
-            continue
-        var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        var influence: float = clampf(1.0 - distance_to_player / maxf(0.1, lamp.omni_range), 0.0, 1.0)
-        var strength: float = lamp.light_energy * influence * influence
-        if strength > best_energy:
-            best_energy = strength
-            best_color = lamp.light_color
-
-    for light in accent_lights:
-        if light.light_energy <= 0.01:
-            continue
-        var distance_to_player: float = light.global_position.distance_to(player.global_position)
-        var influence: float = clampf(1.0 - distance_to_player / maxf(0.1, light.omni_range), 0.0, 1.0)
-        var strength: float = light.light_energy * influence * influence
-        if strength > best_energy:
-            best_energy = strength
-            best_color = light.light_color
-
-    for group in traffic_signal_groups:
-        var signal_light: OmniLight3D = group["point_light"]
-        if signal_light.light_energy <= 0.01:
-            continue
-        var distance_to_player: float = signal_light.global_position.distance_to(player.global_position)
-        var influence: float = clampf(1.0 - distance_to_player / maxf(0.1, signal_light.omni_range), 0.0, 1.0)
-        var strength: float = signal_light.light_energy * influence * influence
-        if strength > best_energy:
-            best_energy = strength
-            best_color = signal_light.light_color
-
-    player.set_local_light(best_color, clampf(best_energy * 1.25, 0.0, 1.8))
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.update_visual_state(0.0)
 
 
 func _update_traffic_signals(delta: float, night: float) -> void:
-    if traffic_signal_groups.is_empty():
-        return
-    traffic_signal_clock = fposmod(traffic_signal_clock + delta, 18.0)
-
-    var distances: Array[float] = []
-    for group in traffic_signal_groups:
-        var signal_position: Vector3 = group["position"]
-        distances.append(signal_position.distance_to(player.global_position))
-    distances.sort()
-    var active_distance := 0.0
-    if not distances.is_empty():
-        active_distance = distances[mini(1, distances.size() - 1)]
-
-    for group in traffic_signal_groups:
-        var phase: float = fposmod(
-            traffic_signal_clock + float(group["phase_offset"]), 18.0
-        )
-        var green_on: bool = phase < 7.0
-        var amber_on: bool = phase >= 7.0 and phase < 9.0
-        var red_on: bool = phase >= 9.0
-
-        var red_material: StandardMaterial3D = group["red_material"]
-        var amber_material: StandardMaterial3D = group["amber_material"]
-        var green_material: StandardMaterial3D = group["green_material"]
-        red_material.emission_energy_multiplier = 3.4 if red_on else 0.10
-        amber_material.emission_energy_multiplier = 3.4 if amber_on else 0.10
-        green_material.emission_energy_multiplier = 3.4 if green_on else 0.10
-
-        var point_light: OmniLight3D = group["point_light"]
-        var signal_position: Vector3 = group["position"]
-        var is_near: bool = signal_position.distance_to(player.global_position) <= active_distance + 0.01
-        if is_near:
-            point_light.light_color = (
-                Color("#48f08a") if green_on
-                else Color("#ffb52f") if amber_on
-                else Color("#ff3434")
-            )
-            point_light.light_energy = 0.72 * maxf(night, 0.28)
-        else:
-            point_light.light_energy = 0.0
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.update_visual_state(delta)
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_name := "Box") -> MeshInstance3D:
     if _unit_box_mesh == null:

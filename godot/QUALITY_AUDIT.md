@@ -1,3 +1,14 @@
+# City generation, skyline and material pass — 1.11.0
+
+- The skyline is no longer a shader-only angular silhouette. It is a real 360° 3D ring containing 144 separate low-rise building transforms, 144 roof elements, 576 window panels, 36 crowns and 36 trunks. Batches use MultiMesh, vertex colours and disabled shadow casting.
+- The city plan reserves a contiguous 2 × 2 lot area for a 60 × 60 m public park; inner road, pavement, curb, marking, junction and crosswalk pieces are omitted through the park footprint.
+- Park content: 28 locally generated trees, cross-shaped main walks, perimeter loop, secondary walks, fountain, planted borders, benches and a playground.
+- One reserved lot contains the hospital block, accessible entrance, covered ambulance bay, ambulance model and five marked visitor parking bays. A second reserved lot contains a 10-space public parking layout with vehicles and planted islands.
+- All generated houses now receive an attached garage, a segmented overhead door and a short paved driveway; facade height families are taller. Mailboxes and bins are moved toward the non-garage side.
+- Wall and roof coordinates use world-space triplanar mapping; repeating plaster and staggered terracotta maps are generated at load time.
+- Depth blur reconstructs view-space position and uses its radial length. Target range is 12–54 m, blur radius up to 58 px, and far haze strength 0.18. This deliberately begins defocus inside the walkable scene rather than only at its edge.
+- Automated smoke checks inspect geometry and batch counts, not just shader string fragments. The Android handset still needs visual review for camera composition, material scale, overdraw, heat and sustained FPS.
+
 # Visual, lighting and boundary correction — 1.10.5
 
 - Panorama silhouettes are capped to a low-rise town profile: 42% small homes, 35% low two-storey residences, 18% modest blocks and 5% civic/landmark silhouettes. A distant ridge and irregular tree crowns sit behind the houses. Only rare local landmarks add a small steeple/tower above the roofline.

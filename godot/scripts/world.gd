@@ -1957,7 +1957,7 @@ func _make_distant_skyline() -> void:
         Color("#69483a"), Color("#4d5551")]
     for i in range(BUILDING_COUNT):
         var angle := TAU * float(i) / float(BUILDING_COUNT)
-        var random_value := fract(absf(sin(float(i) * 12.9898) * 43758.5453))
+        var random_value := fposmod(absf(sin(float(i) * 12.9898) * 43758.5453), 1.0)
         var width := 3.3 + random_value * 2.0
         var depth := 2.4 + absf(sin(float(i) * 5.381)) * 1.8
         var height := 6.0 + absf(cos(float(i) * 7.13)) * 5.6
@@ -2819,12 +2819,6 @@ func _update_sun(delta: float) -> void:
     var day_horizon := Color("#c9a18a")
     var dusk_horizon := Color("#c17862")
     var night_horizon := Color("#172137")
-    var day_ground := Color("#29362c")
-    var dusk_ground := Color("#2a1d25")
-    var night_ground := Color("#080d16")
-    var day_ground_horizon := Color("#566c57")
-    var dusk_ground_horizon := Color("#624050")
-    var night_ground_horizon := Color("#121e25")
 
     # Ambient color and energy can change smoothly every frame without
     # requiring the sky's reflection/radiance cubemap to be regenerated.
@@ -2844,16 +2838,7 @@ func _update_sun(delta: float) -> void:
             "sky_horizon_color",
             night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
         )
-        sky_material.set_shader_parameter(
-            "ground_bottom_color",
-            night_ground.lerp(dusk_ground, twilight).lerp(day_ground, daylight)
-        )
-        sky_material.set_shader_parameter(
-            "ground_horizon_color",
-            night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
-        )
         sky_material.set_shader_parameter("sky_energy_multiplier", lerpf(0.24, 1.0, daylight))
-        sky_material.set_shader_parameter("ground_energy_multiplier", lerpf(0.16, 1.0, daylight))
         sky_material.set_shader_parameter("skyline_night", night)
     world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
     world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)

@@ -934,9 +934,8 @@ func _run() -> void:
             var receiver_material := receiver.material_override as StandardMaterial3D
             if receiver_material == null or not floor_texture_families.has(String(receiver_material.get_meta("light_receiver_texture", ""))):
                 continue
-            var receiver_aabb: AABB = receiver.get_aabb().transformed(receiver.global_transform)
-            var closest_floor_point: Vector3 = receiver_aabb.get_closest_point(lamp.global_position)
-            if lamp.global_position.distance_to(closest_floor_point) <= lamp.omni_range:
+            var receiver_aabb: AABB = _world_aabb(receiver)
+            if _distance_to_aabb(lamp.global_position, receiver_aabb) <= lamp.omni_range:
                 lamp_covers_floor = true
                 break
         if lamp_covers_floor:
@@ -959,7 +958,7 @@ func _run() -> void:
         return
     var flashlight_ground_point := flashlight.global_position + flashlight_direction * flashlight_ground_distance
     flashlight_ground_point.y = ground_top - 0.01
-    var ground_aabb: AABB = ground.get_aabb().transformed(ground.global_transform)
+    var ground_aabb: AABB = _world_aabb(ground)
     if not ground_aabb.has_point(flashlight_ground_point):
         push_error("The player's flashlight centre beam misses the playable ground tile.")
         quit(1)
@@ -980,3 +979,34 @@ func _run() -> void:
         % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, park_benches, street_benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]
     )
     quit(0)
+
+
+
+func _world_aabb(instance: VisualInstance3D) -> AABB:
+    var local_aabb: AABB = instance.get_aabb()
+    var transform: Transform3D = instance.global_transform
+    var min_corner: Vector3 = local_aabb.position
+    var max_corner: Vector3 = local_aabb.position + local_aabb.size
+    var corners: Array[Vector3] = [
+        transform * Vector3(min_corner.x, min_corner.y, min_corner.z),
+        transform * Vector3(max_corner.x, min_corner.y, min_corner.z),
+        transform * Vector3(min_corner.x, max_corner.y, min_corner.z),
+        transform * Vector3(min_corner.x, min_corner.y, max_corner.z),
+        transform * Vector3(max_corner.x, max_corner.y, min_corner.z),
+        transform * Vector3(max_corner.x, min_corner.y, max_corner.z),
+        transform * Vector3(min_corner.x, max_corner.y, max_corner.z),
+        transform * Vector3(max_corner.x, max_corner.y, max_corner.z)
+    ]
+    var world_bounds := AABB(corners[0], Vector3.ZERO)
+    for corner_index in range(1, corners.size()):
+        world_bounds = world_bounds.expand(corners[corner_index])
+    return world_bounds
+
+
+func _distance_to_aabb(point: Vector3, bounds: AABB) -> float:
+    var closest_point := Vector3(
+        clampf(point.x, bounds.position.x, bounds.position.x + bounds.size.x),
+        clampf(point.y, bounds.position.y, bounds.position.y + bounds.size.y),
+        clampf(point.z, bounds.position.z, bounds.position.z + bounds.size.z)
+    )
+    return point.distance_to(closest_point)

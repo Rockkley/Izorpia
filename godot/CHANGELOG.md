@@ -1,3 +1,14 @@
+## 1.10.5 — low-rise landscape, all-street lighting and edge protection
+
+- Replaced the distant tower-heavy silhouette with a landscaped 360° panorama: low houses, varied pitched roofs, a layered tree line and rolling distant ridge; only a few church/school/water-tower landmarks rise modestly above the roofs. Window lights retain a soft halo and fade on progressively through dusk.
+- Restored the original default camera pitch to 25°.
+- Fixed the all-map street-light presentation: all 224 lanterns glow at night and one additive MultiMesh lays down a soft radial light pool beneath every lamp. Twenty nearest OmniLights still provide real local lighting on the surrounding geometry, while the pooled pass covers the rest of the map in one draw call.
+- Added collision-only invisible perimeter walls on all four edges. The player can no longer walk or fall off the playable ground.
+- Increased visible model detail: two-storey window courses on larger houses, downpipe clamps, more organic tree branches/crowns and framed street lanterns with braces, collars, bulb cores and finials.
+- Distance blur now starts at 32 m and progressively increases both blend strength and sampling radius through 73 m, just before the mobile camera far plane.
+- Runtime tests now cover camera pitch, low-rise skyline bands and window glow, all 224 lamp pools, the dynamic-light budget, progressive depth blur and edge-wall ray collision.
+- Android prototype version 1.10.5 (version code 39). On-device visual balance and frame pacing still require a handset playtest.
+
 ## 1.10.4 — richer skyline, connected chimneys and complete street-lamp coverage
 
 - Rebuilt the 360-degree skyline with four building-height families, more varied widths, roof profiles, facade palettes, balcony bands, rooftop rooms/tanks and antennas. Reduced the night-window blend so the distant glow is softer and less glaring.

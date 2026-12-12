@@ -110,8 +110,22 @@ func _run() -> void:
         push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
         quit(1)
         return
-    if active_lamp_points != 16:
-        push_error("The nearby dynamic street-light budget should contain exactly sixteen sources. active=%d" % active_lamp_points)
+    var lamp_pool := world.get_node_or_null("StreetLampGroundGlowPools") as MultiMeshInstance3D
+    var lamp_pool_material := world.get("streetlamp_pool_material") as ShaderMaterial
+    if lamp_pool == null or lamp_pool.multimesh == null or lamp_pool.multimesh.instance_count != 224:
+        push_error("Every streetlamp must have a pooled ground-light projection.")
+        quit(1)
+        return
+    if int(world.get("streetlamp_pool_count")) != 224 or lamp_pool_material == null:
+        push_error("The all-map streetlamp ground-glow material or instance count is missing.")
+        quit(1)
+        return
+    if float(lamp_pool_material.get_shader_parameter("night_amount")) < 0.98 or not lamp_pool_material.shader.code.contains("radial_falloff"):
+        push_error("Streetlamp ground pools do not respond to night or have no radial falloff.")
+        quit(1)
+        return
+    if active_lamp_points != 20:
+        push_error("The nearby dynamic street-light budget should contain exactly twenty sources. active=%d" % active_lamp_points)
         quit(1)
         return
     world.set("world_time", saved_lighting_time)
@@ -187,8 +201,40 @@ func _run() -> void:
         push_error("Mobile camera far plane is outside the streaming budget.")
         quit(1)
         return
-    if float(world.get("camera_pitch_degrees")) > 18.0:
-        push_error("The default camera pitch hides the city horizon behind the ground.")
+    if absf(float(world.get("camera_pitch_degrees")) - 25.0) > 0.001:
+        push_error("The original 25-degree default camera pitch was not restored.")
+        quit(1)
+        return
+
+    var boundary_walls: Array = world.get_tree().get_nodes_in_group("world_boundary_wall")
+    if boundary_walls.size() != 4:
+        push_error("The world perimeter must have four invisible collision walls.")
+        quit(1)
+        return
+    for boundary in boundary_walls:
+        var boundary_body := boundary as StaticBody3D
+        var boundary_shape := boundary_body.get_node_or_null("CollisionShape3D") as CollisionShape3D
+        if boundary_body == null or boundary_shape == null or not (boundary_shape.shape is BoxShape3D):
+            push_error("An invisible world boundary wall has no box collision.")
+            quit(1)
+            return
+        var boundary_box := boundary_shape.shape as BoxShape3D
+        if boundary_box.size.y < 9.5 or boundary_body.collision_layer != 1:
+            push_error("The invisible world boundary wall is too low or on the wrong collision layer.")
+            quit(1)
+            return
+        if boundary_body.find_children("*", "MeshInstance3D", true, false).size() > 0:
+            push_error("The world boundary must stay visually invisible.")
+            quit(1)
+            return
+    var edge_ray := PhysicsRayQueryParameters3D.create(
+        Vector3(146.4, 2.0, 0.0),
+        Vector3(149.0, 2.0, 0.0)
+    )
+    var edge_hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(edge_ray)
+    var edge_collider := edge_hit.get("collider") as StaticBody3D
+    if edge_collider == null or not edge_collider.is_in_group("world_boundary_wall"):
+        push_error("The outer edge of the map is not physically blocked.")
         quit(1)
         return
 
@@ -215,12 +261,12 @@ func _run() -> void:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("depth_blur_start")) > 49.0:
-        push_error("Streaming-boundary blur starts too far away.")
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 32.0) > 0.01:
+        push_error("Progressive distance blur must begin at the configured near depth.")
         quit(1)
         return
     if float(post_material.get_shader_parameter("depth_blur_end")) < 72.0:
-        push_error("Streaming-boundary blur ends before the culling edge.")
+        push_error("Progressive distance blur ends before the culling edge.")
         quit(1)
         return
     if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.035 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.055:
@@ -234,6 +280,10 @@ func _run() -> void:
         return
     if not shader_code.contains("INV_PROJECTION_MATRIX"):
         push_error("Depth blur does not reconstruct view-space distance from the actual depth buffer.")
+        quit(1)
+        return
+    if not shader_code.contains("progressive_depth_blur") or not shader_code.contains("distance_blur_mix") or not shader_code.contains("blur_radius = progressive_depth_blur * 36.0"):
+        push_error("Distance blur does not progressively increase in both strength and radius with depth.")
         quit(1)
         return
     if shader_code.contains("day_vignette"):
@@ -263,12 +313,20 @@ func _run() -> void:
         push_error("The city panorama must progressively illuminate its windows at night.")
         quit(1)
         return
-    if not skyline_code.contains("rooftop_feature") or not skyline_code.contains("balcony_mask") or not skyline_code.contains("building_width"):
-        push_error("The distant skyline is missing varied roof, facade and building silhouettes.")
+    if not skyline_code.contains("distant_ridge") or not skyline_code.contains("tree_mask") or not skyline_code.contains("building_width"):
+        push_error("The distant city must read as a landscaped low-rise horizon.")
         quit(1)
         return
-    if not skyline_code.contains("window_fade * 0.68"):
-        push_error("Distant city windows are still too bright.")
+    if not skyline_code.contains("building_top = mix(0.034, 0.056") or not skyline_code.contains("building_top = mix(0.105, 0.145"):
+        push_error("The skyline height profile is not tuned for low-rise homes and occasional landmarks.")
+        quit(1)
+        return
+    if not skyline_code.contains("window_halo_mask") or not skyline_code.contains("window_mask * window_fade * 0.62"):
+        push_error("The panorama is missing its restrained dusk-to-night window glow.")
+        quit(1)
+        return
+    if skyline_code.contains("0.225, 0.335") or skyline_code.contains("0.18, 0.30"):
+        push_error("The panorama still contains oversized high-rise silhouette bands.")
         quit(1)
         return
     if camera.far > 76.0:

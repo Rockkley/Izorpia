@@ -1,3 +1,14 @@
+# Mobile visual correction and diagnostics — 1.10.0
+
+- Android utility buttons route InputEventScreenTouch directly because the project intentionally disables mouse emulation from touch. The copy-log button is no longer mouse-only.
+- Runtime diagnostics keep a capped in-memory line buffer and a flushed JSONL file. Clipboard output is read back and verified; a separate saved-log state is reported when the device clipboard API does not return the copied text.
+- Camera pitch, height and perspective sliders are now inside a modal overlay, hidden by default. Their min/max ranges and setters are unchanged.
+- The time-step action advances the in-game clock by exactly 30 seconds (30 / 3600 hours), refreshes the directional shadow transform and forces an immediate sky update.
+- City grass now uses the same albedo brightness as the park lawn. The flashlight's narrow core remains 26 degrees; only the low-energy soft fill was slightly increased. Ground, road and merged geometry remain on receive-light render layer 1.
+- Added a 500 m textured ground underlay and a two-row ring of distant buildings around the playable-city perimeter. The skyline is generated as one ArrayMesh, does not cast shadows and adds one draw call rather than one per building.
+- Preserved the existing 48–73 m depth blur, glasses defocus, daytime vignette removal and shadow settings.
+- CI checks background geometry and new controls. It cannot certify handset GPU performance or native clipboard behavior without a device session log.
+
 # Mobile visual correction and diagnostics — 1.9.0
 
 - Removed all displaced-sampling/ghost-image code. The glasses switch controls blur intensity only.

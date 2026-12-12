@@ -1,3 +1,14 @@
+## 1.10.0 — distant city panorama and reliable mobile controls
+
+- Fixed Android touch handling for the diagnostics-copy, camera-settings and time-step utility buttons. Android touch-to-mouse emulation remains disabled; utility controls now receive explicit screen-touch routing.
+- Diagnostics are retained in a bounded in-memory line buffer as well as the flushed private log file. Clipboard copy is verified before the HUD reports success; if the native clipboard backend is unavailable, the session log remains saved.
+- Added an exact +30-second in-game clock step. The sun, shadow transform and sky refresh immediately after the step.
+- Moved camera pitch, height and perspective sliders into a centered modal settings window. It is closed by default and blocks game controls behind it while open; slider ranges and callbacks are unchanged.
+- Matched city grass albedo to the park lawn and slightly strengthened the existing low-energy flashlight edge fill. The 26-degree core beam remains unchanged; world lighting layers, Lambert diffuse response and directional shadows are preserved.
+- Added a continuous ground underlay beyond the playable city and a two-row, 360-degree distant urban silhouette built into one vertex-coloured mesh. It adds a layered city horizon without hundreds of additional draw calls or new shadow casters.
+- CI now verifies the panorama, extended ground, modal settings default state, Android touch route, exact time step and grass lighting layer/material retention.
+- The existing depth-aware boundary blur and glasses-only defocus remain unchanged. Device frame pacing and visual appearance still require runtime log inspection on the target Android phone.
+
 ## 1.9.0 — depth-correct blur and runtime diagnostics
 
 - Removed the displaced/ghost image effect entirely. No double vision is generated in either glasses state; glasses OFF adds only depth-aware optical defocus.

@@ -64,6 +64,8 @@ var post_effect_layer: MeshInstance3D
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
 var diagnostics_logger: Node
+var distant_city_material: StandardMaterial3D
+var distant_city_building_count := 0
 
 # Static environment meshes are combined into material- and location-based
 # batches after generation, limiting draw calls without losing coarse culling.
@@ -144,6 +146,7 @@ func _ready() -> void:
 
     _set_loading_progress("Группировка одинаковых моделей...", 0.92)
     var remaining_static_groups: Dictionary = await _combine_static_geometry()
+    _create_distant_city_backdrop()
 
     _make_camera()
     _create_post_processing()
@@ -204,7 +207,10 @@ func copy_diagnostics_to_clipboard() -> String:
     if log_text.is_empty():
         return ""
     DisplayServer.clipboard_set(log_text)
-    return String(diagnostics_logger.call("get_log_path"))
+    var log_path: String = String(diagnostics_logger.call("get_log_path"))
+    if DisplayServer.clipboard_get() == log_text:
+        return "copied:" + log_path
+    return "saved:" + log_path
 
 
 func get_diagnostics_snapshot() -> Dictionary:
@@ -270,6 +276,8 @@ func get_diagnostics_snapshot() -> Dictionary:
         "sun_shadows": sun.shadow_enabled if is_instance_valid(sun) else false,
         "sun_shadow_distance": sun.directional_shadow_max_distance if is_instance_valid(sun) else -1.0,
         "fog_enabled": world_environment.fog_enabled if is_instance_valid(world_environment) else false,
+        "distant_city_buildings": distant_city_building_count,
+        "distant_city_material_ready": is_instance_valid(distant_city_material),
         "boundary_blur_start": float(post_effect_material.get_shader_parameter("depth_blur_start")) if is_instance_valid(post_effect_material) else -1.0,
         "boundary_blur_end": float(post_effect_material.get_shader_parameter("depth_blur_end")) if is_instance_valid(post_effect_material) else -1.0,
         "glasses_blur": glasses_blur_current, "scene_children": get_child_count()
@@ -469,6 +477,22 @@ func set_flashlight_state(enabled: bool) -> void:
 func toggle_flashlight() -> void:
     flashlight_on = not flashlight_on
     player.set_flashlight(flashlight_on)
+
+
+func advance_world_time(seconds: float = 30.0) -> void:
+    if not is_finite(seconds) or seconds <= 0.0:
+        return
+    var previous_time := world_time
+    world_time = fposmod(world_time + seconds / 3600.0, 24.0)
+    _update_sun_shadow_transform()
+    sky_update_accumulator = 1.0
+    _update_sun(1.0)
+    _record_diagnostic_event("WORLD_TIME_ADVANCED", {
+        "seconds": seconds,
+        "previous_time_hours": previous_time,
+        "world_time_hours": world_time
+    })
+
 
 func set_camera_pitch_degrees(value: float) -> void:
     camera_pitch_degrees = clampf(value, CAMERA_PITCH_MIN, CAMERA_PITCH_MAX)
@@ -672,6 +696,133 @@ func _make_environment() -> void:
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
 
+func _create_distant_city_backdrop() -> void:
+    const BACKDROP_EXTENT := CITY_LIMIT + 102.0
+    var distant_ground := _surface_mat(Color("#475d43"), 1.0, "grass")
+    distant_ground.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+    distant_ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    var ground := _box(
+        self, Vector3(0.0, -0.205, 0.0),
+        Vector3(BACKDROP_EXTENT * 2.0, 0.35, BACKDROP_EXTENT * 2.0),
+        distant_ground, "DistantCityGround"
+    )
+    ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    ground.set_meta("preserve_runtime", true)
+
+    # Two staggered rows create a low-detail 360-degree city horizon. All
+    # silhouettes share one ArrayMesh: no per-building draw calls or shadows.
+    var builder := SurfaceTool.new()
+    builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 4815162342
+    var palette: Array[Color] = [
+        Color("#56636a"), Color("#6a706a"), Color("#5b5d5b"),
+        Color("#71685e"), Color("#4e5d65"), Color("#646b61"),
+        Color("#5a626c"), Color("#706e64")
+    ]
+    var rows: Array[float] = [34.0, 68.0]
+    for row_index in range(rows.size()):
+        var row_offset: float = rows[row_index]
+        for along_x_edge in [true, false]:
+            for side in [-1.0, 1.0]:
+                for building_index in range(19):
+                    var along: float = lerpf(
+                        -CITY_LIMIT - 48.0,
+                        CITY_LIMIT + 48.0,
+                        float(building_index) / 18.0
+                    )
+                    var width: float = rng.randf_range(13.0, 22.0)
+                    var depth: float = rng.randf_range(9.0, 18.0)
+                    var height: float
+                    if row_index == 0:
+                        height = rng.randf_range(8.0, 20.0)
+                    else:
+                        height = rng.randf_range(16.0, 34.0)
+                    var center: Vector3
+                    var dimensions: Vector3
+                    if along_x_edge:
+                        center = Vector3(side * (CITY_LIMIT + row_offset), height * 0.5 - 0.02, along)
+                        dimensions = Vector3(depth, height, width)
+                    else:
+                        center = Vector3(along, height * 0.5 - 0.02, side * (CITY_LIMIT + row_offset))
+                        dimensions = Vector3(width, height, depth)
+                    var facade_color: Color = palette[rng.randi_range(0, palette.size() - 1)]
+                    var atmospheric_tint: float = 0.12 if row_index == 0 else 0.28
+                    facade_color = facade_color.lerp(Color("#89908a"), atmospheric_tint)
+                    _append_backdrop_box(builder, center, dimensions, facade_color)
+                    distant_city_building_count += 1
+                    if rng.randf() < (0.32 if row_index == 0 else 0.22):
+                        var roof_size := Vector3(
+                            dimensions.x * rng.randf_range(0.20, 0.42),
+                            rng.randf_range(1.2, 2.8),
+                            dimensions.z * rng.randf_range(0.20, 0.42)
+                        )
+                        var roof_center := center + Vector3(
+                            rng.randf_range(-dimensions.x * 0.18, dimensions.x * 0.18),
+                            dimensions.y * 0.5 + roof_size.y * 0.5,
+                            rng.randf_range(-dimensions.z * 0.18, dimensions.z * 0.18)
+                        )
+                        _append_backdrop_box(builder, roof_center, roof_size, facade_color.darkened(0.14))
+
+    var backdrop_mesh := builder.commit()
+    if backdrop_mesh == null or backdrop_mesh.get_surface_count() == 0:
+        push_warning("Distant city backdrop mesh could not be generated.")
+        return
+
+    distant_city_material = StandardMaterial3D.new()
+    distant_city_material.vertex_color_use_as_albedo = true
+    distant_city_material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+    distant_city_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    distant_city_material.roughness = 1.0
+    distant_city_material.emission_enabled = true
+    distant_city_material.emission = Color("#25323a")
+    distant_city_material.emission_energy_multiplier = 0.08
+
+    var backdrop := MeshInstance3D.new()
+    backdrop.name = "DistantCityBackdrop"
+    backdrop.mesh = backdrop_mesh
+    backdrop.material_override = distant_city_material
+    backdrop.layers = 1
+    backdrop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    backdrop.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    backdrop.set_meta("background_building_count", distant_city_building_count)
+    backdrop.set_meta("preserve_runtime", true)
+    add_child(backdrop)
+
+
+func _append_backdrop_quad(builder: SurfaceTool, a: Vector3, b: Vector3,
+        c: Vector3, d: Vector3, normal: Vector3, color: Color) -> void:
+    for vertex in [a, b, c, a, c, d]:
+        builder.set_normal(normal)
+        builder.set_color(color)
+        builder.add_vertex(vertex)
+
+
+func _append_backdrop_box(builder: SurfaceTool, center: Vector3,
+        dimensions: Vector3, color: Color) -> void:
+    var half := dimensions * 0.5
+    var x0 := -half.x
+    var x1 := half.x
+    var y0 := -half.y
+    var y1 := half.y
+    var z0 := -half.z
+    var z1 := half.z
+    var p000 := center + Vector3(x0, y0, z0)
+    var p001 := center + Vector3(x0, y0, z1)
+    var p010 := center + Vector3(x0, y1, z0)
+    var p011 := center + Vector3(x0, y1, z1)
+    var p100 := center + Vector3(x1, y0, z0)
+    var p101 := center + Vector3(x1, y0, z1)
+    var p110 := center + Vector3(x1, y1, z0)
+    var p111 := center + Vector3(x1, y1, z1)
+    _append_backdrop_quad(builder, p001, p101, p111, p011, Vector3.BACK, color)
+    _append_backdrop_quad(builder, p100, p000, p010, p110, Vector3.FORWARD, color.darkened(0.10))
+    _append_backdrop_quad(builder, p101, p100, p110, p111, Vector3.RIGHT, color.darkened(0.06))
+    _append_backdrop_quad(builder, p000, p001, p011, p010, Vector3.LEFT, color.darkened(0.16))
+    _append_backdrop_quad(builder, p011, p111, p110, p010, Vector3.UP, color.lightened(0.05))
+    _append_backdrop_quad(builder, p000, p100, p101, p001, Vector3.DOWN, color.darkened(0.20))
+
+
 func _street_segments(crossing_half_width: float) -> Array[Vector2]:
     var segments: Array[Vector2] = []
     var cursor: float = -CITY_LIMIT
@@ -685,7 +836,9 @@ func _street_segments(crossing_half_width: float) -> Array[Vector2]:
     return segments
 
 func _make_terrain() -> void:
-    var grass := _surface_mat(Color("#536f42"), 1.0, "grass")
+    # Match the brighter park lawn so the city grass shows a readable
+    # diffuse response to the player's flashlight.
+    var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
     grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     grass.normal_scale = 0.04
@@ -2101,9 +2254,9 @@ func _update_sun(delta: float) -> void:
     var day_ground := Color("#29362c")
     var dusk_ground := Color("#2a1d25")
     var night_ground := Color("#080d16")
-    var day_ground_horizon := Color("#6e7966")
+    var day_ground_horizon := Color("#566c57")
     var dusk_ground_horizon := Color("#624050")
-    var night_ground_horizon := Color("#111929")
+    var night_ground_horizon := Color("#121e25")
 
     # Ambient color and energy can change smoothly every frame without
     # requiring the sky's reflection/radiance cubemap to be regenerated.

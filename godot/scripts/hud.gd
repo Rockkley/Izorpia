@@ -20,6 +20,10 @@ var touch_buttons: Dictionary = {}
 var fps_panel: PanelContainer
 var fps_label: Label
 var diagnostics_button: Button
+var time_advance_button: Button
+var camera_settings_button: Button
+var camera_settings_overlay: Control
+var camera_settings_close_button: Button
 var interaction_message: Label
 var interaction_message_time: float = 0.0
 var loading_overlay: Control
@@ -138,9 +142,11 @@ func _build_ui() -> void:
     interaction_message.visible = false
     root.add_child(interaction_message)
 
-    _build_camera_pitch_control()
     _build_fps_counter()
     _build_diagnostics_button()
+    _build_time_advance_button()
+    _build_camera_settings_button()
+    _build_camera_pitch_control()
     root.resized.connect(_layout_controls)
     _layout_controls()
     _build_loading_overlay()
@@ -149,23 +155,46 @@ func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         var touch := event as InputEventScreenTouch
         if touch.pressed:
+            if camera_settings_overlay != null and camera_settings_overlay.visible:
+                if _button_hit(camera_settings_close_button, touch.position):
+                    _close_camera_settings()
+                    get_viewport().set_input_as_handled()
+                    return
+                for key in ["pitch", "height", "perspective"]:
+                    var modal_slider := camera_sliders.get(key) as HSlider
+                    if modal_slider != null and modal_slider.get_global_rect().grow(16.0).has_point(touch.position):
+                        camera_slider_touch_index = touch.index
+                        active_camera_slider = modal_slider
+                        _set_camera_slider_from_touch(modal_slider, touch.position.x)
+                        get_viewport().set_input_as_handled()
+                        return
+                if camera_settings_overlay.get_global_rect().has_point(touch.position):
+                    get_viewport().set_input_as_handled()
+                    return
+
+            if _button_hit(diagnostics_button, touch.position):
+                _on_copy_diagnostics_pressed()
+                get_viewport().set_input_as_handled()
+                return
+            if _button_hit(time_advance_button, touch.position):
+                _on_time_advance_pressed()
+                get_viewport().set_input_as_handled()
+                return
+            if _button_hit(camera_settings_button, touch.position):
+                _toggle_camera_settings()
+                get_viewport().set_input_as_handled()
+                return
+
             var light_button := buttons.get("light") as Button
             if light_button != null and light_button.get_global_rect().has_point(touch.position):
                 _on_light_button_pressed()
                 get_viewport().set_input_as_handled()
                 return
-
-            for key in ["pitch", "height", "perspective"]:
-                var slider := camera_sliders.get(key) as HSlider
-                if slider != null and slider.get_global_rect().grow(16.0).has_point(touch.position):
-                    camera_slider_touch_index = touch.index
-                    active_camera_slider = slider
-                    _set_camera_slider_from_touch(slider, touch.position.x)
-                    get_viewport().set_input_as_handled()
-                    return
         elif touch.index == camera_slider_touch_index:
             camera_slider_touch_index = -1
             active_camera_slider = null
+            get_viewport().set_input_as_handled()
+        elif camera_settings_overlay != null and camera_settings_overlay.visible:
             get_viewport().set_input_as_handled()
 
     elif event is InputEventScreenDrag:
@@ -173,6 +202,13 @@ func _input(event: InputEvent) -> void:
         if drag.index == camera_slider_touch_index and active_camera_slider != null:
             _set_camera_slider_from_touch(active_camera_slider, drag.position.x)
             get_viewport().set_input_as_handled()
+        elif camera_settings_overlay != null and camera_settings_overlay.visible:
+            get_viewport().set_input_as_handled()
+
+
+func _button_hit(button: Control, point: Vector2) -> bool:
+    return button != null and button.visible and button.get_global_rect().has_point(point)
+
 
 func _set_camera_slider_from_touch(slider: HSlider, screen_x: float) -> void:
     var slider_rect := slider.get_global_rect()
@@ -287,63 +323,153 @@ func _build_loading_overlay() -> void:
     loading_bar.custom_minimum_size = Vector2(250.0, 18.0)
     stack.add_child(loading_bar)
 
-func _build_diagnostics_button() -> void:
-    diagnostics_button = Button.new()
-    diagnostics_button.name = "CopyDiagnosticsLog"
-    diagnostics_button.text = "КОПИРОВАТЬ ЛОГ"
-    diagnostics_button.focus_mode = Control.FOCUS_NONE
-    diagnostics_button.custom_minimum_size = Vector2(138.0, 30.0)
-    diagnostics_button.add_theme_font_size_override("font_size", 10)
-    diagnostics_button.add_theme_color_override("font_color", Color("#f4eed7"))
+func _make_utility_button(button_name: String, label_text: String,
+        button_width: float = 138.0) -> Button:
+    var button := Button.new()
+    button.name = button_name
+    button.text = label_text
+    button.focus_mode = Control.FOCUS_NONE
+    button.custom_minimum_size = Vector2(button_width, 32.0)
+    button.add_theme_font_size_override("font_size", 11)
+    button.add_theme_color_override("font_color", Color("#f4eed7"))
+    button.add_theme_color_override("font_hover_color", Color.WHITE)
     var normal := StyleBoxFlat.new()
-    normal.bg_color = Color(0.035, 0.075, 0.065, 0.92)
-    normal.border_color = Color(0.68, 0.78, 0.66, 0.62)
+    normal.bg_color = Color(0.035, 0.075, 0.065, 0.94)
+    normal.border_color = Color(0.68, 0.78, 0.66, 0.72)
     normal.set_border_width_all(1)
     normal.set_corner_radius_all(7)
-    diagnostics_button.add_theme_stylebox_override("normal", normal)
+    button.add_theme_stylebox_override("normal", normal)
     var hover := normal.duplicate()
     hover.bg_color = Color(0.10, 0.20, 0.14, 0.98)
-    diagnostics_button.add_theme_stylebox_override("hover", hover)
-    root.add_child(diagnostics_button)
+    button.add_theme_stylebox_override("hover", hover)
+    var pressed := normal.duplicate()
+    pressed.bg_color = Color("#365b3a")
+    button.add_theme_stylebox_override("pressed", pressed)
+    root.add_child(button)
+    return button
+
+
+func _build_diagnostics_button() -> void:
+    diagnostics_button = _make_utility_button("CopyDiagnosticsLog", "КОПИРОВАТЬ ЛОГ", 138.0)
     diagnostics_button.pressed.connect(_on_copy_diagnostics_pressed)
+
+
+func _build_time_advance_button() -> void:
+    time_advance_button = _make_utility_button("AdvanceTime30Seconds", "ВРЕМЯ +30 С", 96.0)
+    time_advance_button.pressed.connect(_on_time_advance_pressed)
+
+
+func _build_camera_settings_button() -> void:
+    camera_settings_button = _make_utility_button("OpenCameraSettings", "НАСТРОЙКИ КАМЕРЫ", 138.0)
+    camera_settings_button.pressed.connect(_toggle_camera_settings)
+
+
+func _on_time_advance_pressed() -> void:
+    if world == null:
+        return
+    world.advance_world_time(30.0)
+    show_interaction_message("Время перемотано на 30 секунд.")
+
+
+func _toggle_camera_settings() -> void:
+    if camera_settings_overlay == null:
+        return
+    camera_settings_overlay.visible = not camera_settings_overlay.visible
+    camera_slider_touch_index = -1
+    active_camera_slider = null
+
+
+func _close_camera_settings() -> void:
+    if camera_settings_overlay != null:
+        camera_settings_overlay.visible = false
+    camera_slider_touch_index = -1
+    active_camera_slider = null
 
 
 func _on_copy_diagnostics_pressed() -> void:
     if world == null:
         return
-    var path: String = world.copy_diagnostics_to_clipboard()
-    if path.is_empty():
-        show_interaction_message("Не удалось прочитать диагностический лог.")
-    else:
+    var copy_result: String = world.copy_diagnostics_to_clipboard()
+    if copy_result.begins_with("copied:"):
         show_interaction_message("Лог скопирован. Вставь его сообщением в чат.")
+    elif copy_result.begins_with("saved:"):
+        show_interaction_message("Лог сохранён в памяти игры, но буфер обмена недоступен.")
+    else:
+        show_interaction_message("Не удалось прочитать диагностический лог.")
 
 
 func _build_camera_pitch_control() -> void:
+    camera_settings_overlay = Control.new()
+    camera_settings_overlay.name = "CameraSettingsOverlay"
+    camera_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    camera_settings_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+    camera_settings_overlay.visible = false
+    root.add_child(camera_settings_overlay)
+
+    var shade := ColorRect.new()
+    shade.name = "CameraSettingsDimmer"
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.color = Color(0.015, 0.025, 0.022, 0.78)
+    shade.mouse_filter = Control.MOUSE_FILTER_STOP
+    camera_settings_overlay.add_child(shade)
+
+    var center := CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    center.mouse_filter = Control.MOUSE_FILTER_PASS
+    camera_settings_overlay.add_child(center)
+
     pitch_panel = PanelContainer.new()
     pitch_panel.name = "CameraSettingsPanel"
     pitch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+    pitch_panel.custom_minimum_size = Vector2(340.0, 190.0)
     var panel_style := StyleBoxFlat.new()
-    panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.88)
-    panel_style.border_color = Color(0.72, 0.78, 0.66, 0.72)
+    panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.98)
+    panel_style.border_color = Color(0.72, 0.78, 0.66, 0.82)
     panel_style.set_border_width_all(1)
     panel_style.set_corner_radius_all(12)
-    panel_style.content_margin_left = 10.0
-    panel_style.content_margin_right = 10.0
-    panel_style.content_margin_top = 7.0
-    panel_style.content_margin_bottom = 7.0
+    panel_style.content_margin_left = 12.0
+    panel_style.content_margin_right = 12.0
+    panel_style.content_margin_top = 10.0
+    panel_style.content_margin_bottom = 10.0
     pitch_panel.add_theme_stylebox_override("panel", panel_style)
-    root.add_child(pitch_panel)
+    center.add_child(pitch_panel)
 
-    var layout := VBoxContainer.new()
-    layout.add_theme_constant_override("separation", 3)
-    pitch_panel.add_child(layout)
+    var stack := VBoxContainer.new()
+    stack.add_theme_constant_override("separation", 5)
+    pitch_panel.add_child(stack)
 
-    _add_camera_slider(layout, "pitch", "НАКЛОН", 0.0, 65.0, 1.0,
+    var header := HBoxContainer.new()
+    header.add_theme_constant_override("separation", 8)
+    stack.add_child(header)
+
+    var heading := Label.new()
+    heading.text = "НАСТРОЙКИ КАМЕРЫ"
+    heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    heading.add_theme_color_override("font_color", Color("#f4eed7"))
+    heading.add_theme_font_size_override("font_size", 15)
+    header.add_child(heading)
+
+    camera_settings_close_button = Button.new()
+    camera_settings_close_button.name = "CloseCameraSettings"
+    camera_settings_close_button.text = "×"
+    camera_settings_close_button.custom_minimum_size = Vector2(34.0, 30.0)
+    camera_settings_close_button.focus_mode = Control.FOCUS_NONE
+    camera_settings_close_button.add_theme_font_size_override("font_size", 22)
+    camera_settings_close_button.add_theme_color_override("font_color", Color("#f4eed7"))
+    camera_settings_close_button.pressed.connect(_close_camera_settings)
+    header.add_child(camera_settings_close_button)
+
+    var slider_layout := VBoxContainer.new()
+    slider_layout.add_theme_constant_override("separation", 3)
+    stack.add_child(slider_layout)
+    _add_camera_slider(slider_layout, "pitch", "НАКЛОН", 0.0, 65.0, 1.0,
         world.get_camera_pitch_degrees())
-    _add_camera_slider(layout, "height", "ВЫСОТА", -1.5, 4.0, 0.1,
+    _add_camera_slider(slider_layout, "height", "ВЫСОТА", -1.5, 4.0, 0.1,
         world.get_camera_height())
-    _add_camera_slider(layout, "perspective", "ПЕРСПЕКТ.", 0.0, 100.0, 1.0,
+    _add_camera_slider(slider_layout, "perspective", "ПЕРСПЕКТ.", 0.0, 100.0, 1.0,
         world.get_camera_perspective())
+
 
 func _add_camera_slider(layout: VBoxContainer, key: String, caption: String,
         minimum: float, maximum: float, step: float, initial_value: float) -> void:
@@ -518,19 +644,20 @@ func _layout_controls() -> void:
         fps_panel.size = Vector2(126.0, 30.0)
     if diagnostics_button != null:
         diagnostics_button.position = Vector2(margin, margin + light_diameter + 43.0)
-        diagnostics_button.size = Vector2(138.0, 30.0)
+        diagnostics_button.size = Vector2(138.0, 32.0)
+    if camera_settings_button != null:
+        camera_settings_button.position = Vector2(margin, margin + light_diameter + 80.0)
+        camera_settings_button.size = Vector2(138.0, 32.0)
+    if time_advance_button != null:
+        time_advance_button.position = Vector2(w - margin - 96.0,
+            margin + light_diameter + 8.0)
+        time_advance_button.size = Vector2(96.0, 32.0)
 
     if pitch_panel != null:
-        var panel_width: float = minf(320.0, maxf(180.0, w - margin * 2.0))
-        pitch_panel.size = Vector2(panel_width, 158.0 * scale_factor)
-        # Leave the very top edge clear and place the slider in a broad,
-        # predictable touch target above the movement buttons.
-        pitch_panel.position = Vector2(
-            (w - panel_width) * 0.5,
-            maxf(margin, h * 0.09)
-        )
+        var panel_width: float = minf(360.0, maxf(250.0, w - margin * 2.0))
+        pitch_panel.custom_minimum_size = Vector2(panel_width, 190.0 * scale_factor)
         if pitch_slider != null:
-            pitch_slider.custom_minimum_size.x = maxf(150.0, panel_width - 28.0)
+            pitch_slider.custom_minimum_size.x = maxf(170.0, panel_width - 150.0)
 
 func _place(key: String, center: Vector2, diameter: float) -> void:
     var button: Button = buttons[key]

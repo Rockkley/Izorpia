@@ -112,6 +112,24 @@ func _run() -> void:
         push_error("Ground and asphalt must retain a diffuse lighting response.")
         quit(1)
         return
+    if grass_material.albedo_color.get_luminance() < 0.20:
+        push_error("City grass albedo is too dark for the flashlight diffuse response.")
+        quit(1)
+        return
+    var grass_batches := 0
+    for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_mesh := batch as MeshInstance3D
+        var batch_material := batch_mesh.material_override as StandardMaterial3D
+        if batch_material != null and batch_material.albedo_texture == grass_material.albedo_texture:
+            if batch_mesh.layers != 1 or batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT:
+                push_error("Merged grass geometry lost the flashlight receiving layer or diffuse response.")
+                quit(1)
+                return
+            grass_batches += 1
+    if grass_batches <= 0:
+        push_error("The park/city grass surface is missing from the merged lighting test.")
+        quit(1)
+        return
 
     var camera := world.get("camera") as Camera3D
     if camera == null or camera.far > 76.0:
@@ -173,6 +191,65 @@ func _run() -> void:
         return
     if float(post_material.get_shader_parameter("glasses_blur")) > 0.05:
         push_error("Glasses should start ON.")
+        quit(1)
+        return
+
+    var backdrop := world.get_node_or_null("DistantCityBackdrop") as MeshInstance3D
+    if backdrop == null or int(backdrop.get_meta("background_building_count", 0)) < 100:
+        push_error("Distant city panorama was not generated.")
+        quit(1)
+        return
+    if world.get_node_or_null("DistantCityGround") == null:
+        push_error("Ground extension beyond the playable city edge is missing.")
+        quit(1)
+        return
+
+    var hud := world.get_node_or_null("HUD")
+    if hud == null:
+        push_error("HUD was not created.")
+        quit(1)
+        return
+    var copy_button := hud.find_child("CopyDiagnosticsLog", true, false) as Button
+    var time_button := hud.find_child("AdvanceTime30Seconds", true, false) as Button
+    var settings_button := hud.find_child("OpenCameraSettings", true, false) as Button
+    var close_settings_button := hud.find_child("CloseCameraSettings", true, false) as Button
+    var settings_overlay := hud.find_child("CameraSettingsOverlay", true, false) as Control
+    if copy_button == null or time_button == null or settings_button == null or close_settings_button == null or settings_overlay == null:
+        push_error("One or more new HUD controls are missing.")
+        quit(1)
+        return
+    if settings_overlay.visible:
+        push_error("Camera settings should be hidden until requested.")
+        quit(1)
+        return
+
+    # Exercise the actual screen-touch route used by Android, not only the
+    # world method behind the button.
+    var old_world_time: float = float(world.get("world_time"))
+    var time_touch := InputEventScreenTouch.new()
+    time_touch.pressed = true
+    time_touch.position = time_button.get_global_rect().get_center()
+    hud.call("_input", time_touch)
+    var expected_world_time := fposmod(old_world_time + 30.0 / 3600.0, 24.0)
+    if absf(float(world.get("world_time")) - expected_world_time) > 0.000001:
+        push_error("The Android +30 seconds touch route does not advance the clock by exactly 30 seconds.")
+        quit(1)
+        return
+
+    var settings_touch := InputEventScreenTouch.new()
+    settings_touch.pressed = true
+    settings_touch.position = settings_button.get_global_rect().get_center()
+    hud.call("_input", settings_touch)
+    if not settings_overlay.visible:
+        push_error("The camera settings button did not open its modal window.")
+        quit(1)
+        return
+    var close_touch := InputEventScreenTouch.new()
+    close_touch.pressed = true
+    close_touch.position = close_settings_button.get_global_rect().get_center()
+    hud.call("_input", close_touch)
+    if settings_overlay.visible:
+        push_error("The camera settings close button did not close the modal window.")
         quit(1)
         return
 

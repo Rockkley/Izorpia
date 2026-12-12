@@ -129,8 +129,8 @@ func _ready() -> void:
     flashlight_ground_fill.name = "PlayerFlashlightSoftFill"
     flashlight_ground_fill.position = flashlight.position
     flashlight_ground_fill.rotation = flashlight.rotation
-    flashlight_ground_fill.light_energy = 0.48
-    flashlight_ground_fill.spot_range = 8.5
+    flashlight_ground_fill.light_energy = 0.58
+    flashlight_ground_fill.spot_range = 9.5
     flashlight_ground_fill.spot_angle = 42.0
     flashlight_ground_fill.spot_attenuation = 1.15
     flashlight_ground_fill.light_specular = 0.0

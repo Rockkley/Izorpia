@@ -7,6 +7,7 @@ const SEVERE_FRAME_THRESHOLD := 0.100
 var _world: Node
 var _file: FileAccess
 var _log_path := ""
+var _log_lines: Array[String] = []
 var _session_start_usec := 0
 var _sample_elapsed := 0.0
 var _sample_frame_count := 0
@@ -100,7 +101,13 @@ func _write_record(event_name: String, fields: Dictionary, flush_after: bool = f
     }
     for key in fields:
         record[key] = fields[key]
-    _file.store_line(JSON.stringify(record))
+    var encoded_record := JSON.stringify(record)
+    _log_lines.append(encoded_record)
+    # Keep a bounded in-memory copy as a fallback for Android clipboard and
+    # private-file access. Normal retrieval still prefers the full disk log.
+    if _log_lines.size() > 18000:
+        _log_lines.pop_front()
+    _file.store_line(encoded_record)
     if flush_after:
         _file.flush()
 
@@ -113,7 +120,12 @@ func get_log_text() -> String:
     if _file == null or _log_path.is_empty():
         return ""
     _file.flush()
-    return FileAccess.get_file_as_string(_log_path)
+    var disk_text := FileAccess.get_file_as_string(_log_path)
+    if not disk_text.is_empty():
+        return disk_text
+    if _log_lines.is_empty():
+        return ""
+    return "\n".join(_log_lines) + "\n"
 
 
 func _exit_tree() -> void:

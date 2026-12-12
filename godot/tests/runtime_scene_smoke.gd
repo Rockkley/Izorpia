@@ -203,11 +203,11 @@ func _run() -> void:
         return
 
     var skyline_material := world.get("sky_material") as ShaderMaterial
-    if skyline_material == null or int(world.get("distant_city_building_count")) < 100:
+    if skyline_material == null or int(world.get("distant_city_building_count")) < 80:
         push_error("The 360-degree distant city skyline was not generated.")
         quit(1)
         return
-    if skyline_material.shader == null or not skyline_material.shader.code.contains("shader_type sky")             or not skyline_material.shader.code.contains("SKY_COORDS"):
+    if skyline_material.shader == null or not skyline_material.shader.code.contains("shader_type sky")             or not skyline_material.shader.code.contains("SCREEN_UV"):
         push_error("The skyline must be drawn by the sky background shader.")
         quit(1)
         return

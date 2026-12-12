@@ -1,3 +1,13 @@
+## 1.11.1 — stable horizon blur, reflective asphalt and closer skyline
+
+- Replaced the directional eight-tap screen blur with a single sample from Godot's generated linear mip chain. This avoids offset-sample shimmer/ghosting and produces conventional soft defocus without the stroboscopic appearance.
+- Reduced blur strength: distance falloff now runs from 44 to 68 m, maximum mix is 0.42, and the screen mip level is capped at 1.35. Atmospheric haze is reduced from 0.18 to 0.055 and confined to the far horizon.
+- Improved asphalt lighting response: brighter road albedo, lower roughness (0.66), Lambert diffuse plus Schlick-GGX specular. Increased specular contribution from the player flashlight, soft fill and nearby street lamps.
+- Strengthened and widened the streetlamp ground-light pools; moved their MultiMesh planes close to the asphalt surface to avoid the previous floating gap. The pool remains a low-cost overlay across the city, with 20 nearby real OmniLights.
+- Moved the actual 3D panorama ring from 55 m to 42 m around the player; its radius is now exposed in diagnostics and checked at runtime.
+- Runtime checks now reject the old multi-tap blur, verify the mip-sampled blur and its restrained parameters, check asphalt/light specular values, confirm stronger ground pools and verify the nearer skyline radius.
+- Android prototype version 1.11.1, version code 41.
+
 ## 1.11.0 — real 3D skyline, four-block park and city services
 
 - Removed the old shader-painted skyline. The horizon is now built from actual low-rise 3D buildings in a 360-degree ring: 144 varied facades, separate roofs, 576 window panels and 36 trees, grouped into five MultiMesh batches to limit mobile draw calls.

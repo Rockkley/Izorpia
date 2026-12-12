@@ -2705,15 +2705,6 @@ func _update_sun(delta: float) -> void:
     if is_instance_valid(day_night_cycle):
         day_night_cycle.update_visual_state(delta)
 
-func _update_player_local_light() -> void:
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.update_visual_state(0.0)
-
-
-func _update_traffic_signals(delta: float, night: float) -> void:
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.update_visual_state(delta)
-
 func _box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, node_name := "Box") -> MeshInstance3D:
     if _unit_box_mesh == null:
         _unit_box_mesh = BoxMesh.new()

@@ -17,7 +17,7 @@ func apply_light_receiver_profile(
         return
     material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    material.specular = clampf(specular, 0.0, 1.0)
+    material.metallic_specular = clampf(specular, 0.0, 1.0)
     material.roughness = clampf(roughness, 0.0, 1.0)
 
 

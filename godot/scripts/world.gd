@@ -35,7 +35,7 @@ var sign_glow_materials: Array[StandardMaterial3D] = []
 var surface_textures: Dictionary = {}
 var surface_normal_textures: Dictionary = {}
 var world_environment: Environment
-var sky_material: ProceduralSkyMaterial
+var sky_material: ShaderMaterial
 var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
 var _lighting_update_accumulator := 0.0
@@ -64,8 +64,9 @@ var post_effect_layer: MeshInstance3D
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
 var diagnostics_logger: Node
-var distant_city_material: StandardMaterial3D
+var distant_city_material: ShaderMaterial
 var distant_city_building_count := 0
+var ground_tile_count := 0
 
 # Static environment meshes are combined into material- and location-based
 # batches after generation, limiting draw calls without losing coarse culling.
@@ -146,7 +147,6 @@ func _ready() -> void:
 
     _set_loading_progress("Группировка одинаковых моделей...", 0.92)
     var remaining_static_groups: Dictionary = await _combine_static_geometry()
-    _create_distant_city_backdrop()
 
     _make_camera()
     _create_post_processing()
@@ -176,7 +176,8 @@ func _ready() -> void:
         "remaining_groups": remaining_static_groups.size(),
         "scene_children": get_child_count(),
         "source_meshes": _static_mesh_instances.size(),
-        "lod_meshes": _lod_generated_meshes
+        "lod_meshes": _lod_generated_meshes,
+        "diagnostics_snapshot": get_diagnostics_snapshot()
     })
     if remaining_static_groups.is_empty():
         _static_merge_complete = true
@@ -278,6 +279,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "fog_enabled": world_environment.fog_enabled if is_instance_valid(world_environment) else false,
         "distant_city_buildings": distant_city_building_count,
         "distant_city_material_ready": is_instance_valid(distant_city_material),
+        "ground_tiles": ground_tile_count,
         "boundary_blur_start": float(post_effect_material.get_shader_parameter("depth_blur_start")) if is_instance_valid(post_effect_material) else -1.0,
         "boundary_blur_end": float(post_effect_material.get_shader_parameter("depth_blur_end")) if is_instance_valid(post_effect_material) else -1.0,
         "glasses_blur": glasses_blur_current, "scene_children": get_child_count()
@@ -473,10 +475,18 @@ func toggle_facing_direction() -> void:
 func set_flashlight_state(enabled: bool) -> void:
     flashlight_on = enabled
     player.set_flashlight(enabled)
+    _record_diagnostic_event("FLASHLIGHT_TOGGLED", {
+        "enabled": flashlight_on,
+        "snapshot": get_diagnostics_snapshot()
+    })
 
 func toggle_flashlight() -> void:
     flashlight_on = not flashlight_on
     player.set_flashlight(flashlight_on)
+    _record_diagnostic_event("FLASHLIGHT_TOGGLED", {
+        "enabled": flashlight_on,
+        "snapshot": get_diagnostics_snapshot()
+    })
 
 
 func advance_world_time(seconds: float = 30.0) -> void:
@@ -647,11 +657,69 @@ func _make_environment() -> void:
     var env: Environment = world_environment
     env.background_mode = Environment.BG_SKY
     var sky := Sky.new()
-    sky_material = ProceduralSkyMaterial.new()
-    sky_material.sky_top_color = Color("#466d8b")
-    sky_material.sky_horizon_color = Color("#c9a18a")
-    sky_material.ground_bottom_color = Color("#29362c")
-    sky_material.ground_horizon_color = Color("#6e7966")
+    var sky_shader := Shader.new()
+    sky_shader.code = """
+shader_type sky;
+
+uniform vec4 sky_top_color : source_color = vec4(0.27, 0.43, 0.55, 1.0);
+uniform vec4 sky_horizon_color : source_color = vec4(0.79, 0.63, 0.54, 1.0);
+uniform vec4 ground_bottom_color : source_color = vec4(0.16, 0.21, 0.17, 1.0);
+uniform vec4 ground_horizon_color : source_color = vec4(0.43, 0.47, 0.40, 1.0);
+uniform float sky_energy_multiplier = 1.0;
+uniform float ground_energy_multiplier = 1.0;
+uniform float skyline_night = 0.0;
+uniform float skyline_segments = 160.0;
+
+void sky() {
+    float elevation = EYEDIR.y;
+    float below_horizon = smoothstep(0.0, 0.62, -elevation);
+    vec3 upper_sky = mix(
+        sky_horizon_color.rgb,
+        sky_top_color.rgb,
+        smoothstep(0.0, 0.82, elevation)
+    ) * sky_energy_multiplier;
+    vec3 lower_sky = mix(
+        ground_horizon_color.rgb,
+        ground_bottom_color.rgb,
+        below_horizon
+    ) * ground_energy_multiplier;
+    vec3 background_color = mix(upper_sky, lower_sky, below_horizon);
+
+    // A lightweight 360-degree low-poly city silhouette. Each angular cell
+    // represents one block; the skyline is independent of Camera3D.far.
+    float cell_position = fract(SKY_COORDS.x) * skyline_segments;
+    float cell_id = floor(cell_position);
+    float local_x = fract(cell_position);
+    float random_value = fract(sin(cell_id * 12.9898 + 78.233) * 43758.5453);
+    float random_width = fract(random_value * 91.17);
+    float left_edge = 0.055 + random_value * 0.12;
+    float building_width = 0.66 + random_width * 0.27;
+    float building_top = 0.018 + random_value * 0.105;
+    float within_building = step(left_edge, local_x)
+        * (1.0 - step(left_edge + building_width, local_x));
+    float visible_height = step(-0.018, elevation)
+        * (1.0 - step(building_top, elevation));
+    float skyline_mask = within_building * visible_height;
+
+    vec3 day_building = vec3(0.20, 0.25, 0.27) * (0.84 + random_value * 0.22);
+    vec3 night_building = vec3(0.012, 0.020, 0.038) * (0.78 + random_value * 0.28);
+    vec3 building_color = mix(day_building, night_building, clamp(skyline_night, 0.0, 1.0));
+    background_color = mix(background_color, building_color, skyline_mask);
+    COLOR = background_color;
+}
+"""
+    sky_material = ShaderMaterial.new()
+    sky_material.shader = sky_shader
+    sky_material.set_shader_parameter("sky_top_color", Color("#466d8b"))
+    sky_material.set_shader_parameter("sky_horizon_color", Color("#c9a18a"))
+    sky_material.set_shader_parameter("ground_bottom_color", Color("#29362c"))
+    sky_material.set_shader_parameter("ground_horizon_color", Color("#6e7966"))
+    sky_material.set_shader_parameter("sky_energy_multiplier", 1.0)
+    sky_material.set_shader_parameter("ground_energy_multiplier", 1.0)
+    sky_material.set_shader_parameter("skyline_night", 0.0)
+    sky_material.set_shader_parameter("skyline_segments", 160.0)
+    distant_city_material = sky_material
+    distant_city_building_count = 160
     sky.sky_material = sky_material
     # The world clock changes slowly. Incremental low-resolution radiance
     # updates avoid rebuilding the sky's lighting cubemap every rendered frame.
@@ -696,133 +764,6 @@ func _make_environment() -> void:
     sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
     add_child(sun)
 
-func _create_distant_city_backdrop() -> void:
-    const BACKDROP_EXTENT := CITY_LIMIT + 102.0
-    var distant_ground := _surface_mat(Color("#475d43"), 1.0, "grass")
-    distant_ground.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-    distant_ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-    var ground := _box(
-        self, Vector3(0.0, -0.205, 0.0),
-        Vector3(BACKDROP_EXTENT * 2.0, 0.35, BACKDROP_EXTENT * 2.0),
-        distant_ground, "DistantCityGround"
-    )
-    ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    ground.set_meta("preserve_runtime", true)
-
-    # Two staggered rows create a low-detail 360-degree city horizon. All
-    # silhouettes share one ArrayMesh: no per-building draw calls or shadows.
-    var builder := SurfaceTool.new()
-    builder.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var rng := RandomNumberGenerator.new()
-    rng.seed = 4815162342
-    var palette: Array[Color] = [
-        Color("#56636a"), Color("#6a706a"), Color("#5b5d5b"),
-        Color("#71685e"), Color("#4e5d65"), Color("#646b61"),
-        Color("#5a626c"), Color("#706e64")
-    ]
-    var rows: Array[float] = [34.0, 68.0]
-    for row_index in range(rows.size()):
-        var row_offset: float = rows[row_index]
-        for along_x_edge in [true, false]:
-            for side in [-1.0, 1.0]:
-                for building_index in range(19):
-                    var along: float = lerpf(
-                        -CITY_LIMIT - 48.0,
-                        CITY_LIMIT + 48.0,
-                        float(building_index) / 18.0
-                    )
-                    var width: float = rng.randf_range(13.0, 22.0)
-                    var depth: float = rng.randf_range(9.0, 18.0)
-                    var height: float
-                    if row_index == 0:
-                        height = rng.randf_range(8.0, 20.0)
-                    else:
-                        height = rng.randf_range(16.0, 34.0)
-                    var center: Vector3
-                    var dimensions: Vector3
-                    if along_x_edge:
-                        center = Vector3(side * (CITY_LIMIT + row_offset), height * 0.5 - 0.02, along)
-                        dimensions = Vector3(depth, height, width)
-                    else:
-                        center = Vector3(along, height * 0.5 - 0.02, side * (CITY_LIMIT + row_offset))
-                        dimensions = Vector3(width, height, depth)
-                    var facade_color: Color = palette[rng.randi_range(0, palette.size() - 1)]
-                    var atmospheric_tint: float = 0.12 if row_index == 0 else 0.28
-                    facade_color = facade_color.lerp(Color("#89908a"), atmospheric_tint)
-                    _append_backdrop_box(builder, center, dimensions, facade_color)
-                    distant_city_building_count += 1
-                    if rng.randf() < (0.32 if row_index == 0 else 0.22):
-                        var roof_size := Vector3(
-                            dimensions.x * rng.randf_range(0.20, 0.42),
-                            rng.randf_range(1.2, 2.8),
-                            dimensions.z * rng.randf_range(0.20, 0.42)
-                        )
-                        var roof_center := center + Vector3(
-                            rng.randf_range(-dimensions.x * 0.18, dimensions.x * 0.18),
-                            dimensions.y * 0.5 + roof_size.y * 0.5,
-                            rng.randf_range(-dimensions.z * 0.18, dimensions.z * 0.18)
-                        )
-                        _append_backdrop_box(builder, roof_center, roof_size, facade_color.darkened(0.14))
-
-    var backdrop_mesh := builder.commit()
-    if backdrop_mesh == null or backdrop_mesh.get_surface_count() == 0:
-        push_warning("Distant city backdrop mesh could not be generated.")
-        return
-
-    distant_city_material = StandardMaterial3D.new()
-    distant_city_material.vertex_color_use_as_albedo = true
-    distant_city_material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-    distant_city_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-    distant_city_material.roughness = 1.0
-    distant_city_material.emission_enabled = true
-    distant_city_material.emission = Color("#25323a")
-    distant_city_material.emission_energy_multiplier = 0.08
-
-    var backdrop := MeshInstance3D.new()
-    backdrop.name = "DistantCityBackdrop"
-    backdrop.mesh = backdrop_mesh
-    backdrop.material_override = distant_city_material
-    backdrop.layers = 1
-    backdrop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    backdrop.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-    backdrop.set_meta("background_building_count", distant_city_building_count)
-    backdrop.set_meta("preserve_runtime", true)
-    add_child(backdrop)
-
-
-func _append_backdrop_quad(builder: SurfaceTool, a: Vector3, b: Vector3,
-        c: Vector3, d: Vector3, normal: Vector3, color: Color) -> void:
-    for vertex in [a, b, c, a, c, d]:
-        builder.set_normal(normal)
-        builder.set_color(color)
-        builder.add_vertex(vertex)
-
-
-func _append_backdrop_box(builder: SurfaceTool, center: Vector3,
-        dimensions: Vector3, color: Color) -> void:
-    var half := dimensions * 0.5
-    var x0 := -half.x
-    var x1 := half.x
-    var y0 := -half.y
-    var y1 := half.y
-    var z0 := -half.z
-    var z1 := half.z
-    var p000 := center + Vector3(x0, y0, z0)
-    var p001 := center + Vector3(x0, y0, z1)
-    var p010 := center + Vector3(x0, y1, z0)
-    var p011 := center + Vector3(x0, y1, z1)
-    var p100 := center + Vector3(x1, y0, z0)
-    var p101 := center + Vector3(x1, y0, z1)
-    var p110 := center + Vector3(x1, y1, z0)
-    var p111 := center + Vector3(x1, y1, z1)
-    _append_backdrop_quad(builder, p001, p101, p111, p011, Vector3.BACK, color)
-    _append_backdrop_quad(builder, p100, p000, p010, p110, Vector3.FORWARD, color.darkened(0.10))
-    _append_backdrop_quad(builder, p101, p100, p110, p111, Vector3.RIGHT, color.darkened(0.06))
-    _append_backdrop_quad(builder, p000, p001, p011, p010, Vector3.LEFT, color.darkened(0.16))
-    _append_backdrop_quad(builder, p011, p111, p110, p010, Vector3.UP, color.lightened(0.05))
-    _append_backdrop_quad(builder, p000, p100, p101, p001, Vector3.DOWN, color.darkened(0.20))
-
-
 func _street_segments(crossing_half_width: float) -> Array[Vector2]:
     var segments: Array[Vector2] = []
     var cursor: float = -CITY_LIMIT
@@ -842,10 +783,35 @@ func _make_terrain() -> void:
     grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     grass.normal_scale = 0.04
-    var ground_mesh := _box(self, Vector3(0, -0.22, 0), Vector3(CITY_LIMIT * 2.0, 0.4, CITY_LIMIT * 2.0), grass, "Ground")
-    ground_mesh.layers = 1
-    ground_mesh.set_meta("preserve_runtime", true)
-    ground_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # Keep collision continuous, but split the render surface into spatial
+    # chunks. The single 296 m mesh had an enormous AABB and unreliable local
+    # spotlight coverage on mobile.
+    var ground_edges: Array[float] = [
+        -CITY_LIMIT, -108.0, -54.0, 0.0, 54.0, 108.0, CITY_LIMIT
+    ]
+    ground_tile_count = 0
+    for x_index in range(ground_edges.size() - 1):
+        for z_index in range(ground_edges.size() - 1):
+            var x0: float = ground_edges[x_index]
+            var x1: float = ground_edges[x_index + 1]
+            var z0: float = ground_edges[z_index]
+            var z1: float = ground_edges[z_index + 1]
+            var tile_name := "Ground" if x_index == 3 and z_index == 3 else "GroundTile_%d_%d" % [x_index, z_index]
+            var ground_tile := _box(
+                self,
+                Vector3((x0 + x1) * 0.5, -0.22, (z0 + z1) * 0.5),
+                Vector3(x1 - x0, 0.4, z1 - z0),
+                grass,
+                tile_name
+            )
+            ground_tile.layers = 1
+            ground_tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            ground_tile.set_meta("ground_tile", true)
+            # Keep only the tile beneath the initial player location for stable
+            # diagnostics; the other tiles are merged into their local chunks.
+            if tile_name == "Ground":
+                ground_tile.set_meta("preserve_runtime", true)
+            ground_tile_count += 1
 
     var ground_body := StaticBody3D.new()
     ground_body.position.y = -0.22
@@ -2268,12 +2234,25 @@ func _update_sun(delta: float) -> void:
     sky_update_accumulator += delta
     if sky_update_accumulator >= 1.0:
         sky_update_accumulator = fmod(sky_update_accumulator, 1.0)
-        sky_material.sky_top_color = night_top.lerp(dusk_top, twilight).lerp(day_top, daylight)
-        sky_material.sky_horizon_color = night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
-        sky_material.ground_bottom_color = night_ground.lerp(dusk_ground, twilight).lerp(day_ground, daylight)
-        sky_material.ground_horizon_color = night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
-        sky_material.sky_energy_multiplier = lerpf(0.24, 1.0, daylight)
-        sky_material.ground_energy_multiplier = lerpf(0.16, 1.0, daylight)
+        sky_material.set_shader_parameter(
+            "sky_top_color",
+            night_top.lerp(dusk_top, twilight).lerp(day_top, daylight)
+        )
+        sky_material.set_shader_parameter(
+            "sky_horizon_color",
+            night_horizon.lerp(dusk_horizon, twilight).lerp(day_horizon, daylight)
+        )
+        sky_material.set_shader_parameter(
+            "ground_bottom_color",
+            night_ground.lerp(dusk_ground, twilight).lerp(day_ground, daylight)
+        )
+        sky_material.set_shader_parameter(
+            "ground_horizon_color",
+            night_ground_horizon.lerp(dusk_ground_horizon, twilight).lerp(day_ground_horizon, daylight)
+        )
+        sky_material.set_shader_parameter("sky_energy_multiplier", lerpf(0.24, 1.0, daylight))
+        sky_material.set_shader_parameter("ground_energy_multiplier", lerpf(0.16, 1.0, daylight))
+        sky_material.set_shader_parameter("skyline_night", night)
     world_environment.tonemap_exposure = lerpf(0.76, 1.0, daylight)
     world_environment.adjustment_saturation = lerpf(0.84, 1.08, daylight)
 

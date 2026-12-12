@@ -117,10 +117,10 @@ func _ready() -> void:
     flashlight.name = "PlayerFlashlight"
     flashlight.position = Vector3(0.0, 0.92, 0.025)
     flashlight.rotation = Vector3(-0.58, 0.0, 0.0)
-    flashlight.light_energy = 2.9
-    flashlight.spot_range = 9.0
-    flashlight.spot_angle = 26.0
-    flashlight.spot_attenuation = 0.72
+    flashlight.light_energy = 3.6
+    flashlight.spot_range = 12.0
+    flashlight.spot_angle = 38.0
+    flashlight.spot_attenuation = 0.90
     flashlight.light_specular = 0.48
     flashlight.light_cull_mask = 1
     flashlight.visible = false
@@ -133,10 +133,10 @@ func _ready() -> void:
     flashlight_ground_fill.name = "PlayerFlashlightSoftFill"
     flashlight_ground_fill.position = flashlight.position
     flashlight_ground_fill.rotation = flashlight.rotation
-    flashlight_ground_fill.light_energy = 0.58
-    flashlight_ground_fill.spot_range = 9.5
-    flashlight_ground_fill.spot_angle = 42.0
-    flashlight_ground_fill.spot_attenuation = 1.15
+    flashlight_ground_fill.light_energy = 0.82
+    flashlight_ground_fill.spot_range = 12.5
+    flashlight_ground_fill.spot_angle = 56.0
+    flashlight_ground_fill.spot_attenuation = 1.05
     flashlight_ground_fill.light_specular = 0.24
     flashlight_ground_fill.light_cull_mask = 1
     flashlight_ground_fill.shadow_enabled = false
@@ -426,7 +426,7 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
         + view_toward_camera * 0.055
     )
     flashlight.global_position = sprite.global_position + hand_offset
-    flashlight.global_rotation = Vector3(-0.58 + sway_pitch, -facing_angle + sway_yaw, 0.0)
+    flashlight.global_rotation = Vector3(-0.92 + sway_pitch, -facing_angle + sway_yaw, 0.0)
     if flashlight_ground_fill != null:
         flashlight_ground_fill.global_position = flashlight.global_position
         flashlight_ground_fill.global_rotation = flashlight.global_rotation

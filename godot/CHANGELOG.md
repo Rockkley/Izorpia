@@ -1,3 +1,31 @@
+## 1.11.6 — independent paving texture and stronger mobile surface lighting
+
+- Removed the unverified lower-right atlas quadrant from the sidewalk material path. Paving now always uses its dedicated generated grey slab texture with explicit joints; tests sample its pixels and reject a roof-coloured or grass-coloured replacement.
+- Roofs and every textured surface family now allocate independent StandardMaterial3D resources. A roof builder cannot alter a cached generic material or another surface family.
+- Set direct-lit world receivers explicitly to per-pixel Lambert shading. Increased asphalt, paving, grass and curb specular response; flattened broad sidewalk/path normals so moving local lights remain legible.
+- Increased player flashlight core and soft-fill energy, range, cone width and specular contribution. The two SpotLights remain within Mobile's separate 8-spotlight per-mesh limit.
+- Corrected the local-light allocation: Mobile's documented limits are 8 OmniLights plus 8 SpotLights per mesh, not 8 total. The world now allocates six nearby streetlamp OmniLights, one accent and one signal light (eight OmniLights maximum) instead of globally suppressing most nearby lamps.
+- Added texel-level paving/roof checks, per-pixel lighting assertions, and separate Omni/Spot budget checks. CI still cannot replace visual validation on the actual Android GPU.
+
+## 1.11.5 — mobile light budget, isolated materials and visible glasses effect
+
+- Fixed the Android Mobile light-overflow regression: the previous setup activated 20 streetlamp OmniLights plus nearby accent lights, exceeding Godot Mobile's eight-OmniLight-per-mesh limit on large merged surfaces. The runtime now caps streetlamp and accent OmniLights at a combined seven, reserving one slot; all 224 lamps retain their independent ground-glow pool.
+- Kept material caches isolated: roof materials now duplicate the shared generic base before assigning terracotta, so roof creation cannot mutate a cached generic material used elsewhere.
+- Preserved road/sidewalk/curb/receiver semantic groups on merged meshes. The runtime audit now verifies the final merged road uses asphalt and every merged sidewalk uses paving, not merely that the source material profiles exist.
+- Made the glasses-off defocus unmistakable and immediate: the blur reaches closer scene geometry, uses a full-strength control value, a stronger screen mip, and a wider blend. Glasses-on still restores the sharp view.
+- Added regression tests for the Mobile local-light cap, merged surface texture provenance, generic/roof cache isolation and visible glasses blur.
+
+## 1.11.4 — full-level lighting and placement audit
+
+- Applied one light-receiver material profile to every texture-backed world surface family: asphalt, paving, grass, plaster, terracotta, brick and fabric. This covers parking aprons, hospital access, residential driveways and park paths in addition to main roads.
+- Reduced broad-surface normal-map strength to fine micro-detail and retained Lambert diffuse plus controlled Schlick-GGX response. Valid atlas tiles are preserved; generated textures fill missing atlas slots instead of overwriting imported tiles.
+- Extended nearby streetlamp OmniLight range from 12 m to 22 m without increasing the 20-light mobile budget; widened the low-cost night ground pool to 12 m.
+- Added a full receiver-material census and merged-batch checks for render layer, diffuse and specular consistency.
+- Added footprint-aware map placement audits for benches, bins, planters, mailboxes, hydrants, newspaper cabinets, bike racks and park noticeboard. Corrected the park's omitted-road handling, moved the noticeboard off the promenade, moved benches clear of the plaza, shifted flowerbeds away from the perimeter walk and relocated the playground away from secondary walks.
+- Tripled each procedural tree's branch/crown component budget from 15 to 45 meshes (18 branches + 27 foliage clusters) and added a runtime count assertion.
+- Added stale-source-mesh cleanup validation after static geometry merging. Kept the legacy Android sprite asset source because the current Godot workflow imports those images during export.
+- Headless checks validate generated positions, material profiles and mesh cleanup. Actual handset GPU response, visual appearance and sustained FPS still require device-side playtesting.
+
 ## 1.11.3 — stable street-light receivers and extended view distance
 
 - Stabilized asphalt and sidewalk flashlight response with explicit Lambert/Schlick-GGX profiles, flat receiver normals and restrained texture normal detail. Material tuning remains scoped to road, sidewalk and curb surfaces rather than changing the generic toon material.

@@ -168,3 +168,25 @@
 - Godot 4.4.1 does not expose `Environment.fog_depth_enabled`. Assigning it aborted `_make_environment()`, leaving `sun` null and preventing day/night lighting from updating.
 - The actual pre-fog baseline is commit `507134d`; commit `831d339` already had distance fog enabled.
 - A screen-texture post pass controls depth blur; native camera DOF is not relied on for Android.
+
+# Full level lighting and placement audit — 1.11.4
+
+## Findings corrected
+- Texture-backed materials previously inherited TOON diffuse and disabled specular from the generic stylized material cache unless a particular builder explicitly overrode them. This caused inconsistent light response across road, sidewalk, park paths, parking, hospital access, residential driveways and roof tiles.
+- The atlas loader sliced four texture families and then unconditionally replaced them with procedural images. It now retains valid atlas tiles and generates only missing texture families.
+- Street-furniture checks used only each prop's pivot and treated the deliberately removed park roads as active roads. They now account for rotated footprints and the actual road-segment list.
+- Park noticeboard, flowerbeds, playground and benches were moved clear of the promenades, perimeter walk and central plaza.
+- Nearby lamp radius was shorter than the nominal 36 m spacing between post positions. It now reaches the midpoint without increasing the 20-light mobile budget.
+
+## Automated coverage
+- Count every texture-backed receiver mesh at generation time and reject missing Lambert / specular profiles.
+- Validate merged receiver batches still use render layer 1 and the standardized material profile.
+- Validate furniture footprints against road, curb, sidewalk, park promenades/plaza, playable bounds and nearby house footprints.
+- Check exactly 45 tree branch/foliage components per procedural tree (3× the previous 15-component budget).
+- Check mergeable source meshes are removed after static batching; only explicitly protected runtime meshes may remain.
+
+## Limitations
+Headless CI validates generated coordinates, material settings, layer masks, cleanup logic and APK export. It cannot reproduce the Android GPU, guarantee visual light falloff, or measure frame pacing, thermals or long-session FPS. Device-side visual inspection and log-based performance measurements remain required.
+
+## CI
+The Android workflow runs the full Godot import/parse pass, LOD smoke test, full-world runtime scene audit and arm64 debug APK export on pushes to the 1.11.4 audit branch.

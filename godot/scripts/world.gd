@@ -74,6 +74,10 @@ var distant_skyline_radius := 0.0
 var distant_skyline_root: DistantCityPanorama
 var surface_library: WorldSurfaceLibrary
 var _surface_lighting_materials: Dictionary = {}
+var _surface_receiver_mesh_count := 0
+var _surface_receiver_profile_errors := 0
+var _surface_receiver_texture_counts: Dictionary = {}
+var tree_detail_mesh_count := 0
 var lamp_bulb_count := 0
 var streetlamp_pool_count := 0
 var streetlamp_pool_material: ShaderMaterial
@@ -305,7 +309,9 @@ func get_diagnostics_snapshot() -> Dictionary:
             var fill: SpotLight3D = player.flashlight_ground_fill
             flashlight_info["fill_enabled"] = fill.visible
             flashlight_info["fill_energy"] = fill.light_energy
+            flashlight_info["fill_range"] = fill.spot_range
             flashlight_info["fill_angle_deg"] = fill.spot_angle
+            flashlight_info["fill_specular"] = fill.light_specular
             flashlight_info["fill_mask"] = fill.light_cull_mask
 
     var active_lamps := 0
@@ -395,11 +401,13 @@ void fragment() {
         view_distance
     );
     progressive_depth_blur = pow(progressive_depth_blur, 1.0);
-    float glasses_field = smoothstep(8.0, 22.0, view_distance);
+    // Glasses OFF is an intentional, clearly visible optical defocus effect.
+    // Start close enough to affect the playable scene, not only the far skyline.
+    float glasses_field = smoothstep(3.0, 14.0, view_distance);
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
     float distance_blur_mix = progressive_depth_blur * 0.34;
-    float glasses_distance_mix = glasses_field * glasses_amount * 0.72;
-    float blur_mix = clamp(max(distance_blur_mix, glasses_distance_mix), 0.0, 0.42);
+    float glasses_distance_mix = glasses_field * glasses_amount * 0.92;
+    float blur_mix = clamp(max(distance_blur_mix, glasses_distance_mix), 0.0, 0.70);
     blur_mix *= depth_valid;
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
@@ -410,9 +418,9 @@ void fragment() {
     // Sample the screen's generated mip chain once. This is a stable low-pass
     // blur; directional offset taps caused temporal shimmering and strobing.
     float blur_lod = clamp(
-        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 1.6),
+        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 2.4),
         0.0,
-        1.35
+        2.20
     );
     vec3 center = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
     vec3 softened = textureLod(screen_texture, SCREEN_UV, blur_lod).rgb;
@@ -437,7 +445,7 @@ void fragment() {
     post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
     post_effect_material.set_shader_parameter("depth_blur_end", 75.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
-    post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
+    post_effect_material.set_shader_parameter("glasses_blur_scale", 1.0)
     post_effect_material.set_shader_parameter("boundary_haze_strength", 0.055)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
@@ -479,6 +487,11 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
+    # Push the state to the post-process material immediately; the regular
+    # frame update continues to animate transitions after the button press.
+    glasses_blur_current = 0.0 if enabled else 1.0
+    if is_instance_valid(post_effect_material):
+        post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
 
 func toggle_glasses() -> void:
     set_glasses_enabled(not glasses_enabled)
@@ -662,9 +675,8 @@ func _make_terrain() -> void:
     # Match the brighter park lawn so the city grass shows a readable
     # diffuse response to the player's flashlight.
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
-    grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-    grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-    grass.normal_scale = 0.04
+    surface_library.apply_light_receiver_profile(grass, 0.84, 0.48)
+    grass.normal_scale = 0.024
     # Keep collision continuous, but split the render surface into spatial
     # chunks. The single 296 m mesh had an enormous AABB and unreliable local
     # spotlight coverage on mobile.
@@ -708,25 +720,26 @@ func _make_terrain() -> void:
     var road := _surface_mat(Color("#807d73"), 0.88, "asphalt")
     # All walkable hard surfaces use an explicit light-receiver profile. The
     # generic stylized material remains non-specular for props and architecture.
-    surface_library.apply_light_receiver_profile(road, 0.52, 0.90)
+    surface_library.apply_light_receiver_profile(road, 0.44, 1.0)
     road.albedo_color = Color("#969287")
     road.normal_enabled = false
-    road.roughness = 0.52
+    road.roughness = 0.44
     road.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    road.set_specular(0.90)
+    road.set_specular(1.0)
     var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
-    surface_library.apply_light_receiver_profile(sidewalk, 0.48, 0.88)
+    surface_library.apply_light_receiver_profile(sidewalk, 0.42, 0.96)
     # Keep tile albedo but flatten procedural micro-normal variation on broad
-    # horizontal slabs so flashlight diffuse/specular response stays stable.
+    # horizontal slabs so both flashlight and street lamps produce a clear
+    # diffuse highlight instead of a barely visible response.
     sidewalk.normal_enabled = false
-    sidewalk.roughness = 0.48
+    sidewalk.roughness = 0.42
     sidewalk.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    sidewalk.set_specular(0.88)
+    sidewalk.set_specular(0.96)
     var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
-    surface_library.apply_light_receiver_profile(curb, 0.62, 0.76)
+    surface_library.apply_light_receiver_profile(curb, 0.52, 0.86)
     curb.normal_enabled = false
-    curb.roughness = 0.62
-    curb.set_specular(0.76)
+    curb.roughness = 0.52
+    curb.set_specular(0.86)
 
     var lanes: Array = CITY_LANES
     var road_segments: Array[Vector2] = _street_segments(3.4)
@@ -858,6 +871,7 @@ func get_surface_lighting_report() -> Dictionary:
             "specular": material.get_specular(),
             "specular_mode": material.specular_mode,
             "diffuse_mode": material.diffuse_mode,
+            "shading_mode": material.shading_mode,
             "normal_enabled": material.normal_enabled,
             "normal_scale": material.normal_scale
         }
@@ -866,6 +880,10 @@ func get_surface_lighting_report() -> Dictionary:
         "sidewalk": get_tree().get_nodes_in_group("surface_sidewalk").size(),
         "curb": get_tree().get_nodes_in_group("surface_curb").size()
     }
+    report["receiver_mesh_count"] = _surface_receiver_mesh_count
+    report["receiver_profile_errors"] = _surface_receiver_profile_errors
+    report["receiver_texture_counts"] = _surface_receiver_texture_counts.duplicate()
+    report["texture_sources"] = surface_library.surface_texture_sources.duplicate() if is_instance_valid(surface_library) else {}
     return report
 
 
@@ -1009,9 +1027,12 @@ func _build_park(center: Vector2) -> void:
     root.set_meta("park_size", Vector2(60.0, 60.0))
     add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
-    grass.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-    grass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    surface_library.apply_light_receiver_profile(grass, 0.84, 0.48)
     var path := _surface_mat(Color("#b9ad95"), 0.95, "paving")
+    surface_library.apply_light_receiver_profile(path, 0.62, 0.72)
+    path.normal_enabled = false
+    path.roughness = 0.62
+    path.set_specular(0.72)
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
     var soil := _mat(Color("#463a2c"), 1.0)
@@ -1052,38 +1073,56 @@ func _build_park(center: Vector2) -> void:
     _add_world_interactable(root, Vector3(2.8, 0.7, 0.0), "fountain", "Фонтан", "Фонтан работает.")
 
     var tree_index := 200
-    for x in [-23.0, -16.0, -9.0, 9.0, 16.0, 23.0]:
-        for z in [-23.0, -16.0, -9.0, 9.0, 16.0, 23.0]:
+    for x in [-23.0, -19.0, -9.0, 9.0, 19.0, 23.0]:
+        for z in [-23.0, -19.0, -9.0, 9.0, 19.0, 23.0]:
             if x < -11.0 and z < -11.0:
                 continue
             if absf(x) == 9.0 and absf(z) == 9.0:
                 continue
+            var tree_world_position := Vector3(center.x + x, 0.0, center.y + z)
+            if _is_park_path_overlap(tree_world_position, Vector2(3.0, 3.0), 0.10):
+                continue
+            if _is_park_flowerbed_overlap(tree_world_position, Vector2(3.0, 3.0), 0.10):
+                continue
             _create_tree_model(root, Vector3(x, 0.0, z), tree_index)
             tree_index += 1
+    for extra_position in [
+        Vector2(-8.0, -22.0), Vector2(8.0, -22.0),
+        Vector2(-8.0, 22.0), Vector2(8.0, 22.0),
+        Vector2(-12.0, -23.0), Vector2(12.0, -23.0),
+        Vector2(-12.0, 23.0), Vector2(12.0, 23.0)
+    ]:
+        _create_tree_model(root, Vector3(extra_position.x, 0.0, extra_position.y), tree_index)
+        tree_index += 1
     var border_stone := _mat(Color("#888477"), 0.95)
     var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
-    for side in [-1.0, 1.0]:
-        for offset in [-20.0, -10.0, 10.0, 20.0]:
-            var bed := Vector3(side * 25.0, 0.0, offset)
-            _box(root, bed + Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
-            _box(root, bed + Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
-            for k in range(7):
-                var flower := SphereMesh.new()
-                flower.radius = 0.14
-                flower.height = 0.18
-                _mesh(root, flower, bed + Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
-                    _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
+    for bed_index in range(_park_flowerbed_centers().size()):
+        var bed_center := _park_flowerbed_centers()[bed_index]
+        var bed_root := Node3D.new()
+        bed_root.name = "ParkFlowerBed_%02d" % bed_index
+        bed_root.position = Vector3(bed_center.x, 0.0, bed_center.y)
+        _register_level_prop(bed_root, Vector2(2.4, 3.8), "flowerbed")
+        root.add_child(bed_root)
+        _box(bed_root, Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
+        _box(bed_root, Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
+        for k in range(7):
+            var flower := SphereMesh.new()
+            flower.radius = 0.14
+            flower.height = 0.18
+            _mesh(bed_root, flower, Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
+                _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
     var bench_wood := _mat(Color("#765238"), 0.86)
     var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -8.0, 8.0, 20.0]:
-            _make_bench(Vector3(offset, 0.0, side * 5.4), 0.0, bench_wood, bench_dark_wood, bench_metal, false)
-            _make_bench(Vector3(side * 5.4, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal, false)
+            _make_bench(Vector3(offset, 0.0, side * 7.0), 0.0, bench_wood, bench_dark_wood, bench_metal, false)
+            _make_bench(Vector3(side * 7.0, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal, false)
     var playground := Node3D.new()
     playground.name = "ParkPlayground"
-    playground.position = Vector3(-17.0, 0.0, -17.0)
+    playground.position = Vector3(-21.0, 0.0, -21.0)
     playground.add_to_group("park_playground")
+    _register_level_prop(playground, Vector2(9.0, 8.0), "playground")
     root.add_child(playground)
     _box(playground, Vector3(0.0, 0.10, 0.0), Vector3(9.0, 0.16, 8.0), _mat(Color("#8d806c")), "PlaygroundRubberFloor")
     var play_metal := _mat(Color("#435b5a"), 0.5, 0.45)
@@ -1230,6 +1269,9 @@ func _build_parked_vehicle(parent: Node3D, position: Vector3, body_color: Color,
     car.name = "ParkedVehicle_%02d" % variant
     car.position = position
     car.add_to_group("parked_vehicle")
+    car.add_to_group("map_placed_vehicle")
+    car.set_meta("vehicle_footprint", Vector2(1.88, 4.0))
+    car.set_meta("vehicle_type", "ambulance" if ambulance else "car")
     parent.add_child(car)
     var paint := _mat(body_color, 0.42, 0.22)
     var glass := _mat(Color("#38545a"), 0.20, 0.10)
@@ -1777,12 +1819,12 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
     trunk.radial_segments = 7
     _mesh(root, trunk, Vector3(0, 1.32, 0), bark, "FacetedTrunk")
 
-    for branch_index in range(6):
-        var angle: float = float(branch_index) * TAU / 6.0 + float(variant % 5) * 0.18
+    for branch_index in range(18):
+        var angle: float = float(branch_index) * TAU / 18.0 + float(variant % 5) * 0.18
         var branch := CylinderMesh.new()
         branch.top_radius = 0.045
         branch.bottom_radius = 0.095
-        branch.height = 1.05
+        branch.height = 0.88 if branch_index % 3 == 0 else 1.05
         branch.radial_segments = 8
         var branch_node := _mesh(root, branch,
             Vector3(cos(angle) * 0.36, 2.10, sin(angle) * 0.36),
@@ -1794,13 +1836,19 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
         Color("#31573b"), Color("#406b43"), Color("#557a48"),
         Color("#6b874d"), Color("#3a6247")
     ]
-    for cluster in range(9):
-        var angle: float = float(cluster) * TAU / 8.0 + float(variant % 3) * 0.22
-        var radius: float = 0.64 if cluster < 8 else 0.0
-        var crown_y: float = 2.72 + (0.42 if cluster % 3 == 0 else 0.0)
+    for cluster in range(27):
+        var tier := floori(float(cluster) / 8.0)
+        var slot := cluster % 8
+        var angle := float(slot) * TAU / 8.0 + float(variant % 3) * 0.22
+        var radius: float = [0.64, 0.70, 0.48][mini(tier, 2)]
+        var crown_y := 2.62 + float(tier) * 0.48
+        if cluster >= 24:
+            angle = float(cluster - 24) * TAU / 3.0 + float(variant % 3) * 0.22
+            radius = 0.22
+            crown_y = 3.92
         var leaves := SphereMesh.new()
-        leaves.radius = 0.78 if cluster == 8 else 0.56
-        leaves.height = 1.22 if cluster == 8 else 0.94
+        leaves.radius = 0.46 if cluster < 24 else 0.40
+        leaves.height = 0.82 if cluster < 24 else 0.72
         leaves.radial_segments = 10
         leaves.rings = 6
         var crown := _mesh(root, leaves,
@@ -1970,9 +2018,9 @@ func _make_lamps() -> void:
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
         light.light_cull_mask = 1
-        light.omni_range = 12.0
-        light.omni_attenuation = 1.12
-        light.light_specular = 0.58
+        light.omni_range = 22.0
+        light.omni_attenuation = 1.0
+        light.light_specular = 0.90
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
@@ -2014,7 +2062,7 @@ void fragment() {
     streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
 
     var pool_mesh := PlaneMesh.new()
-    pool_mesh.size = Vector2(8.4, 8.4)
+    pool_mesh.size = Vector2(12.0, 12.0)
     var multi := MultiMesh.new()
     multi.transform_format = MultiMesh.TRANSFORM_3D
     multi.mesh = pool_mesh
@@ -2109,6 +2157,7 @@ func _make_traffic_lights() -> void:
 
                     var point_light := OmniLight3D.new()
                     point_light.position = Vector3(0, 2.72, -0.42)
+                    point_light.light_cull_mask = 1
                     point_light.light_energy = 0.0
                     point_light.omni_range = 4.2
                     point_light.omni_attenuation = 1.25
@@ -2155,6 +2204,7 @@ func _make_signal_bulb(parent: Node3D, position: Vector3,
     bulb.mesh = bulb_mesh
     bulb.position = position
     bulb.material_override = material
+    bulb.layers = 1
     bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     parent.add_child(bulb)
     return bulb
@@ -2164,6 +2214,7 @@ func _make_noticeboard(world_position: Vector3) -> void:
     var board := Node3D.new()
     board.name = "ParkNoticeboard"
     board.position = world_position
+    _register_level_prop(board, Vector2(1.82, 0.42), "park")
     add_child(board)
     var timber := _mat(Color("#684b35"), 0.9)
     var paper := _mat(Color("#dfd2b5"), 0.98)
@@ -2185,14 +2236,205 @@ func _make_noticeboard(world_position: Vector3) -> void:
 
 
 func _is_near_road_or_sidewalk(position: Vector3, clearance: float = 1.0) -> bool:
-    # Keep the full 1.55 m sidewalk, kerb, and carriageway corridor clear.
-    var protected_half_width: float = 5.125 + clearance
+    return _footprint_near_road_or_sidewalk(position, Vector2.ZERO, 0.0, clearance)
+
+
+func _footprint_near_road_or_sidewalk(
+    position: Vector3,
+    footprint: Vector2,
+    rotation_y: float,
+    clearance: float
+) -> bool:
+    var half_x := absf(cos(rotation_y)) * footprint.x * 0.5
+    half_x += absf(sin(rotation_y)) * footprint.y * 0.5
+    var half_z := absf(sin(rotation_y)) * footprint.x * 0.5
+    half_z += absf(cos(rotation_y)) * footprint.y * 0.5
+    var protected_half_width := 5.125 + clearance
+    var road_segments := _street_segments(protected_half_width)
     for lane in CITY_LANES:
-        if absf(position.x - float(lane)) <= protected_half_width:
-            return true
-        if absf(position.z - float(lane)) <= protected_half_width:
+        for segment in road_segments:
+            if _is_park_internal_street_segment(float(lane), segment):
+                continue
+            var north_south_crosses := (
+                absf(position.x - float(lane)) <= protected_half_width + half_x
+                and position.z + half_z >= segment.x
+                and position.z - half_z <= segment.y
+            )
+            var east_west_crosses := (
+                absf(position.z - float(lane)) <= protected_half_width + half_z
+                and position.x + half_x >= segment.x
+                and position.x - half_x <= segment.y
+            )
+            if north_south_crosses or east_west_crosses:
+                return true
+    return false
+
+
+func _intervals_overlap(a_min: float, a_max: float, b_min: float, b_max: float) -> bool:
+    return a_max >= b_min and b_max >= a_min
+
+
+func _park_flowerbed_centers() -> Array[Vector2]:
+    var centers: Array[Vector2] = []
+    for side in [-1.0, 1.0]:
+        for offset in [-23.0, -19.0, -11.0, -7.0, 7.0, 11.0, 19.0, 23.0]:
+            # Keep the southwest corner clear for the playground.
+            if side < 0.0 and (is_equal_approx(offset, -23.0) or is_equal_approx(offset, -19.0)):
+                continue
+            centers.append(Vector2(side * 23.0, offset))
+    centers.append(Vector2(-19.0, 7.0))
+    centers.append(Vector2(19.0, -7.0))
+    return centers
+
+
+func _is_park_flowerbed_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.10) -> bool:
+    var local_x := position.x - 54.0
+    var local_z := position.z - 54.0
+    var half_x := footprint.x * 0.5 + clearance
+    var half_z := footprint.y * 0.5 + clearance
+    for bed_center in _park_flowerbed_centers():
+        var overlaps_x := absf(local_x - bed_center.x) <= half_x + 1.20
+        var overlaps_z := absf(local_z - bed_center.y) <= half_z + 1.90
+        if overlaps_x and overlaps_z:
             return true
     return false
+
+
+func _is_park_path_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.12) -> bool:
+    var local_x := position.x - 54.0
+    var local_z := position.z - 54.0
+    var half_x := footprint.x * 0.5 + clearance
+    var half_z := footprint.y * 0.5 + clearance
+
+    if local_x + half_x < -31.0 or local_x - half_x > 31.0             or local_z + half_z < -31.0 or local_z - half_z > 31.0:
+        return false
+
+    # Main cross, secondary cross, perimeter loop and the central paved plaza.
+    if absf(local_x) <= 1.4 + half_x or absf(local_z) <= 1.4 + half_z:
+        return true
+    if _intervals_overlap(local_z - half_z, local_z + half_z, -28.0, -26.0)             or _intervals_overlap(local_z - half_z, local_z + half_z, 26.0, 28.0):
+        if _intervals_overlap(local_x - half_x, local_x + half_x, -27.0, 27.0):
+            return true
+    if _intervals_overlap(local_x - half_x, local_x + half_x, -28.0, -26.0)             or _intervals_overlap(local_x - half_x, local_x + half_x, 26.0, 28.0):
+        if _intervals_overlap(local_z - half_z, local_z + half_z, -27.0, 27.0):
+            return true
+
+    for path_offset in [-15.0, 15.0]:
+        if _intervals_overlap(local_x - half_x, local_x + half_x, path_offset - 1.0, path_offset + 1.0):
+            if _intervals_overlap(local_z - half_z, local_z + half_z, -27.0, 27.0):
+                return true
+        if _intervals_overlap(local_z - half_z, local_z + half_z, path_offset - 1.0, path_offset + 1.0):
+            if _intervals_overlap(local_x - half_x, local_x + half_x, -27.0, 27.0):
+                return true
+
+    return (
+        _intervals_overlap(local_x - half_x, local_x + half_x, -5.75, 5.75)
+        and _intervals_overlap(local_z - half_z, local_z + half_z, -5.75, 5.75)
+    )
+
+
+func _is_park_playground_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.12) -> bool:
+    var local_x := position.x - 54.0
+    var local_z := position.z - 54.0
+    var half_x := footprint.x * 0.5 + clearance
+    var half_z := footprint.y * 0.5 + clearance
+    return (
+        _intervals_overlap(local_x - half_x, local_x + half_x, -25.5, -16.5)
+        and _intervals_overlap(local_z - half_z, local_z + half_z, -25.0, -17.0)
+    )
+
+
+func _register_level_prop(root: Node3D, footprint: Vector2, category: String) -> void:
+    root.add_to_group("map_placed_prop")
+    root.set_meta("placement_footprint", footprint)
+    root.set_meta("placement_category", category)
+
+
+func get_level_layout_audit() -> Dictionary:
+    var violations: Array[String] = []
+    var category_counts: Dictionary = {"street": 0, "park": 0, "flowerbed": 0, "playground": 0}
+    var prop_nodes := get_tree().get_nodes_in_group("map_placed_prop")
+    for value in prop_nodes:
+        var prop := value as Node3D
+        if prop == null or not is_instance_valid(prop):
+            continue
+        var footprint: Vector2 = prop.get_meta("placement_footprint", Vector2(1.0, 1.0))
+        var category := String(prop.get_meta("placement_category", "unknown"))
+        if category_counts.has(category):
+            category_counts[category] = int(category_counts[category]) + 1
+        if absf(prop.global_position.x) > CITY_LIMIT or absf(prop.global_position.z) > CITY_LIMIT:
+            violations.append("%s is outside the playable city bounds" % prop.name)
+            continue
+        if category == "street" and _footprint_near_road_or_sidewalk(
+                prop.global_position, footprint, prop.global_rotation.y, 0.12):
+            violations.append("%s intersects a carriageway, curb or sidewalk" % prop.name)
+        elif category != "street" and category != "unknown" and _is_park_path_overlap(prop.global_position, footprint):
+            violations.append("%s blocks a park path or plaza" % prop.name)
+        if category == "park" and _is_park_flowerbed_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps a park flowerbed" % prop.name)
+        if category == "park" and _is_park_playground_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps the playground clearance zone" % prop.name)
+        if category == "flowerbed" and _is_park_playground_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps the playground" % prop.name)
+        if category == "playground" and _is_park_flowerbed_overlap(prop.global_position, footprint):
+            violations.append("%s overlaps a park flowerbed" % prop.name)
+
+        if category == "street":
+            for house_value in get_tree().get_nodes_in_group("city_house"):
+                var house := house_value as Node3D
+                if house == null or not is_instance_valid(house):
+                    continue
+                var house_footprint: Vector2 = house.get_meta("footprint", Vector2(6.0, 6.0))
+                var local := house.to_local(prop.global_position)
+                if absf(local.x) <= house_footprint.x * 0.5 + footprint.x * 0.25                         and absf(local.z) <= house_footprint.y * 0.5 + footprint.y * 0.25:
+                    violations.append("%s overlaps the footprint of %s" % [prop.name, house.name])
+                    break
+
+    var vehicle_nodes := get_tree().get_nodes_in_group("map_placed_vehicle")
+    for vehicle_value in vehicle_nodes:
+        var vehicle := vehicle_value as Node3D
+        if vehicle == null or not is_instance_valid(vehicle):
+            continue
+        var vehicle_parent := vehicle.get_parent()
+        var local_position := vehicle.position
+        var vehicle_type := String(vehicle.get_meta("vehicle_type", "car"))
+        var valid_slot := false
+        if vehicle_parent != null and vehicle_parent.is_in_group("city_public_parking"):
+            for slot_x in [-6.0, -3.0, 0.0, 3.0, 6.0]:
+                for slot_z in [-6.8, 6.8]:
+                    if absf(local_position.x - slot_x) <= 0.46 and absf(local_position.z - slot_z) <= 0.70:
+                        valid_slot = true
+        elif vehicle_parent != null and vehicle_parent.is_in_group("city_hospital"):
+            if vehicle_type == "ambulance":
+                valid_slot = absf(local_position.x + 8.4) <= 1.05 and absf(local_position.z + 9.9) <= 1.20
+            else:
+                for slot_x in [-0.6, 4.2]:
+                    if absf(local_position.x - slot_x) <= 0.19 and absf(local_position.z + 10.0) <= 0.60:
+                        valid_slot = true
+        if not valid_slot:
+            violations.append("%s is not inside a designated parking bay or ambulance pad" % vehicle.name)
+
+    for tree_value in get_tree().get_nodes_in_group("world_tree"):
+        var tree_root := tree_value as Node3D
+        if tree_root == null or not is_instance_valid(tree_root):
+            continue
+        var tree_position := tree_root.global_position
+        if tree_position.x >= 24.0 and tree_position.x <= 84.0 \
+                and tree_position.z >= 24.0 and tree_position.z <= 84.0:
+            if _is_park_path_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
+                violations.append("%s blocks a park path or plaza" % tree_root.name)
+            if _is_park_flowerbed_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
+                violations.append("%s overlaps a park flowerbed" % tree_root.name)
+            if _is_park_playground_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
+                violations.append("%s overlaps the playground" % tree_root.name)
+
+    return {
+        "valid": violations.is_empty(),
+        "prop_count": prop_nodes.size(),
+        "vehicle_count": vehicle_nodes.size(),
+        "category_counts": category_counts,
+        "violations": violations
+    }
 
 
 func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: float) -> bool:
@@ -2236,7 +2478,7 @@ func _make_street_furniture() -> void:
         if not _is_near_road_or_sidewalk(prop_position, 1.0):
             _make_trash_bin(prop_position, metal, stone)
 
-    var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y)
+    var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y - 8.6)
     if not _is_near_road_or_sidewalk(board_position, 1.0):
         _make_noticeboard(board_position)
 
@@ -2273,37 +2515,37 @@ func _make_residential_frontage_props() -> void:
         if index % 5 == 0:
             var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30 * free_side
             mailbox_position.y = 0.0
-            if not _is_near_road_or_sidewalk(mailbox_position, 0.20) and not _is_inside_other_house(mailbox_position, house, 0.25):
+            if not _footprint_near_road_or_sidewalk(mailbox_position, Vector2(0.72, 0.62), rotation_y, 0.12) and not _is_inside_other_house(mailbox_position, house, 0.25):
                 _make_mailbox(mailbox_position, rotation_y, metal)
                 mailbox_count += 1
         if index % 7 == 2:
             var bin_position: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28 * free_side
             bin_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bin_position, 0.20) and not _is_inside_other_house(bin_position, house, 0.30):
+            if not _footprint_near_road_or_sidewalk(bin_position, Vector2(0.80, 0.80), rotation_y, 0.12) and not _is_inside_other_house(bin_position, house, 0.30):
                 _make_trash_bin(bin_position, metal, stone)
                 bin_count += 1
         if index % 9 == 4:
             var bench_position: Vector3 = front_wall + outward * 1.25
             bench_position.y = 0.0
-            if not _is_near_road_or_sidewalk(bench_position, 0.20) and not _is_inside_other_house(bench_position, house, 0.50):
+            if not _footprint_near_road_or_sidewalk(bench_position, Vector2(2.05, 0.90), rotation_y, 0.12) and not _is_inside_other_house(bench_position, house, 0.50):
                 _make_bench(bench_position, rotation_y, wood, dark_wood, metal)
                 bench_count += 1
         if index % 11 == 6:
             var hydrant_position: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
             hydrant_position.y = 0.0
-            if not _is_near_road_or_sidewalk(hydrant_position, 0.20) and not _is_inside_other_house(hydrant_position, house, 0.20):
+            if not _footprint_near_road_or_sidewalk(hydrant_position, Vector2(0.55, 0.55), rotation_y, 0.12) and not _is_inside_other_house(hydrant_position, house, 0.20):
                 _make_hydrant(hydrant_position, rotation_y, metal)
                 hydrant_count += 1
         if index % 13 == 8:
             var newspaper_position: Vector3 = front_wall + outward * 1.00 - right * footprint.x * 0.10
             newspaper_position.y = 0.0
-            if not _is_near_road_or_sidewalk(newspaper_position, 0.20) and not _is_inside_other_house(newspaper_position, house, 0.20):
+            if not _footprint_near_road_or_sidewalk(newspaper_position, Vector2(0.72, 0.58), rotation_y, 0.12) and not _is_inside_other_house(newspaper_position, house, 0.20):
                 _make_newspaper_box(newspaper_position, rotation_y, metal)
                 newspaper_count += 1
         if index % 17 == 10:
             var rack_position: Vector3 = front_wall + outward * 1.35 + right * footprint.x * 0.28
             rack_position.y = 0.0
-            if not _is_near_road_or_sidewalk(rack_position, 0.20) and not _is_inside_other_house(rack_position, house, 0.25):
+            if not _footprint_near_road_or_sidewalk(rack_position, Vector2(1.60, 0.52), rotation_y, 0.12) and not _is_inside_other_house(rack_position, house, 0.25):
                 _make_bike_rack(rack_position, rotation_y, metal)
                 bike_rack_count += 1
 
@@ -2317,6 +2559,7 @@ func _make_mailbox(position: Vector3, rotation_y: float, metal: Material) -> voi
     root.position = position
     root.rotation.y = rotation_y
     root.add_to_group("street_mailbox")
+    _register_level_prop(root, Vector2(0.72, 0.62), "street")
     add_child(root)
 
     var post := CylinderMesh.new()
@@ -2343,6 +2586,7 @@ func _make_hydrant(position: Vector3, rotation_y: float, metal: Material) -> voi
     root.position = position
     root.rotation.y = rotation_y
     root.add_to_group("street_hydrant")
+    _register_level_prop(root, Vector2(0.55, 0.55), "street")
     add_child(root)
     var red := _mat(Color("#a43f32"), 0.72)
     var dark := _mat(Color("#303a39"), 0.55, 0.35)
@@ -2377,6 +2621,7 @@ func _make_newspaper_box(position: Vector3, rotation_y: float, metal: Material) 
     root.position = position
     root.rotation.y = rotation_y
     root.add_to_group("street_newspaper_box")
+    _register_level_prop(root, Vector2(0.72, 0.58), "street")
     add_child(root)
     var body := _mat(Color("#bd4938"), 0.78)
     var paper := _mat(Color("#e6d7b7"), 0.95)
@@ -2393,6 +2638,7 @@ func _make_bike_rack(position: Vector3, rotation_y: float, metal: Material) -> v
     root.position = position
     root.rotation.y = rotation_y
     root.add_to_group("street_bike_rack")
+    _register_level_prop(root, Vector2(1.60, 0.52), "street")
     add_child(root)
     for x in [-0.55, 0.0, 0.55]:
         var hoop := TorusMesh.new()
@@ -2426,8 +2672,10 @@ func _make_bench(position: Vector3, rotation_y: float, wood: Material,
     root.rotation.y = rotation_y
     if is_street_furniture:
         root.add_to_group("street_bench")
+        _register_level_prop(root, Vector2(2.05, 0.90), "street")
     else:
         root.add_to_group("park_bench")
+        _register_level_prop(root, Vector2(2.05, 0.90), "park")
     add_child(root)
 
     _box(root, Vector3(0.0, 0.52, 0.0), Vector3(1.90, 0.14, 0.58),
@@ -2454,6 +2702,7 @@ func _make_planter(position: Vector3, stone: Material, soil: Material,
     root.name = "FlowerPlanter"
     root.position = position
     root.add_to_group("street_planter")
+    _register_level_prop(root, Vector2(1.30, 1.02), "park")
     add_child(root)
     _box(root, Vector3(0, 0.36, 0), Vector3(1.20, 0.72, 0.92), stone, "PlanterBody")
     _box(root, Vector3(0, 0.75, 0), Vector3(1.08, 0.08, 0.80), soil, "PlanterSoil")
@@ -2479,6 +2728,8 @@ func _make_trash_bin(position: Vector3, metal: Material, stone: Material) -> Nod
     root.name = "RibbedStreetBin"
     root.position = position
     root.add_to_group("street_bin")
+    var is_park_bin := position.x >= 24.0 and position.x <= 84.0         and position.z >= 24.0 and position.z <= 84.0
+    _register_level_prop(root, Vector2(0.80, 0.80), "park" if is_park_bin else "street")
     add_child(root)
 
     var body := CylinderMesh.new()
@@ -2587,12 +2838,29 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     instance.position = pos
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    instance.add_to_group("world_source_geometry")
+    if node_name == "Branch" or node_name == "LeafCluster":
+        tree_detail_mesh_count += 1
+    if material is StandardMaterial3D and material.has_meta("light_receiver_surface"):
+        instance.add_to_group("light_receiver_surface")
+        _surface_receiver_mesh_count += 1
+        var receiver_texture := String(material.get_meta("light_receiver_texture", "unknown"))
+        _surface_receiver_texture_counts[receiver_texture] = int(
+            _surface_receiver_texture_counts.get(receiver_texture, 0)
+        ) + 1
+        var receiver_material := material as StandardMaterial3D
+        if receiver_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT                 or receiver_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED                 or receiver_material.get_specular() < 0.10:
+            _surface_receiver_profile_errors += 1
     if node_name.contains("RoadSegment") or node_name == "IntersectionRoad":
         instance.add_to_group("surface_road")
     elif node_name.contains("SidewalkSegment") or node_name == "IntersectionCornerSidewalk":
         instance.add_to_group("surface_sidewalk")
     elif node_name.contains("CurbSegment") or node_name == "IntersectionCornerCurb":
         instance.add_to_group("surface_curb")
+    if node_name.begins_with("ParkMain") or node_name == "ParkPerimeterWalk"             or node_name == "ParkSecondaryWalk":
+        instance.add_to_group("park_walk_path")
+    elif node_name == "ParkCentralPlaza":
+        instance.add_to_group("park_central_plaza")
     parent.add_child(instance)
     static_geometry_batcher.register_mesh(instance)
     return instance

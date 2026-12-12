@@ -3,6 +3,7 @@ extends RefCounted
 
 var surface_textures: Dictionary = {}
 var surface_normal_textures: Dictionary = {}
+var surface_texture_sources: Dictionary = {}
 var pixel_art_texture: ImageTexture
 var _material_cache: Dictionary = {}
 var _surface_material_cache: Dictionary = {}
@@ -15,6 +16,9 @@ func apply_light_receiver_profile(
 ) -> void:
     if material == null:
         return
+    # World receiver surfaces must use per-pixel lighting on Mobile; per-vertex
+    # shading can wash out small moving light pools on large ground meshes.
+    material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
     material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
     material.metallic_specular = clampf(specular, 0.0, 1.0)
@@ -33,22 +37,31 @@ func load_textures() -> void:
         _create_generated_surface_textures()
         return
 
-    # Atlas quadrants: plaster / terracotta roof / grass / grey paving.
-    # The previous mapping used red roof tiles as asphalt and grey paving as roofs.
+    # The atlas is trusted only for the visually verified plaster, terracotta
+    # and grass tiles. Its lower-right quadrant is not a dependable paving
+    # source, so sidewalks always use the dedicated generated concrete pavers.
     _create_surface_texture(atlas_image, Rect2i(0, 0, 64, 64), "plaster", 0.48)
     _create_surface_texture(atlas_image, Rect2i(64, 0, 64, 64), "terracotta", 0.82)
     _create_surface_texture(atlas_image, Rect2i(0, 64, 64, 64), "grass", 0.68)
-    _create_surface_texture(atlas_image, Rect2i(64, 64, 64, 64), "paving", 0.42)
     _create_generated_surface_textures()
 
 func _create_surface_texture(atlas_image: Image, region: Rect2i,
         texture_name: String, bump_scale: float) -> void:
-    _store_surface_image(atlas_image.get_region(region), texture_name, bump_scale)
+    _store_surface_image(atlas_image.get_region(region), texture_name, bump_scale, "atlas")
 
 
-func _store_surface_image(tile: Image, texture_name: String, bump_scale: float) -> void:
+func _store_surface_image(
+    tile: Image,
+    texture_name: String,
+    bump_scale: float,
+    source: String = "procedural"
+) -> void:
+    # Atlas-backed tiles are authoritative only for explicitly mapped families.
+    if surface_textures.has(texture_name):
+        return
     tile.generate_mipmaps()
     surface_textures[texture_name] = ImageTexture.create_from_image(tile)
+    surface_texture_sources[texture_name] = source
     var bump := tile.duplicate()
     bump.convert(Image.FORMAT_L8)
     bump.bump_map_to_normal_map(bump_scale)
@@ -163,8 +176,45 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     if surface_normal_textures.has(texture_name):
         material.normal_enabled = true
         material.normal_texture = surface_normal_textures[texture_name] as Texture2D
-        # Restrained micro-normal detail keeps broad horizontal receivers coherent.
-        material.normal_scale = 0.035 if texture_name == "asphalt" else 0.055
+        # Fine-scale normals must not overwhelm the diffuse response of large surfaces.
+        match texture_name:
+            "asphalt":
+                material.normal_scale = 0.018
+            "paving":
+                material.normal_scale = 0.024
+            "grass":
+                material.normal_scale = 0.030
+            _:
+                material.normal_scale = 0.040
+
+    var receiver_roughness := 0.90
+    var receiver_specular := 0.24
+    match texture_name:
+        "asphalt":
+            receiver_roughness = 0.68
+            receiver_specular = 0.66
+        "paving":
+            receiver_roughness = 0.70
+            receiver_specular = 0.60
+        "grass":
+            receiver_roughness = 0.86
+            receiver_specular = 0.45
+        "terracotta":
+            receiver_roughness = 0.88
+            receiver_specular = 0.30
+        "plaster":
+            receiver_roughness = 0.90
+            receiver_specular = 0.32
+        "brick":
+            receiver_roughness = 0.84
+            receiver_specular = 0.38
+        "fabric":
+            receiver_roughness = 0.92
+            receiver_specular = 0.24
+    apply_light_receiver_profile(material, receiver_roughness, receiver_specular)
+    material.metallic = 0.0
+    material.set_meta("light_receiver_surface", true)
+    material.set_meta("light_receiver_texture", texture_name)
 
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a
@@ -217,14 +267,13 @@ func make_roof_surface_material(color: Color) -> StandardMaterial3D:
     var key := "roof_uv|%s" % color.to_html(true)
     if _surface_material_cache.has(key):
         return _surface_material_cache[key] as StandardMaterial3D
-    var material := make_material(color, 0.88) as StandardMaterial3D
-    material.albedo_texture = surface_textures.get("terracotta") as Texture2D
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-    material.texture_repeat = true
-    material.uv1_triplanar = true
-    material.uv1_world_triplanar = true
-    material.uv1_triplanar_sharpness = 10.0
-    material.uv1_scale = Vector3(0.78, 0.78, 0.78)
+    # A roof owns a fresh resource; it never borrows or mutates the generic
+    # toon-material cache used by props and other geometry.
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.roughness = 0.88
+    material.metallic = 0.0
+    _apply_surface_texture(material, "terracotta")
     _surface_material_cache[key] = material
     return material
 
@@ -234,7 +283,12 @@ func make_surface_material(color: Color, roughness: float, texture_name: String,
     var key := "%s|%.3f|%.3f|%s" % [color.to_html(true), roughness, metallic, texture_name]
     if _surface_material_cache.has(key):
         return _surface_material_cache[key] as StandardMaterial3D
-    var material := make_material(color, roughness, metallic).duplicate() as StandardMaterial3D
+    # Textured world surfaces have their own per-family resource and never
+    # inherit a mutable generic cache entry from a roof or prop builder.
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.roughness = roughness
+    material.metallic = metallic
     _apply_surface_texture(material, texture_name)
     _surface_material_cache[key] = material
     return material

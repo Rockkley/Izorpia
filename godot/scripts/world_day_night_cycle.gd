@@ -6,8 +6,11 @@ const LIGHTING_UPDATE_INTERVAL := 0.35
 # Keep one slot in reserve for any independent local source in a scene.
 const MOBILE_MAX_OMNI_LIGHTS_PER_MESH := 8
 const RESERVED_OMNI_LIGHTS_PER_MESH := 1
-const ACCENT_LOCAL_LIGHT_BUDGET := 2
-const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - RESERVED_OMNI_LIGHTS_PER_MESH - ACCENT_LOCAL_LIGHT_BUDGET
+# Reserve at most one active OmniLight for nearby signal heads. Emissive
+# signal lenses remain visible city-wide without spending dynamic-light slots.
+const TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET := 1
+const ACCENT_LOCAL_LIGHT_BUDGET := 1
+const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - RESERVED_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET - ACCENT_LOCAL_LIGHT_BUDGET
 
 var clock_hours := 9.0
 var daylight_level := 1.0
@@ -236,14 +239,22 @@ func _update_traffic_signals(delta: float, night: float) -> void:
         return
     _traffic_signal_clock = fposmod(_traffic_signal_clock + maxf(delta, 0.0), 18.0)
 
-    var distances: Array[float] = []
+    var ranked_signals: Array[Dictionary] = []
     for group in _traffic_signal_groups:
         var signal_position: Vector3 = group["position"]
-        distances.append(signal_position.distance_to(_player.global_position))
-    distances.sort()
-    var active_distance := 0.0
-    if not distances.is_empty():
-        active_distance = distances[mini(1, distances.size() - 1)]
+        ranked_signals.append({
+            "group": group,
+            "distance": signal_position.distance_to(_player.global_position)
+        })
+    ranked_signals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        return float(a["distance"]) < float(b["distance"])
+    )
+    var active_signal_ids: Dictionary = {}
+    for signal_index in range(mini(TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET, ranked_signals.size())):
+        var selected_group: Dictionary = ranked_signals[signal_index]["group"]
+        var selected_light := selected_group.get("point_light") as OmniLight3D
+        if is_instance_valid(selected_light):
+            active_signal_ids[selected_light.get_instance_id()] = true
 
     for group in _traffic_signal_groups:
         var phase := fposmod(_traffic_signal_clock + float(group["phase_offset"]), 18.0)
@@ -263,7 +274,7 @@ func _update_traffic_signals(delta: float, night: float) -> void:
 
         var point_light := group["point_light"] as OmniLight3D
         var signal_position: Vector3 = group["position"]
-        var is_near := signal_position.distance_to(_player.global_position) <= active_distance + 0.01
+        var is_near := is_instance_valid(point_light) and active_signal_ids.has(point_light.get_instance_id())
         if is_instance_valid(point_light) and is_near:
             point_light.light_color = (
                 Color("#48f08a") if green_on

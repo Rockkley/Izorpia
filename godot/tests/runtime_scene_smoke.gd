@@ -188,8 +188,21 @@ func _run() -> void:
         push_error("Streetlamp ground glow is too weak, too high above the street or too narrow.")
         quit(1)
         return
-    if active_lamp_points != 20:
-        push_error("The nearby dynamic street-light budget should contain exactly twenty sources. active=%d" % active_lamp_points)
+    if active_lamp_points != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("The active street-light count does not match the safe Mobile renderer budget. active=%d expected=%d" % [
+            active_lamp_points, WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET
+        ])
+        quit(1)
+        return
+    var active_accent_points := 0
+    for accent_value in world.get("accent_lights"):
+        var accent := accent_value as OmniLight3D
+        if accent != null and accent.light_energy > 0.01:
+            active_accent_points += 1
+    if active_lamp_points + active_accent_points > WorldDayNightCycle.MOBILE_MAX_OMNI_LIGHTS_PER_MESH - WorldDayNightCycle.RESERVED_OMNI_LIGHTS_PER_MESH:
+        push_error("Active local OmniLights exceed the reserved Mobile per-mesh budget. lamps=%d accents=%d" % [
+            active_lamp_points, active_accent_points
+        ])
         quit(1)
         return
     for lamp_value in world_lamps:
@@ -305,6 +318,46 @@ func _run() -> void:
         push_error("Flashlight core and soft fill no longer contribute visible specular road reflection.")
         quit(1)
         return
+    var surface_library := world.get("surface_library") as WorldSurfaceLibrary
+    if surface_library == null:
+        push_error("The surface texture library is missing after level generation.")
+        quit(1)
+        return
+    var surface_textures: Dictionary = surface_library.surface_textures
+    for required_texture in ["paving", "terracotta"]:
+        if not surface_textures.has(required_texture) or surface_textures[required_texture] == null:
+            push_error("A required atlas-backed surface texture is missing: " + required_texture)
+            quit(1)
+            return
+    if surface_textures["paving"] == surface_textures["terracotta"]:
+        push_error("Paving and roof atlas entries resolve to the same texture resource.")
+        quit(1)
+        return
+
+    var merged_road_texture_verified := false
+    var merged_sidewalk_texture_verified := false
+    for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_mesh := batch as MeshInstance3D
+        var batch_material := batch_mesh.material_override as StandardMaterial3D
+        if batch_material == null:
+            continue
+        if batch_mesh.is_in_group("surface_road"):
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "asphalt" or batch_material.albedo_texture != surface_textures.get("asphalt"):
+                push_error("A merged road batch does not use the asphalt texture.")
+                quit(1)
+                return
+            merged_road_texture_verified = true
+        if batch_mesh.is_in_group("surface_sidewalk"):
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "paving" or batch_material.albedo_texture != surface_textures.get("paving"):
+                push_error("A merged sidewalk batch is using a texture other than paving.")
+                quit(1)
+                return
+            merged_sidewalk_texture_verified = true
+    if not merged_road_texture_verified or not merged_sidewalk_texture_verified:
+        push_error("Post-merge road/sidewalk material provenance could not be verified.")
+        quit(1)
+        return
+
     var grass_batches := 0
     for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch as MeshInstance3D
@@ -434,12 +487,16 @@ func _run() -> void:
         push_error("Daytime white vignette should be completely removed.")
         quit(1)
         return
-    if float(post_material.get_shader_parameter("glasses_blur_scale")) < 0.35 or float(post_material.get_shader_parameter("glasses_blur_scale")) > 0.50:
-        push_error("Glasses OFF defocus strength is outside its target range.")
+    if float(post_material.get_shader_parameter("glasses_blur_scale")) < 0.95 or float(post_material.get_shader_parameter("glasses_blur_scale")) > 1.05:
+        push_error("Glasses OFF defocus strength must be strong enough to be clearly visible.")
         quit(1)
         return
     if float(post_material.get_shader_parameter("glasses_blur")) > 0.05:
         push_error("Glasses should start ON.")
+        quit(1)
+        return
+    if not post_material.shader.code.contains("smoothstep(3.0, 14.0, view_distance)") or not post_material.shader.code.contains("glasses_amount * 2.4"):
+        push_error("Glasses OFF must apply a visible blur across the playable scene, not only the skyline.")
         quit(1)
         return
 
@@ -632,6 +689,10 @@ func _run() -> void:
     var blur_off: float = float(post_material.get_shader_parameter("glasses_blur"))
     if blur_off < 0.95:
         push_error("Glasses OFF did not activate strong environmental blur. amount=%.3f" % blur_off)
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_blur_scale")) - 1.0) > 0.01:
+        push_error("Glasses OFF did not apply the full optical blur scale.")
         quit(1)
         return
 

@@ -3,7 +3,7 @@
 - Stabilized asphalt and sidewalk flashlight response with explicit Lambert/Schlick-GGX profiles, flat receiver normals and restrained texture normal detail. Material tuning remains scoped to road, sidewalk and curb surfaces rather than changing the generic toon material.
 - Registered generated road, sidewalk and curb meshes in dedicated runtime groups. Smoke tests now check real mesh counts/layers and normal-response settings instead of trusting only a material report.
 - Increased the mobile camera far plane from 74 m to 80 m and shifted depth blur/haze outward to keep the immediate play area sharp.
-- Moved the low-rise panorama ring slightly farther away; its existing colour palette and day/night window animation are preserved.
+- Rebuilt the distant panorama as a colourful low-rise neighbourhood: 144 narrow 1–2-storey buildings with varied pastel facades, roof colours, cornices, doors, balconies and chimneys. Window glow and day/night colour transitions remain active.
 
 ## 1.11.2 — surface lighting, colourful living skyline and subsystem extraction
 

@@ -2587,11 +2587,11 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     instance.position = pos
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-    if material == surface_library.make_surface_material(Color("#807d73"), 0.88, "asphalt"):
+    if node_name.contains("RoadSegment") or node_name == "IntersectionRoad":
         instance.add_to_group("surface_road")
-    elif material == surface_library.make_surface_material(Color("#aaa697"), 0.92, "paving"):
+    elif node_name.contains("SidewalkSegment") or node_name == "IntersectionCornerSidewalk":
         instance.add_to_group("surface_sidewalk")
-    elif material == surface_library.make_surface_material(Color("#b1aa9b"), 0.94, "paving"):
+    elif node_name.contains("CurbSegment") or node_name == "IntersectionCornerCurb":
         instance.add_to_group("surface_curb")
     parent.add_child(instance)
     static_geometry_batcher.register_mesh(instance)

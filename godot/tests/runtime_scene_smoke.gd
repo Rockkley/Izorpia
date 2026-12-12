@@ -369,11 +369,12 @@ func _run() -> void:
     var hand_side: float = -1.0 if player_sprite.flip_h else 1.0
     var sway_phase: float = float(player_controller.get("flashlight_sway_phase"))
     var sway_strength: float = float(player_controller.get("flashlight_sway_strength"))
-    var expected_hand_position: Vector3 = player_sprite.to_global(Vector3(
-        hand_side * 0.21 + sin(sway_phase) * sway_strength * 0.20,
-        -0.13,
-        0.055
-    ))
+    var view_camera := world.get("camera") as Camera3D
+    var view_basis: Basis = view_camera.global_transform.basis.orthonormalized()
+    var expected_hand_position: Vector3 = player_sprite.global_position
+        + view_basis.x.normalized() * (hand_side * 0.21 + sin(sway_phase) * sway_strength * 0.20)
+        + view_basis.y.normalized() * -0.13
+        + view_basis.z.normalized() * 0.055
     if flashlight.global_position.distance_to(expected_hand_position) > 0.035:
         push_error("The player flashlight source is not anchored to the visible hand.")
         quit(1)

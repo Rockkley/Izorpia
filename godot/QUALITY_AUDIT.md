@@ -1,3 +1,10 @@
+# Izorpia quality audit — 1.11.8
+
+- Floor-light validation checks active streetlamp influence volumes and the player's flashlight beam against rendered floor geometry after static batching. This is stronger than checking light nodes, masks, energy and material settings alone; visual confirmation on the physical Android GPU is still required.
+- Streetlamp ground pools are positioned above the sidewalk top surface rather than below it.
+- Mobile mesh LOD threshold is 2 px. Residential meshes are tagged before batching and their merged batches retain full geometry instead of receiving LOD simplification; roof UV and facade texture families are checked after batching.
+- Existing per-pixel Lambert receiver profiles, local-light budgets, texture-library checks and full-world layout audits remain enabled.
+
 # Izorpia quality audit — 1.11.7
 
 - Flashlight output is fixed at its established 2.9 energy / 9 m / 26° core and 0.58 energy / 9.5 m / 42° soft fill. The ground-light problem is addressed in receiver materials and geometry grouping, not by increasing the lamp.

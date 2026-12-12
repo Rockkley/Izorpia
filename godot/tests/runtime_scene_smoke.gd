@@ -70,8 +70,8 @@ func _run() -> void:
         quit(1)
         return
 
-    if absf(root.mesh_lod_threshold - 6.0) > 0.001:
-        push_error("Mobile LOD now switches later to retain visible house and street detail.")
+    if absf(root.mesh_lod_threshold - 2.0) > 0.001:
+        push_error("Mobile LOD threshold is too aggressive for textured house and street detail.")
         quit(1)
         return
 
@@ -187,8 +187,8 @@ func _run() -> void:
     var pool_shader_code: String = lamp_pool_material.shader.code
     var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
     var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
-    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y > 0.09 or pool_plane.size.x < 11.5:
-        push_error("Streetlamp ground glow is too weak, too high above the street or too narrow.")
+    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y < 0.085 or first_pool_transform.origin.y > 0.10 or pool_plane.size.x < 11.5:
+        push_error("Streetlamp ground glow is buried below the sidewalk or too high/narrow.")
         quit(1)
         return
     if active_lamp_points != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
@@ -849,6 +849,95 @@ func _run() -> void:
         push_error("Final static batches or shadow casters are invalid. batches=%d shadows=%d" % [final_batch_count, shadow_batch_count])
         quit(1)
         return
+
+    # Verify that the residential material/UV payload survives the final merge.
+    var house_geometry_batches := 0
+    var house_texture_families := {"plaster": 0, "brick": 0, "terracotta": 0}
+    for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_mesh := batch_value as MeshInstance3D
+        if batch_mesh == null or not batch_mesh.is_in_group("house_geometry"):
+            continue
+        house_geometry_batches += 1
+        if bool(batch_mesh.get_meta("lod_generated", true)):
+            push_error("Residential geometry was simplified despite the full-detail protection.")
+            quit(1)
+            return
+        var house_material := batch_mesh.material_override as StandardMaterial3D
+        if house_material == null or house_material.albedo_texture == null:
+            push_error("A merged residential batch lost its albedo texture resource.")
+            quit(1)
+            return
+        var texture_family := String(house_material.get_meta("light_receiver_texture", ""))
+        if house_texture_families.has(texture_family):
+            house_texture_families[texture_family] = int(house_texture_families[texture_family]) + 1
+            if texture_family == "terracotta" and not house_material.uv1_triplanar:
+                var roof_arrays: Array = batch_mesh.mesh.surface_get_arrays(0)
+                if roof_arrays.size() <= Mesh.ARRAY_TEX_UV or roof_arrays[Mesh.ARRAY_TEX_UV] == null:
+                    push_error("A merged terracotta roof lost its authored UV coordinates.")
+                    quit(1)
+                    return
+                var roof_uvs: PackedVector2Array = roof_arrays[Mesh.ARRAY_TEX_UV]
+                if roof_uvs.is_empty():
+                    push_error("A merged terracotta roof has an empty UV channel.")
+                    quit(1)
+                    return
+    if house_geometry_batches <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
+        push_error("Merged residential geometry is missing one or more textured facade/roof families.")
+        quit(1)
+        return
+
+    # Confirm that actual lights reach rendered floor receivers after batching.
+    var night_restore_time := float(world.get("world_time"))
+    world.set("world_time", 0.0)
+    world.call("_update_sun", 1.0)
+    var floor_texture_families := ["grass", "asphalt", "paving", "road_marking", "crosswalk"]
+    var active_lamp_floor_coverage := 0
+    for lamp_value in world.get("lamps"):
+        var lamp := lamp_value as OmniLight3D
+        if lamp == null or lamp.light_energy <= 0.01:
+            continue
+        var lamp_covers_floor := false
+        for receiver_value in world.get_tree().get_nodes_in_group("light_receiver_surface"):
+            var receiver := receiver_value as MeshInstance3D
+            if receiver == null or receiver.is_queued_for_deletion() or (receiver.layers & lamp.light_cull_mask) == 0:
+                continue
+            var receiver_material := receiver.material_override as StandardMaterial3D
+            if receiver_material == null or not floor_texture_families.has(String(receiver_material.get_meta("light_receiver_texture", ""))):
+                continue
+            var receiver_aabb: AABB = receiver.get_aabb().transformed(receiver.global_transform)
+            var closest_floor_point: Vector3 = receiver_aabb.get_closest_point(lamp.global_position)
+            if lamp.global_position.distance_to(closest_floor_point) <= lamp.omni_range:
+                lamp_covers_floor = true
+                break
+        if lamp_covers_floor:
+            active_lamp_floor_coverage += 1
+    if active_lamp_floor_coverage <= 0:
+        push_error("No active streetlamp influence volume intersects a rendered floor receiver.")
+        quit(1)
+        return
+
+    var flashlight_direction := -flashlight.global_transform.basis.z.normalized()
+    var ground_top := ground.global_position.y + ground.scale.y * 0.5
+    if flashlight_direction.y >= -0.05:
+        push_error("The player flashlight points too close to horizontal to reach the ground.")
+        quit(1)
+        return
+    var flashlight_ground_distance := (ground_top - flashlight.global_position.y) / flashlight_direction.y
+    if flashlight_ground_distance <= 0.0 or flashlight_ground_distance > flashlight.spot_range:
+        push_error("The player flashlight beam does not reach the ground within its configured range.")
+        quit(1)
+        return
+    var flashlight_ground_point := flashlight.global_position + flashlight_direction * flashlight_ground_distance
+    flashlight_ground_point.y = ground_top - 0.01
+    var ground_aabb: AABB = ground.get_aabb().transformed(ground.global_transform)
+    if not ground_aabb.has_point(flashlight_ground_point):
+        push_error("The player's flashlight centre beam misses the playable ground tile.")
+        quit(1)
+        return
+    world.set("world_time", night_restore_time)
+    world.call("_update_sun", 1.0)
+    print("LIGHT_RECEIVER_COVERAGE_OK active_lamp_floor=%d flashlight_ground=%s house_batches=%d" % [active_lamp_floor_coverage, true, house_geometry_batches])
+
     var source_meshes := world.get_tree().get_nodes_in_group("world_source_geometry")
     for source_value in source_meshes:
         var source_mesh := source_value as MeshInstance3D

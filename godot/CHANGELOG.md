@@ -1,3 +1,11 @@
+## 1.11.8 — correct mobile floor lighting and protect building textures
+
+- Raised the street-lamp ground projection above the sidewalk top; the old plane was below the sidewalk surface and was occluded there.
+- Added post-merge runtime checks that active streetlamp influence volumes and the player's flashlight beam reach rendered floor receivers, rather than only checking light energy and cull masks.
+- Reduced the mobile mesh LOD threshold from 6 px to 2 px. The higher threshold selected simplified meshes too early at the game's camera distance.
+- Tagged all residential meshes and excluded their merged batches from LOD simplification, preserving facade texture geometry and terracotta roof UVs.
+- Added post-batching checks for plaster, brick and terracotta texture families and authored roof UV coordinates.
+
 ## 1.11.7 — restore surface lighting, house textures, detail and seating rules
 
 - Restored the player's flashlight and soft-fill to their established 1.11.5 values. Range, energy, cone width and specular are no longer increased to compensate for missing surface illumination.

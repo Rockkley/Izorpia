@@ -1,0 +1,246 @@
+## 1.11.2 — surface lighting, colourful living skyline and subsystem extraction
+
+- Restored diffuse and specular light response on asphalt, sidewalks, curbs, lane markings and crosswalk stripes through explicit material profiles. The generic toon material default remains unchanged for props/buildings.
+- Extracted texture generation, material creation and surface caches into `WorldSurfaceLibrary`.
+- Replaced the fixed muted skyline batches with an isolated `DistantCityPanorama` component: a richer facade/roof palette, greener tree line, rolling hills, day/night darkening and warm windows that illuminate after dusk.
+- Extracted camera orbit/follow/projection into `WorldCameraRig` so camera motion and settings no longer live in the world controller.
+- Moved target scanning, highlight state and action dispatch into signal-driven `WorldInteractionService`.
+- Moved static mesh registration, chunk grouping, LOD creation and deferred merging into `StaticGeometryBatcher`.
+- Extracted the world clock, sun/ambient transition, street/accent lights, signal phases and player local-light selection into `WorldDayNightCycle`.
+- Reduced `world.gd` from 3,465 lines / 104 functions to 2,596 lines / 87 functions. The remaining procedural world generation and bootstrap responsibilities are documented as separate follow-up refactors; this release does not claim the central controller has been fully eliminated.
+- Extended runtime validation for all named road surfaces, daytime/nighttime panorama state, glowing skyline windows, rolling hills and module boundaries.
+- Android prototype version 1.11.2, version code 42. Physical-device visual validation remains outstanding.
+
+## 1.11.1 — stable horizon blur, reflective asphalt and closer skyline
+
+- Replaced the directional eight-tap screen blur with a single sample from Godot's generated linear mip chain. This avoids offset-sample shimmer/ghosting and produces conventional soft defocus without the stroboscopic appearance.
+- Reduced blur strength: distance falloff now runs from 44 to 68 m, maximum mix is 0.42, and the screen mip level is capped at 1.35. Atmospheric haze is reduced from 0.18 to 0.055 and confined to the far horizon.
+- Improved asphalt lighting response: brighter road albedo, lower roughness (0.66), Lambert diffuse plus Schlick-GGX specular. Increased specular contribution from the player flashlight, soft fill and nearby street lamps.
+- Strengthened and widened the streetlamp ground-light pools; moved their MultiMesh planes close to the asphalt surface to avoid the previous floating gap. The pool remains a low-cost overlay across the city, with 20 nearby real OmniLights.
+- Moved the actual 3D panorama ring from 55 m to 42 m around the player; its radius is now exposed in diagnostics and checked at runtime.
+- Runtime checks now reject the old multi-tap blur, verify the mip-sampled blur and its restrained parameters, check asphalt/light specular values, confirm stronger ground pools and verify the nearer skyline radius.
+- Android prototype version 1.11.1, version code 41.
+
+## 1.11.0 — real 3D skyline, four-block park and city services
+
+- Removed the old shader-painted skyline. The horizon is now built from actual low-rise 3D buildings in a 360-degree ring: 144 varied facades, separate roofs, 576 window panels and 36 trees, grouped into five MultiMesh batches to limit mobile draw calls.
+- Expanded the public park from a single 20 m square to a continuous 60 × 60 m, four-block green. It now has tree groves, intersecting promenades, a central fountain, flower beds, benches and a playground. The two internal streets and central junction were removed so the park is not cut by asphalt.
+- Added a two-storey hospital with framed windows, entrance canopy, emergency drop-off, ambulance and visitor parking; added a separate public car park with marked bays, planted islands and low-poly parked cars.
+- Added an attached garage, segmented garage door and paved driveway to every generated home. Raised the house height range and added exterior utility/AC details. Street bins and mailboxes favour the side away from the garage.
+- Replaced the broad planar house/roof texture coordinates with world-space triplanar mapping and generated repeating plaster and terracotta tile maps. Textures repeat at a consistent scale rather than stretching over the facade or roof.
+- Reworked depth defocus to use radial view-space distance. Blur starts at 12 m, reaches its full effect at 54 m, expands to a 58 px sampling radius, and adds stronger but gradual atmospheric perspective over the far band. This is substantially earlier than the previous 32–73 m range.
+- Runtime smoke tests now verify actual MultiMesh counts, the removed legacy skyline shader, park footprint and tree count, hospital collision, marked parking bays, parked vehicles, residential garages/driveways, triplanar material settings and the new blur parameters.
+- Android prototype version 1.11.0 (version code 40). CI/headless verification cannot replace visual evaluation and frame-rate testing on the target phone.
+
+## 1.10.5 — low-rise landscape, all-street lighting and edge protection
+
+- Replaced the distant tower-heavy silhouette with a landscaped 360° panorama: low houses, varied pitched roofs, a layered tree line and rolling distant ridge; only a few church/school/water-tower landmarks rise modestly above the roofs. Window lights retain a soft halo and fade on progressively through dusk.
+- Restored the original default camera pitch to 25°.
+- Fixed the all-map street-light presentation: all 224 lanterns glow at night and one additive MultiMesh lays down a soft radial light pool beneath every lamp. Twenty nearest OmniLights still provide real local lighting on the surrounding geometry, while the pooled pass covers the rest of the map in one draw call.
+- Added collision-only invisible perimeter walls on all four edges. The player can no longer walk or fall off the playable ground.
+- Increased visible model detail: two-storey window courses on larger houses, downpipe clamps, more organic tree branches/crowns and framed street lanterns with braces, collars, bulb cores and finials.
+- Distance blur now starts at 32 m and progressively increases both blend strength and sampling radius through 73 m, just before the mobile camera far plane.
+- Runtime tests now cover camera pitch, low-rise skyline bands and window glow, all 224 lamp pools, the dynamic-light budget, progressive depth blur and edge-wall ray collision.
+- Android prototype version 1.10.5 (version code 39). On-device visual balance and frame pacing still require a handset playtest.
+
+## 1.10.4 — richer skyline, connected chimneys and complete street-lamp coverage
+
+- Rebuilt the 360-degree skyline with four building-height families, more varied widths, roof profiles, facade palettes, balcony bands, rooftop rooms/tanks and antennas. Reduced the night-window blend so the distant glow is softer and less glaring.
+- Recalculated every chimney from the actual roof surface for flat, gabled and shed roofs. Stack, cap and opening now share a continuous vertical axis; runtime checks measure roof contact and cap gaps on the generated house population.
+- All 224 street-lamp lanterns now use a common night-emission material and visibly switch on across the city instead of appearing to activate only near the player. The nearby dynamic-light budget is raised from four to sixteen OmniLights to improve actual ground illumination without enabling hundreds of real-time lights on mobile.
+- Added a subtle breathing-like idle shift to the character sprite. The flashlight source now follows a hand-side anchor computed in the active camera basis, so it remains aligned with the visible hand when the billboard/camera turns.
+- Expanded runtime smoke tests for skyline variety and brightness, chimney integrity, all 224 lamps, the mobile local-light budget, idle sway and flashlight hand placement.
+- Android prototype version 1.10.4 (version code 38). Actual visual balance and handset performance still require a device playtest.
+
+## 1.10.3 — expose the city horizon in the default camera view
+
+- Reduced the default camera pitch from 25° to 16°. The orthographic/perspective view now includes a real strip of sky above the city instead of aiming entirely below the horizon; camera distance and zoom are unchanged.
+- Matched city silhouette heights to this visible angular band: low-rise buildings are the majority, with fewer mid-rise residential blocks and only rare taller buildings. This allows rooflines to appear in the normal city view rather than only when the player reaches the map boundary.
+- Retained 360-degree spherical panorama mapping and per-window dusk/night lighting.
+- Added a runtime smoke-test guard against a default pitch that would hide the horizon again.
+
+## 1.10.2 — visible low-rise city panorama, night windows and 30-minute time step
+
+- Raised the city panorama in angular sky space and restored spherical 360-degree coordinates, so the skyline is visible in the sky while looking down across the playable city and rotates naturally with the camera.
+- Reworked the skyline toward an ordinary residential city: most silhouettes are low-rise houses and 2–4 storey blocks, with fewer mid-rise apartment buildings and only occasional taller buildings. Added varied flat/gabled roof profiles.
+- Added independent warm window lights that fade on gradually as the in-game day moves through dusk into night. Building facades and roofs darken at the same time.
+- Changed the time-advance button to exactly 30 in-game minutes (0.5 game hours), updated its label and feedback, and widened its touch target for the longer text.
+- Runtime smoke tests now verify 360-degree sky coordinates, higher skyline geometry, gradual window lighting, and the exact 30-minute time step.
+
+## 1.10.1 — tiled grass lighting and visible distant skyline
+
+- Replaced the single 296 m city grass render mesh with 36 spatially aligned grass tiles. The continuous ground collision remains unchanged; the compact tile bounds allow nearby local lights to address the ground more reliably on mobile.
+- Moved the 96-segment 360-degree city silhouette into the Godot sky background shader. It is no longer clipped by the 74 m camera far plane and adds no world-space draw calls or shadow casters.
+- Kept the original sky/day-night gradient and added a day/night tint to the city silhouette. The camera far plane remains 74 m to preserve the mobile rendering budget.
+- The initial flashlight transform now points downward before the first physics update. Diagnostics record a completed-world snapshot and a separate flashlight-toggle snapshot, including the active light state and masks.
+- Runtime smoke tests now check ground tiling, retained grass lighting response, sky-shader panorama generation and the unchanged mobile far plane.
+- CI and script checks cannot confirm the final flashlight response or skyline composition on the target Android GPU. Visual verification on the device is still required.
+
+## 1.10.0 — distant city panorama and reliable mobile controls
+
+- Fixed Android touch handling for the diagnostics-copy, camera-settings and time-step utility buttons. Android touch-to-mouse emulation remains disabled; utility controls now receive explicit screen-touch routing.
+- Diagnostics are retained in a bounded in-memory line buffer as well as the flushed private log file. Clipboard copy is verified before the HUD reports success; if the native clipboard backend is unavailable, the session log remains saved.
+- Added an exact +30-second in-game clock step. The sun, shadow transform and sky refresh immediately after the step.
+- Moved camera pitch, height and perspective sliders into a centered modal settings window. It is closed by default and blocks game controls behind it while open; slider ranges and callbacks are unchanged.
+- Matched city grass albedo to the park lawn and slightly strengthened the existing low-energy flashlight edge fill. The 26-degree core beam remains unchanged; world lighting layers, Lambert diffuse response and directional shadows are preserved.
+- Added a continuous ground underlay beyond the playable city and a two-row, 360-degree distant urban silhouette built into one vertex-coloured mesh. It adds a layered city horizon without hundreds of additional draw calls or new shadow casters.
+- CI now verifies the panorama, extended ground, modal settings default state, Android touch route, exact time step and grass lighting layer/material retention.
+- The existing depth-aware boundary blur and glasses-only defocus remain unchanged. Device frame pacing and visual appearance still require runtime log inspection on the target Android phone.
+
+## 1.9.0 — depth-correct blur and runtime diagnostics
+
+- Removed the displaced/ghost image effect entirely. No double vision is generated in either glasses state; glasses OFF adds only depth-aware optical defocus.
+- Replaced the hand-written depth conversion with view-space reconstruction through `INV_PROJECTION_MATRIX`. This uses the actual GPU depth buffer for both orthographic and perspective camera modes.
+- Always-on boundary blur ramps from 48 to 73 m, immediately before the 74 m camera far plane. A very weak localized haze tint is limited to 59–74 m; global Environment fog remains disabled.
+- Removed the daytime white vignette rather than merely reducing its strength.
+- Preserved the narrow 26-degree flashlight core and added a softer, wider 42-degree edge-fill cone, sharing the same aiming animation and world render-layer mask.
+- Added a one-second runtime diagnostics sampler under `user://diagnostics`. It records startup phases, frame-time averages/maxima, slow/severe frames, FPS, CPU/physics timings, draw calls, render object/primitive counts, memory, player/camera positions, flashlight state/masks, road/grass material modes, day/night state, shadows, LOD and background merge progress.
+- Added an in-game **КОПИРОВАТЬ ЛОГ** button. It copies the complete session log to the Android clipboard so it can be pasted into this chat; the original file is retained in the app's private diagnostics folder.
+- CI checks depth reconstruction, absence of ghost/double-vision shader paths, removed daytime vignette, flashlight penumbra, and session-log startup events.
+- Device FPS and visual appearance still require on-device review; the log is intended to identify the real cause of remaining frame drops or lighting gaps.
+
+## 1.8.0 — smoother startup, shadows, flashlight and far-field optics
+
+- Reduced startup LOD work: only the nearest 96 substantial merged batches receive runtime simplification (512+ triangles). All other near batches keep their original full geometry, and distant chunks are merged in the background without synchronous LOD generation. No scenery is deleted or omitted.
+- Distant background batches keep their geometry and shadow casting. The merge remains incremental, with two groups handled per frame.
+- Directional sun rotation now updates every rendered frame, while expensive sky/local-light selection remains on its throttled update. This removes the visible 0.35-second stepping in house shadows.
+- Explicitly aligned the flashlight light mask with the layer used by grass, asphalt and merged world geometry; added runtime checks for the ground and road diffuse-light response.
+- Reduced daytime white vignette strength from 0.42 to 0.055.
+- Glasses OFF now prioritizes a softer, closer-sampled defocus blur; the displaced echo is retained at only 0.025 strength. The regular far-boundary blur is always active from 30 to 68 m, with a restrained haze gradient only near the far clip edge (50–72 m); global Environment fog remains disabled.
+- Added CI assertions for smooth sun updates, flashlight coverage layers, diffuse road/grass materials, daytime vignette, blur balance and localized haze.
+- Automated checks do not replace visual/FPS verification on the target Android device.
+
+## 1.7.1 — correct Godot light masks and tighter initial streaming region
+
+- Corrected the Godot 4 Light3D property to `light_cull_mask` for both the character fill light and directional sun. The player-only colored fill now uses render layer 2 and the sun illuminates layers 1 and 2.
+- Reduced the initial static merge radius from 88 m to 78 m, aligned more closely with the 74 m camera far plane. The initial region is merged before control is released; remaining chunks are now merged two at a time per frame to reduce background frame spikes.
+- The first full-world smoke run reached playable `WORLD_READY` in 14.76 s, down from 30.99 s in 1.6.2. This is the measured startup of the initial-area approach, not the full background merge time.
+
+## 1.7.0 — restored shadows, supports, focused flashlight and streamed startup
+
+- Static merged building/tree/prop batches cast directional shadows again. The former mobile optimization explicitly disabled casting on every merged batch.
+- Street lamp poles, arms, bases and traffic signal supports are excluded from geometric LOD simplification so thin vertical structures remain visible at all distances.
+- Narrowed the flashlight cone from 54° to 26° and tuned range/energy for a tighter, more readable beam.
+- Strengthened the depth-aware screen blur at the 42–70 m view boundary. Glasses OFF now applies a much stronger depth blur to the environment behind the player while keeping the near player sharp.
+- Added a player-only colored fill light that follows the nearest active street lamp, illuminated sign/window or traffic signal. The fill uses the source color and does not illuminate the rest of the world.
+- The world now merges the spawn-area chunks first and releases player control while distant chunks are merged incrementally in the background. Startup phase timings are logged separately.
+- LOD triangle counts use surface index/vertex arrays instead of allocating flattened face arrays. Tiny merged batches skip runtime LOD generation; larger structures retain geometric LOD.
+- CI checks shadow-casting batches, preserved lamp/signal supports, player colored light, strong glasses blur, full background merge and Android export. Device rendering/FPS still requires handset verification.
+
+## 1.6.2 — lower mobile batch count and clip-edge blur
+
+- Increased merged material chunks to 54 m after the 36 m layout still produced 2,910 draw batches. The 54 m grid is measured 1,899 material/chunk batches, below the revised 2,000 budget.
+- Disabled origin-based chunk cutoff; large chunk origins could fade nearby edge geometry too early. The camera frustum now performs culling, while the spatial depth shader softens the final 48–69 m view band.
+- Increased the viewport LOD threshold and lowered LOD bias so merged geometry switches to reduced triangles earlier, then restores detail as the player approaches.
+
+## 1.6.1 — mobile depth shader and final draw-call pass
+
+- Replaced the unsupported CanvasItem depth-texture shader with a fullscreen spatial quad, which can sample the screen and scene depth on Godot's Mobile renderer. The blur ramp remains 48–69 m and aligns with the chunk visibility fade.
+- Increased merged spatial cells to 36 m after the 24 m layout still produced 3,859 material/chunk batches. LOD remains generated from merged meshes, with a stronger early-detail reduction bias.
+- The previous full-world run confirmed 33 mailboxes, 23 bins, 18 benches, 15 hydrants, 12 newspaper boxes and 9 bike racks.
+
+## 1.6.0 — mobile draw-call reduction, edge blur, street-life restoration and flashlight
+
+- Replaced mesh/material/chunk MultiMesh grouping with merged static triangle surfaces grouped by material and 24 m spatial cell. The previous city produced thousands of small batches; this targets draw submission overhead directly.
+- Generate geometric LOD from merged material/chunk meshes, so detail reduction applies to most static city geometry rather than only a small subset of source meshes. Compact cells restore detail as the player approaches.
+- Added an 8 m visibility fade at the view edge and strengthened the depth-driven blur band to 48–69 m. Atmospheric fog remains disabled.
+- Reduced 3D internal render scale to 0.68 and reduced active local-light counts and update frequency for mobile.
+- Restored street furniture in the frontage strip beside (not on) sidewalks: more benches, bins and mailboxes, plus hydrants, newspaper boxes and bike racks with interactions.
+- Widened and lowered the flashlight beam, increased diffuse energy and removed the specular hotspot so it lights grass and paving as well as road surfaces.
+- CI checks merged-batch limits, world LOD generation, prop counts, sidewalk clearance, blur range, glasses toggle and Android export.
+- CI cannot certify FPS or visual quality on the target phone; device profiling remains required.
+
+## 1.5.0 — streaming-boundary blur, lower mobile draw cost and street-life restoration
+
+- Added a depth-texture-driven blur band from 28 m to 64 m. It operates independently of the glasses switch, so distant geometry is softened before the 73 m chunk cutoff; glasses OFF adds extra far-field blur. The post pass uses five taps instead of the previous nine.
+- Restored 36 m spatial MultiMesh chunks. The previous 12 m cells multiplied the number of spatial/material batches and draw submissions. The camera far plane is now 74 m; batches are culled just inside it.
+- Increased the projected-size LOD threshold to 8 px, lowered per-batch LOD bias to 0.45 and expanded LOD generation to medium-detail meshes (16+ triangles). Godot switches to lower triangle levels at distance and restores detail as meshes grow on approach.
+- Reduced city traffic signals to the central nine junctions, simplified streetlamp models, shared window/sign/sconce glow materials, limited live local lights to eight lamps, six facade/sign lights and four traffic signals, and moved costly day/night light selection to a 0.16 s update cadence.
+- Added an 0.8 internal 3D render scale for the mobile GPU; HUD and touch controls retain native display resolution.
+- Restored street furniture along building-side frontage areas: benches, bins and mailboxes are placed only when their footprint clears road/kerb/sidewalk corridors and neighboring building bounds. Park benches, planters and bins remain.
+- Added inspect targets for mailboxes, bins (open/close lid), planters, selected street lamps and selected windows. Existing fountain, market stalls, benches, noticeboard and church interactions remain.
+- Changed grass and park-lawn shading to Lambert diffuse with a reduced normal-map strength. The player flashlight is wider, slightly stronger and aimed lower so its beam lights grass and other ground surfaces, not only asphalt.
+- Runtime CI now checks world LOD generation, batch budget, streaming blur uniforms, restored benches/bins/mailboxes and minimum interaction-target count.
+- **Limitation:** CI can verify scene construction, scripts, counters and APK export. It cannot measure actual phone GPU frame rate, confirm the visual quality of depth blur, or prove there are no prop overlaps in every camera angle. Those require playtesting on the target phone.
+
+## 1.4.1 — restore original daylight, local LOD batches and working glasses toggle
+
+- Restored the lighting values from pre-fog commit `831d339`: world clock starts at 09:00 and advances at 0.08 game-hours/second; ambient energy 0.08–0.68; exposure 0.76–1.0; direct sun energy 1.35; original daylight/twilight saturation and vignette response are retained.
+- Restored the original player flashlight profile from the same pre-fog commit: energy 1.25, range 8.5 m, cone 33°, original mount position and pitch. Fog remains completely disabled.
+- Fixed the root cause of nearly invisible LOD: MultiMesh batches were 36×36 m, so Godot selected one LOD for an overly broad AABB. Reduced spatial cells to 12×12 m, enabled a 4 px viewport LOD threshold, lowered the per-batch LOD bias to 0.65, and generate LOD for source meshes with 32+ triangles.
+- Fixed the glasses control: ON now disables far DOF completely; OFF enables far DOF at 0.30 blur strength, beginning 6 m beyond the player focus and transitioning over 18 m. The button label now shows `ОЧКИ ВКЛ` / `ОЧКИ ВЫКЛ` so the state is explicit.
+- Added a full-world runtime smoke test: waits for `WORLD_READY`, requires LOD meshes to be generated by the actual city, toggles glasses OFF/ON and checks that DOF changes in both directions.
+- Android prototype version 1.4.1 (version code 28). CI checks project parsing, mesh LOD generation, complete world initialization and the glasses state transition before APK export.
+
+## 1.4.0 — real mesh LOD and far-field depth blur
+
+- Removed all world distance fog. The scene keeps its normal daylight, materials and atmospheric sky; fog no longer masks object loading.
+- Added runtime geometric LOD generation through Godot ImporterMesh for source meshes with at least 96 triangles. Godot receives multiple triangle-reduced index buffers and automatically selects the level from projected screen size as the camera moves.
+- Applied a mobile-biased LOD setting (0.75) to spatial MultiMesh batches so distant geometry simplifies earlier, then returns to full detail as it approaches. Tiny box primitives are left alone because simplifying them is not worthwhile.
+- Removed the fixed 72 m chunk visibility cutoff. Batches are now culled by the camera frustum/far plane instead of disappearing at a separate distance.
+- Enabled native Mobile-renderer far Depth of Field. Blur begins about 22 m beyond the player focus distance and grows smoothly across a 28 m transition, masking the far-field LOD change and final view boundary. The glasses control still adjusts blur strength.
+- Added a runtime diagnostic reporting how many source meshes receive LODs, generated levels and lowest-LOD triangle reduction.
+- Android prototype version 1.4.0 (version code 27). CI validates script parsing, scene startup and APK export; visual transitions and frame time still require device testing.
+
+## 1.3.2 — visible edge fog, centered chunk culling and balanced flashlight
+
+- Moved depth fog to 20–42 m, so its transition is inside the actual mobile camera view instead of beyond the visible scene. Sun scattering remains disabled: this is a distance mask, not weather.
+- Re-centered each 36 m MultiMesh batch at its spatial chunk center. Visibility is now culled at 72 m; with the chunk's 25.5 m maximum radius, the nearest geometry is still at least 4.5 m beyond the full-fog endpoint before the batch disappears.
+- Reduced the camera far plane from 104 m to 80 m, leaving a small far-plane buffer after chunk culling and avoiding needless distant rendering.
+- Slowed the full day/night cycle to 90 real minutes and retained a noon start. Raised daylight ambient fill to 0.88 and direct sun energy to 1.65; exposure now ranges from 0.82 to 1.05.
+- Reduced flashlight energy from 3.0 to 1.35, range from 11 m to 10 m, cone from 46° to 42°, and specular output from 0.70 to 0.35. Road diffuse response remains enabled.
+- Android prototype version 1.3.2 (version code 26). CI verifies parsing, scene startup and APK export; final fog/lighting balance still requires visual confirmation on the phone.
+
+## 1.3.1 — дальняя маскировка подгрузки и читаемое дневное освещение
+
+- Перенёс depth fog на дальнюю полосу 58–90 м: рядом с персонажем и на ближайших улицах изображение остаётся чётким, а дальние объекты успевают скрыться до отсечения чанков на 100 м.
+- Отключил рассеяние тумана от солнца (`fog_sun_scatter = 0`): эффект используется только как маска глубины, а не как погодная дымка.
+- Замедлил полный цикл суток с 5 до 20 минут и установил стартовое время 12:00, чтобы тестовая сцена начиналась при дневном свете.
+- Поднял минимальную/дневную заполняющую освещённость и ослабил виньетку, чтобы ночные края и затенённые поверхности не проваливались в почти чёрный цвет.
+- Android prototype version 1.3.1 (version code 25). Визуальную плавность границы и реальную яркость необходимо подтвердить на целевом телефоне.
+
+## 1.3.0 — edge-only fog, clear pedestrian paths and flashlight road response
+
+- Moved depth fog from 42–88 m to 82–96 m and matched its tint to the changing sky horizon. The camera far plane is 104 m.
+- Set static MultiMesh chunk culling to 100 m, after the fog has reached full strength. The 3 m visibility margin is only hysteresis; the mobile renderer does not support GeometryInstance self-fading, so fog masks the cutoff instead of relying on an unsupported fade mode.
+- Moved street lamps from the middle of the 1.55 m sidewalks to the outer edge, beyond the clear walking strip.
+- Removed roadside furniture placements that crossed the carriageway or pinched footways. Benches, planters and bins now sit inside the park, outside the cross paths; a placement guard rejects props within the road/curb/sidewalk corridor.
+- Replaced the park's placeholder bench meshes with detailed benches while retaining their interactions.
+- Changed asphalt from toon-threshold shading to Lambert diffuse with a subtle specular response, so local lights can illuminate the road.
+- Raised the flashlight to 3.0 energy, widened its cone to 46 degrees, extended its range to 11 m and aimed it lower to create a visible pool of light ahead of the player.
+- Android prototype version 1.3.0 (version code 24). Visual blending, path clearance and flashlight response still require confirmation on the target Android device.
+
+## 1.2.0 — mobile performance, roof UVs and interaction affordance
+
+- Added a dedicated UV-mapped roof material to prevent triplanar projection from rotating the roof tile pattern on different slopes.
+- Added brick facades and mono-pitch roofs; existing flat and gabled roof families now have varied pitches.
+- Limited active street lamps to the eight nearest and accent lights to six nearest, with stronger local lamp output.
+- Added depth fog (42–88 m), a 96 m camera far plane and distance culling for 36 m static chunks.
+- Disabled real-time sun shadows and depth-of-field on the mobile preset; static MultiMesh batches no longer cast shadows.
+- The inspect button now appears only near a valid object in front of the player; a low-cost emissive ring marks the current target.
+- Reverse-facing movement now uses a 35-degree camera pitch.
+- Android prototype version 1.2.0 (version code 23). Tecno Camon 50 FPS must still be measured on-device.
+
+## 1.1.0 — material separation and first world interactions
+
+- Fixed the atlas quadrant mapping: the red tile image is now terracotta roof material, the grey surface is paving, and asphalt is a separate generated fine-grain tile.
+- Separated material instances by surface type so a shared colour cache can no longer cause a roof/sidewalk/facade texture to overwrite another object using the same tint.
+- Added repeating paving slabs, fine asphalt grain and woven canvas textures with low-cost 64×64 generated images and normal maps.
+- Applied dedicated plaster, terracotta, paving, asphalt and fabric materials to buildings, roof variants, roads, sidewalks, park paths and the market awning.
+- Kept alternative roof shingles in the same terracotta texture family and applied the roof material to the church.
+- Added an on-screen inspect action with a 3.6 m facing-aware target search. Fountain jet can be toggled; market stalls, park benches, the noticeboard and church door produce contextual feedback.
+- Excluded the fountain jet from static MultiMesh batching so its visibility can change at runtime.
+- Added godot/LEVEL_DESIGN.md with an audit, zone plan, 32 micro-details, 20 interactions, reactivity matrix, 12 NPC archetypes, mobile budgets and playtest checklist.
+- Android prototype version 1.1.0 (version code 22).
+- CI validation and Android export required; verify texture scale, inspect targeting and frame time on the target handset.
+
+## 1.0.0-prototype — safe open-road spawn and collision-ready startup
+
+- Moved the initial player position from (0, 0.1, 0), which is inside the church hall and its full-volume StaticBody3D collider, to the open road junction at (18, 1.15, 18).
+- Updated the automatic fall/edge recovery destination to the same safe junction.
+- After generating the terrain collider and all world structures, the controller waits two physics frames before enabling the player body. The spawn transform and zero velocity are re-applied after the physics server has registered static colliders.
+- Reset physics interpolation on spawn and recovery to prevent stale transforms or interpolation from displaying the player at the previous, fallen location.
+- Preserved the MultiMesh instancing path, city geometry, lighting, textures, shadows and player physics dimensions.
+- Android prototype version 1.0.0 (version code 21).
+- Validation: script parsing, headless startup and APK export; confirm on device that the character appears on the open crossing and remains grounded.
+

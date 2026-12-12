@@ -1081,24 +1081,21 @@ func _build_park(center: Vector2) -> void:
         tree_index += 1
     var border_stone := _mat(Color("#888477"), 0.95)
     var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
-    for side in [-1.0, 1.0]:
-        for offset in [-20.0, -10.0, 10.0, 20.0]:
-            # Reserve the southwest corner for the playground footprint.
-            if side < 0.0 and is_equal_approx(offset, -20.0):
-                continue
-            var bed_root := Node3D.new()
-            bed_root.name = "ParkFlowerBed_%s_%s" % [str(int(side)), str(int(offset))]
-            bed_root.position = Vector3(side * 23.0, 0.0, offset)
-            _register_level_prop(bed_root, Vector2(2.4, 3.8), "flowerbed")
-            root.add_child(bed_root)
-            _box(bed_root, Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
-            _box(bed_root, Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
-            for k in range(7):
-                var flower := SphereMesh.new()
-                flower.radius = 0.14
-                flower.height = 0.18
-                _mesh(bed_root, flower, Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
-                    _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
+    for bed_index in range(_park_flowerbed_centers().size()):
+        var bed_center := _park_flowerbed_centers()[bed_index]
+        var bed_root := Node3D.new()
+        bed_root.name = "ParkFlowerBed_%02d" % bed_index
+        bed_root.position = Vector3(bed_center.x, 0.0, bed_center.y)
+        _register_level_prop(bed_root, Vector2(2.4, 3.8), "flowerbed")
+        root.add_child(bed_root)
+        _box(bed_root, Vector3(0.0, 0.20, 0.0), Vector3(2.4, 0.38, 3.8), border_stone, "ParkFlowerBedBorder")
+        _box(bed_root, Vector3(0.0, 0.42, 0.0), Vector3(2.15, 0.12, 3.5), soil, "ParkFlowerBedSoil")
+        for k in range(7):
+            var flower := SphereMesh.new()
+            flower.radius = 0.14
+            flower.height = 0.18
+            _mesh(bed_root, flower, Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
+                _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
     var bench_wood := _mat(Color("#765238"), 0.86)
     var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
@@ -2262,20 +2259,29 @@ func _intervals_overlap(a_min: float, a_max: float, b_min: float, b_max: float) 
     return a_max >= b_min and b_max >= a_min
 
 
+func _park_flowerbed_centers() -> Array[Vector2]:
+    var centers: Array[Vector2] = []
+    for side in [-1.0, 1.0]:
+        for offset in [-23.0, -19.0, -11.0, -7.0, 7.0, 11.0, 19.0, 23.0]:
+            # Keep the southwest corner clear for the playground.
+            if side < 0.0 and (is_equal_approx(offset, -23.0) or is_equal_approx(offset, -19.0)):
+                continue
+            centers.append(Vector2(side * 23.0, offset))
+    centers.append(Vector2(-19.0, 7.0))
+    centers.append(Vector2(19.0, -7.0))
+    return centers
+
+
 func _is_park_flowerbed_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.10) -> bool:
     var local_x := position.x - 54.0
     var local_z := position.z - 54.0
     var half_x := footprint.x * 0.5 + clearance
     var half_z := footprint.y * 0.5 + clearance
-    for side in [-1.0, 1.0]:
-        for offset in [-20.0, -10.0, 10.0, 20.0]:
-            if side < 0.0 and is_equal_approx(offset, -20.0):
-                continue
-            var bed_center := Vector2(side * 23.0, offset)
-            var overlaps_x := absf(local_x - bed_center.x) <= half_x + 1.20
-            var overlaps_z := absf(local_z - bed_center.y) <= half_z + 1.90
-            if overlaps_x and overlaps_z:
-                return true
+    for bed_center in _park_flowerbed_centers():
+        var overlaps_x := absf(local_x - bed_center.x) <= half_x + 1.20
+        var overlaps_z := absf(local_z - bed_center.y) <= half_z + 1.90
+        if overlaps_x and overlaps_z:
+            return true
     return false
 
 

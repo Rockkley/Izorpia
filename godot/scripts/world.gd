@@ -369,8 +369,8 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float glasses_blur = 0.0;
 uniform float glasses_blur_scale = 0.42;
-uniform float depth_blur_start = 44.0;
-uniform float depth_blur_end = 68.0;
+uniform float depth_blur_start = 48.0;
+uniform float depth_blur_end = 75.0;
 uniform float boundary_haze_strength = 0.055;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
@@ -419,7 +419,7 @@ void fragment() {
     vec3 scene_color = mix(center, softened, blur_mix);
 
     // Keep atmospheric perspective faint and confined to the last part of the horizon.
-    float haze_field = smoothstep(60.0, 82.0, view_distance) * depth_valid;
+    float haze_field = smoothstep(69.0, 82.0, view_distance) * depth_valid;
     vec3 haze_color = mix(vec3(0.54, 0.62, 0.58), vec3(0.025, 0.040, 0.070), night_amount);
     scene_color = mix(scene_color, haze_color, haze_field * boundary_haze_strength);
     scene_color = mix(scene_color, vec3(0.006, 0.010, 0.020), night_vignette);
@@ -434,8 +434,8 @@ void fragment() {
     # returns null for shader defaults until a value is assigned.
     post_effect_material.set_shader_parameter("night_amount", 0.0)
     post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
-    post_effect_material.set_shader_parameter("depth_blur_start", 44.0)
-    post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+    post_effect_material.set_shader_parameter("depth_blur_end", 75.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
     post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
     post_effect_material.set_shader_parameter("boundary_haze_strength", 0.055)
@@ -708,13 +708,25 @@ func _make_terrain() -> void:
     var road := _surface_mat(Color("#807d73"), 0.88, "asphalt")
     # All walkable hard surfaces use an explicit light-receiver profile. The
     # generic stylized material remains non-specular for props and architecture.
-    surface_library.apply_light_receiver_profile(road, 0.66, 0.78)
+    surface_library.apply_light_receiver_profile(road, 0.52, 0.90)
     road.albedo_color = Color("#969287")
-    road.normal_scale = 0.045
+    road.normal_enabled = false
+    road.roughness = 0.52
+    road.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+    road.set_specular(0.90)
     var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
-    surface_library.apply_light_receiver_profile(sidewalk, 0.56, 0.82)
+    surface_library.apply_light_receiver_profile(sidewalk, 0.48, 0.88)
+    # Keep tile albedo but flatten procedural micro-normal variation on broad
+    # horizontal slabs so flashlight diffuse/specular response stays stable.
+    sidewalk.normal_enabled = false
+    sidewalk.roughness = 0.48
+    sidewalk.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+    sidewalk.set_specular(0.88)
     var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
-    surface_library.apply_light_receiver_profile(curb, 0.64, 0.72)
+    surface_library.apply_light_receiver_profile(curb, 0.62, 0.76)
+    curb.normal_enabled = false
+    curb.roughness = 0.62
+    curb.set_specular(0.76)
 
     var lanes: Array = CITY_LANES
     var road_segments: Array[Vector2] = _street_segments(3.4)
@@ -845,8 +857,15 @@ func get_surface_lighting_report() -> Dictionary:
             "roughness": material.roughness,
             "specular": material.get_specular(),
             "specular_mode": material.specular_mode,
-            "diffuse_mode": material.diffuse_mode
+            "diffuse_mode": material.diffuse_mode,
+            "normal_enabled": material.normal_enabled,
+            "normal_scale": material.normal_scale
         }
+    report["mesh_counts"] = {
+        "road": get_tree().get_nodes_in_group("surface_road").size(),
+        "sidewalk": get_tree().get_nodes_in_group("surface_sidewalk").size(),
+        "curb": get_tree().get_nodes_in_group("surface_curb").size()
+    }
     return report
 
 
@@ -1823,7 +1842,7 @@ func _make_trees() -> void:
 
 func _make_distant_skyline() -> void:
     distant_skyline_root = DistantCityPanorama.new()
-    distant_skyline_root.build(player.global_position, 42.0)
+    distant_skyline_root.build(player.global_position, 45.0)
     add_child(distant_skyline_root)
     distant_skyline_root.set_day_night(0.0, 0.0)
     distant_city_material = distant_skyline_root.get_palette_material()
@@ -2568,6 +2587,12 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     instance.position = pos
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    if material == surface_library.make_surface_material(Color("#807d73"), 0.88, "asphalt"):
+        instance.add_to_group("surface_road")
+    elif material == surface_library.make_surface_material(Color("#aaa697"), 0.92, "paving"):
+        instance.add_to_group("surface_sidewalk")
+    elif material == surface_library.make_surface_material(Color("#b1aa9b"), 0.94, "paving"):
+        instance.add_to_group("surface_curb")
     parent.add_child(instance)
     static_geometry_batcher.register_mesh(instance)
     return instance

@@ -160,7 +160,7 @@ func _input(event: InputEvent) -> void:
                     _close_camera_settings()
                     get_viewport().set_input_as_handled()
                     return
-                for key in ["pitch", "height", "perspective"]:
+                for key in ["pitch", "height", "perspective", "visibility"]:
                     var modal_slider := camera_sliders.get(key) as HSlider
                     if modal_slider != null and modal_slider.get_global_rect().grow(16.0).has_point(touch.position):
                         camera_slider_touch_index = touch.index
@@ -421,7 +421,7 @@ func _build_camera_pitch_control() -> void:
     pitch_panel = PanelContainer.new()
     pitch_panel.name = "CameraSettingsPanel"
     pitch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-    pitch_panel.custom_minimum_size = Vector2(340.0, 190.0)
+    pitch_panel.custom_minimum_size = Vector2(340.0, 230.0)
     var panel_style := StyleBoxFlat.new()
     panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.98)
     panel_style.border_color = Color(0.72, 0.78, 0.66, 0.82)
@@ -469,6 +469,8 @@ func _build_camera_pitch_control() -> void:
         world.get_camera_height())
     _add_camera_slider(slider_layout, "perspective", "ПЕРСПЕКТ.", 0.0, 100.0, 1.0,
         world.get_camera_perspective())
+    _add_camera_slider(slider_layout, "visibility", "ВИДИМОСТЬ", 80.0, 160.0, 5.0,
+        world.get_visibility_distance())
 
 
 func _add_camera_slider(layout: VBoxContainer, key: String, caption: String,
@@ -510,6 +512,9 @@ func _add_camera_slider(layout: VBoxContainer, key: String, caption: String,
     elif key == "perspective":
         slider.value_changed.connect(_on_camera_perspective_changed)
         _on_camera_perspective_changed(slider.value)
+    elif key == "visibility":
+        slider.value_changed.connect(_on_visibility_changed)
+        _on_visibility_changed(slider.value)
 
 func _on_camera_pitch_changed(value: float) -> void:
     if world != null:
@@ -531,6 +536,13 @@ func _on_camera_perspective_changed(value: float) -> void:
     var label := camera_slider_labels.get("perspective") as Label
     if label != null:
         label.text = "ПЕРСПЕКТ.: %d%%" % roundi(value)
+
+func _on_visibility_changed(value: float) -> void:
+    if world != null:
+        world.set_visibility_distance(value)
+    var label := camera_slider_labels.get("visibility") as Label
+    if label != null:
+        label.text = "ВИДИМОСТЬ: %d м" % roundi(value)
 
 func _make_hold_button(key: String, label: String) -> void:
     var button := _make_button(key, label)

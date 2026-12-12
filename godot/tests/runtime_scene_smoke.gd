@@ -594,17 +594,56 @@ func _run() -> void:
         quit(1)
         return
 
+    var visibility_camera := world.get("camera") as Camera3D
+    if visibility_camera == null or absf(visibility_camera.far - 120.0) > 0.01:
+        push_error("Default camera visibility distance must be 120 m.")
+        quit(1)
+        return
+    var hud := world.get_node_or_null("HUD")
+    var hud_sliders: Dictionary = hud.get("camera_sliders") if hud != null else {}
+    var visibility_slider := hud_sliders.get("visibility") as HSlider
+    if visibility_slider == null or absf(visibility_slider.min_value - 80.0) > 0.01 or absf(visibility_slider.max_value - 160.0) > 0.01 or absf(visibility_slider.step - 5.0) > 0.01 or absf(visibility_slider.value - 120.0) > 0.01:
+        push_error("The settings visibility slider must expose 80–160 m in 5 m steps and default to 120 m.")
+        quit(1)
+        return
+    visibility_slider.value = 160.0
+    if absf(visibility_camera.far - 160.0) > 0.01 or absf(float(world.get("visibility_distance")) - 160.0) > 0.01:
+        push_error("Moving the visibility slider to 160 m did not update the live camera.")
+        quit(1)
+        return
+    var visibility_post := world.get("post_effect_material") as ShaderMaterial
+    if absf(float(visibility_post.get_shader_parameter("depth_blur_end")) - 121.6) > 0.05 or absf(float(visibility_post.get_shader_parameter("haze_end_distance")) - 150.4) > 0.05:
+        push_error("Depth blur and horizon haze must scale with the selected visibility distance.")
+        quit(1)
+        return
+    world.call("set_visibility_distance", 80.0)
+    if absf(visibility_camera.far - 80.0) > 0.01:
+        push_error("Visibility distance cannot be reduced to its 80 m minimum.")
+        quit(1)
+        return
+    world.call("set_visibility_distance", 200.0)
+    if absf(visibility_camera.far - 160.0) > 0.01:
+        push_error("Visibility distance must clamp at its 160 m maximum.")
+        quit(1)
+        return
+    world.call("set_visibility_distance", 120.0)
+    visibility_slider.set_value_no_signal(120.0)
+
     var post_material := world.get("post_effect_material") as ShaderMaterial
     if post_material == null:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 48.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 66.0) > 0.01:
         push_error("Progressive distance blur must begin at the configured near depth.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 75.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 91.2) > 0.01:
         push_error("Progressive distance blur ends before the culling edge.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("haze_start_distance")) - 98.4) > 0.05 or absf(float(post_material.get_shader_parameter("haze_end_distance")) - 112.8) > 0.05:
+        push_error("Horizon haze must follow the selected camera visibility distance.")
         quit(1)
         return
     if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.045 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.065:

@@ -928,7 +928,7 @@ func get_surface_lighting_report() -> Dictionary:
             continue
         report[String(surface_name)] = {
             "roughness": material.roughness,
-            "specular": material.specular,
+            "specular": material.get_specular(),
             "specular_mode": material.specular_mode,
             "diffuse_mode": material.diffuse_mode
         }

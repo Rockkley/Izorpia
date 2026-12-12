@@ -1,3 +1,12 @@
+## 1.11.6 — independent paving texture and stronger mobile surface lighting
+
+- Removed the unverified lower-right atlas quadrant from the sidewalk material path. Paving now always uses its dedicated generated grey slab texture with explicit joints; tests sample its pixels and reject a roof-coloured or grass-coloured replacement.
+- Roofs and every textured surface family now allocate independent StandardMaterial3D resources. A roof builder cannot alter a cached generic material or another surface family.
+- Set direct-lit world receivers explicitly to per-pixel Lambert shading. Increased asphalt, paving, grass and curb specular response; flattened broad sidewalk/path normals so moving local lights remain legible.
+- Increased player flashlight core and soft-fill energy, range, cone width and specular contribution. The two SpotLights remain within Mobile's separate 8-spotlight per-mesh limit.
+- Corrected the local-light allocation: Mobile's documented limits are 8 OmniLights plus 8 SpotLights per mesh, not 8 total. The world now allocates six nearby streetlamp OmniLights, one accent and one signal light (eight OmniLights maximum) instead of globally suppressing most nearby lamps.
+- Added texel-level paving/roof checks, per-pixel lighting assertions, and separate Omni/Spot budget checks. CI still cannot replace visual validation on the actual Android GPU.
+
 ## 1.11.5 — mobile light budget, isolated materials and visible glasses effect
 
 - Fixed the Android Mobile light-overflow regression: the previous setup activated 20 streetlamp OmniLights plus nearby accent lights, exceeding Godot Mobile's eight-OmniLight-per-mesh limit on large merged surfaces. The runtime now caps streetlamp and accent OmniLights at a combined seven, reserving one slot; all 224 lamps retain their independent ground-glow pool.

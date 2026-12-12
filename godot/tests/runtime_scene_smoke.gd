@@ -210,8 +210,8 @@ func _run() -> void:
         ])
         quit(1)
         return
-    if active_lamp_points + active_accent_points + active_signal_points > WorldDayNightCycle.MOBILE_MAX_OMNI_LIGHTS_PER_MESH - WorldDayNightCycle.RESERVED_OMNI_LIGHTS_PER_MESH:
-        push_error("Active world OmniLights exceed the reserved Mobile per-mesh budget. lamps=%d accents=%d signals=%d" % [
+    if active_lamp_points + active_accent_points + active_signal_points > WorldDayNightCycle.MOBILE_MAX_OMNI_LIGHTS_PER_MESH:
+        push_error("Active world OmniLights exceed Godot Mobile's per-mesh Omni budget. lamps=%d accents=%d signals=%d" % [
             active_lamp_points, active_accent_points, active_signal_points
         ])
         quit(1)
@@ -259,6 +259,14 @@ func _run() -> void:
         push_error("Soft flashlight penumbra is missing or narrower than the core beam.")
         quit(1)
         return
+    var player_spotlight_count := 0
+    for child in world.get_node("Player").get_children():
+        if child is SpotLight3D and (child.light_cull_mask & 1) != 0:
+            player_spotlight_count += 1
+    if player_spotlight_count > WorldDayNightCycle.MOBILE_MAX_SPOT_LIGHTS_PER_MESH:
+        push_error("Player/world SpotLights exceed Godot Mobile's separate per-mesh spot budget.")
+        quit(1)
+        return
     if ground == null or road == null or (ground.layers & flashlight.light_cull_mask) == 0 or (road.layers & flashlight.light_cull_mask) == 0:
         push_error("Grass ground and asphalt road are outside the flashlight light mask.")
         quit(1)
@@ -304,8 +312,8 @@ func _run() -> void:
             push_error("Light-receiver profile is not registered for surface: " + surface_name)
             quit(1)
             return
-        if int(surface_profile.get("diffuse_mode", -1)) != BaseMaterial3D.DIFFUSE_LAMBERT:
-            push_error("Surface does not use a smooth diffuse response: " + surface_name)
+        if int(surface_profile.get("diffuse_mode", -1)) != BaseMaterial3D.DIFFUSE_LAMBERT or int(surface_profile.get("shading_mode", -1)) != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+            push_error("Surface does not use per-pixel Lambert direct lighting: " + surface_name)
             quit(1)
             return
         if int(surface_profile.get("specular_mode", -1)) == BaseMaterial3D.SPECULAR_DISABLED or float(surface_profile.get("specular", 0.0)) < 0.65:
@@ -325,8 +333,12 @@ func _run() -> void:
                 push_error("A road/sidewalk mesh is outside the flashlight render layer.")
                 quit(1)
                 return
-    if flashlight.light_specular < 0.40 or flashlight_fill.light_specular < 0.20:
-        push_error("Flashlight core and soft fill no longer contribute visible specular road reflection.")
+    if flashlight.light_energy < 4.0 or flashlight.spot_range < 11.5 or flashlight.spot_angle < 35.0 or flashlight.light_specular < 0.90:
+        push_error("Player flashlight core is below the visible world-surface illumination target.")
+        quit(1)
+        return
+    if flashlight_fill.light_energy < 1.0 or flashlight_fill.spot_range < 12.0 or flashlight_fill.spot_angle < 55.0 or flashlight_fill.light_specular < 0.65:
+        push_error("Player flashlight soft-fill is below the visible world-surface illumination target.")
         quit(1)
         return
     var surface_library := world.get("surface_library") as WorldSurfaceLibrary
@@ -342,6 +354,32 @@ func _run() -> void:
             return
     if surface_textures["paving"] == surface_textures["terracotta"]:
         push_error("Paving and roof atlas entries resolve to the same texture resource.")
+        quit(1)
+        return
+    var texture_sources: Dictionary = surface_library.surface_texture_sources
+    if String(texture_sources.get("paving", "")) != "procedural":
+        push_error("Sidewalk paving must come from the dedicated generated paver texture, not an unverified atlas quadrant.")
+        quit(1)
+        return
+    var paving_image := (surface_textures["paving"] as Texture2D).get_image()
+    var roof_image := (surface_textures["terracotta"] as Texture2D).get_image()
+    if paving_image == null or roof_image == null:
+        push_error("Surface texture images could not be read for texel-level material validation.")
+        quit(1)
+        return
+    var paving_joint := paving_image.get_pixel(0, 0)
+    var paving_slab := paving_image.get_pixel(4, 4)
+    var roof_sample := roof_image.get_pixel(8, 8)
+    if paving_slab.r < 0.50 or absf(paving_slab.r - paving_slab.g) > 0.07 or absf(paving_slab.g - paving_slab.b) > 0.12:
+        push_error("Paving texels are not neutral concrete-grey.")
+        quit(1)
+        return
+    if paving_slab.r - paving_joint.r < 0.18:
+        push_error("Generated paving is missing its visible slab/joint pattern.")
+        quit(1)
+        return
+    if roof_sample.r <= roof_sample.g + 0.08:
+        push_error("Terracotta roof atlas tile no longer contains the expected warm roof colour.")
         quit(1)
         return
 

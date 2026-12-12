@@ -309,7 +309,9 @@ func get_diagnostics_snapshot() -> Dictionary:
             var fill: SpotLight3D = player.flashlight_ground_fill
             flashlight_info["fill_enabled"] = fill.visible
             flashlight_info["fill_energy"] = fill.light_energy
+            flashlight_info["fill_range"] = fill.spot_range
             flashlight_info["fill_angle_deg"] = fill.spot_angle
+            flashlight_info["fill_specular"] = fill.light_specular
             flashlight_info["fill_mask"] = fill.light_cull_mask
 
     var active_lamps := 0
@@ -673,8 +675,8 @@ func _make_terrain() -> void:
     # Match the brighter park lawn so the city grass shows a readable
     # diffuse response to the player's flashlight.
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
-    surface_library.apply_light_receiver_profile(grass, 0.94, 0.20)
-    grass.normal_scale = 0.030
+    surface_library.apply_light_receiver_profile(grass, 0.84, 0.48)
+    grass.normal_scale = 0.024
     # Keep collision continuous, but split the render surface into spatial
     # chunks. The single 296 m mesh had an enormous AABB and unreliable local
     # spotlight coverage on mobile.
@@ -718,25 +720,26 @@ func _make_terrain() -> void:
     var road := _surface_mat(Color("#807d73"), 0.88, "asphalt")
     # All walkable hard surfaces use an explicit light-receiver profile. The
     # generic stylized material remains non-specular for props and architecture.
-    surface_library.apply_light_receiver_profile(road, 0.52, 0.90)
+    surface_library.apply_light_receiver_profile(road, 0.44, 1.0)
     road.albedo_color = Color("#969287")
     road.normal_enabled = false
-    road.roughness = 0.52
+    road.roughness = 0.44
     road.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    road.set_specular(0.90)
+    road.set_specular(1.0)
     var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
-    surface_library.apply_light_receiver_profile(sidewalk, 0.48, 0.88)
+    surface_library.apply_light_receiver_profile(sidewalk, 0.42, 0.96)
     # Keep tile albedo but flatten procedural micro-normal variation on broad
-    # horizontal slabs so flashlight diffuse/specular response stays stable.
+    # horizontal slabs so both flashlight and street lamps produce a clear
+    # diffuse highlight instead of a barely visible response.
     sidewalk.normal_enabled = false
-    sidewalk.roughness = 0.48
+    sidewalk.roughness = 0.42
     sidewalk.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    sidewalk.set_specular(0.88)
+    sidewalk.set_specular(0.96)
     var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
-    surface_library.apply_light_receiver_profile(curb, 0.62, 0.76)
+    surface_library.apply_light_receiver_profile(curb, 0.52, 0.86)
     curb.normal_enabled = false
-    curb.roughness = 0.62
-    curb.set_specular(0.76)
+    curb.roughness = 0.52
+    curb.set_specular(0.86)
 
     var lanes: Array = CITY_LANES
     var road_segments: Array[Vector2] = _street_segments(3.4)
@@ -868,6 +871,7 @@ func get_surface_lighting_report() -> Dictionary:
             "specular": material.get_specular(),
             "specular_mode": material.specular_mode,
             "diffuse_mode": material.diffuse_mode,
+            "shading_mode": material.shading_mode,
             "normal_enabled": material.normal_enabled,
             "normal_scale": material.normal_scale
         }
@@ -879,6 +883,7 @@ func get_surface_lighting_report() -> Dictionary:
     report["receiver_mesh_count"] = _surface_receiver_mesh_count
     report["receiver_profile_errors"] = _surface_receiver_profile_errors
     report["receiver_texture_counts"] = _surface_receiver_texture_counts.duplicate()
+    report["texture_sources"] = surface_library.surface_texture_sources.duplicate() if is_instance_valid(surface_library) else {}
     return report
 
 
@@ -1022,9 +1027,12 @@ func _build_park(center: Vector2) -> void:
     root.set_meta("park_size", Vector2(60.0, 60.0))
     add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
-    surface_library.apply_light_receiver_profile(grass, 0.94, 0.20)
+    surface_library.apply_light_receiver_profile(grass, 0.84, 0.48)
     var path := _surface_mat(Color("#b9ad95"), 0.95, "paving")
-    surface_library.apply_light_receiver_profile(path, 0.78, 0.34)
+    surface_library.apply_light_receiver_profile(path, 0.62, 0.72)
+    path.normal_enabled = false
+    path.roughness = 0.62
+    path.set_specular(0.72)
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
     var soil := _mat(Color("#463a2c"), 1.0)
@@ -2011,8 +2019,8 @@ func _make_lamps() -> void:
         light.light_energy = 0.0
         light.light_cull_mask = 1
         light.omni_range = 22.0
-        light.omni_attenuation = 1.12
-        light.light_specular = 0.58
+        light.omni_attenuation = 1.0
+        light.light_specular = 0.90
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)

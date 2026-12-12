@@ -2,15 +2,15 @@ class_name WorldDayNightCycle
 extends Node
 
 const LIGHTING_UPDATE_INTERVAL := 0.35
-# Godot Mobile supports at most eight OmniLights affecting one mesh resource.
-# Keep one slot in reserve for any independent local source in a scene.
+# Godot Mobile has separate per-mesh limits: 8 OmniLights and 8 SpotLights.
+# The player flashlight uses the SpotLight budget; local world bulbs use Omni.
 const MOBILE_MAX_OMNI_LIGHTS_PER_MESH := 8
-const RESERVED_OMNI_LIGHTS_PER_MESH := 1
-# Reserve at most one active OmniLight for nearby signal heads. Emissive
-# signal lenses remain visible city-wide without spending dynamic-light slots.
+const MOBILE_MAX_SPOT_LIGHTS_PER_MESH := 8
 const TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET := 1
 const ACCENT_LOCAL_LIGHT_BUDGET := 1
-const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - RESERVED_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET - ACCENT_LOCAL_LIGHT_BUDGET
+# Allocate the complete, known world Omni budget instead of globally turning
+# most nearby street lamps off. The player contributes two SpotLights separately.
+const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET - ACCENT_LOCAL_LIGHT_BUDGET
 
 var clock_hours := 9.0
 var daylight_level := 1.0
@@ -162,7 +162,7 @@ func update_visual_state(delta: float) -> void:
     )
     for lamp_index in range(ranked_lamps.size()):
         var lamp := ranked_lamps[lamp_index]["light"] as OmniLight3D
-        lamp.light_energy = 1.85 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
+        lamp.light_energy = 2.35 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
 
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:

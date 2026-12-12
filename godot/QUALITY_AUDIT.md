@@ -1,3 +1,12 @@
+# Visual and lighting correction — 1.10.4
+
+- The distant city uses four height bands, varied building widths, roof profiles, facade palettes, balcony/floor details and rooftop structures. Warm window emission is reduced to avoid overly bright pinpoints at night.
+- Chimney placement is computed from the roof plane for flat, pitched and shed-roof houses. The chimney stack penetrates the roof slightly; cap bottom meets the stack top and the opening sits on the cap.
+- All 224 street-lamp glass meshes use a shared night-driven emission material and glow across the full map. Up to sixteen nearest OmniLights contribute real local illumination at once; this is an explicit mobile performance budget, not a proximity-based bulb switch.
+- The idle sprite receives a small breathing-like position shift. The flashlight origin is positioned from the sprite centre plus camera-right/up vectors, keeping the source on the hand-side of the billboard while preserving world-facing beam direction.
+- CI now checks chimney contact/cap continuity, 224 lamp sources and all-city emissive response, the sixteen-light local budget, idle animation state and the camera-space flashlight hand anchor.
+- Godot headless tests and CI validate structure and logic; final sprite/beam alignment, skyline appearance and Android frame pacing still need on-device confirmation.
+
 # Mobile visual correction and diagnostics — 1.10.3
 
 - The default camera pitch is 16° instead of 25°. With the current camera size/distance and normal perspective setting, the upper part of the viewport now looks above the ground horizon, making the background sky/panorama visible during ordinary city traversal. Camera zoom/distance are unchanged.

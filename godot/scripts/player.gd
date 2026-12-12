@@ -112,7 +112,7 @@ func _ready() -> void:
     flashlight = SpotLight3D.new()
     flashlight.name = "PlayerFlashlight"
     flashlight.position = Vector3(0.0, 0.92, 0.025)
-    flashlight.rotation = Vector3(-0.12, 0.0, 0.0)
+    flashlight.rotation = Vector3(-0.58, 0.0, 0.0)
     flashlight.light_energy = 2.9
     flashlight.spot_range = 9.0
     flashlight.spot_angle = 26.0

@@ -8,16 +8,12 @@ const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 # Match the old renderer's lower camera elevation while reducing physical distance.
-const INTERACTION_SCAN_INTERVAL := 0.12
-# Larger spatial batches offset the garage/park geometry increase while retaining per-quarter culling.
-const STATIC_CHUNK_SIZE := 72.0
-const STATIC_INITIAL_RADIUS := 78.0
-const STATIC_INITIAL_LOD_BUDGET := 96
 
 var player: PlayerController
 var camera: Camera3D
 var camera_rig: WorldCameraRig
 var interaction_service: WorldInteractionService
+var static_geometry_batcher: StaticGeometryBatcher
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
@@ -84,21 +80,30 @@ var streetlamp_pool_material: ShaderMaterial
 var streetlamp_pool_instance: MultiMeshInstance3D
 var ground_tile_count := 0
 
-# Static environment meshes are combined into material- and location-based
-# batches after generation, limiting draw calls without losing coarse culling.
-var _static_mesh_instances: Array[MeshInstance3D] = []
+# Primitive shape reuse belongs to the world-building layer; batching/LOD state is isolated.
 var _primitive_mesh_cache: Dictionary = {}
-var _lod_mesh_cache: Dictionary = {}
-var _lod_generated_meshes := 0
-var _lod_generated_levels := 0
-var _lod_source_triangles := 0
-var _lod_reduced_triangles := 0
-var _static_batch_count := 0
-var _static_shadow_batch_count := 0
-var _static_initial_batch_count := 0
-var _static_merge_complete := false
-var _static_merge_started_usec := 0
-var _static_merge_total_groups := 0
+
+var _lod_generated_meshes: int:
+    get:
+        return static_geometry_batcher.lod_generated_meshes if is_instance_valid(static_geometry_batcher) else 0
+var _lod_generated_levels: int:
+    get:
+        return static_geometry_batcher.lod_generated_levels if is_instance_valid(static_geometry_batcher) else 0
+var _static_batch_count: int:
+    get:
+        return static_geometry_batcher.static_batch_count if is_instance_valid(static_geometry_batcher) else 0
+var _static_shadow_batch_count: int:
+    get:
+        return static_geometry_batcher.static_shadow_batch_count if is_instance_valid(static_geometry_batcher) else 0
+var _static_initial_batch_count: int:
+    get:
+        return static_geometry_batcher.initial_batch_count if is_instance_valid(static_geometry_batcher) else 0
+var _static_merge_complete: bool:
+    get:
+        return static_geometry_batcher.merge_complete if is_instance_valid(static_geometry_batcher) else false
+var _static_merge_total_groups: int:
+    get:
+        return static_geometry_batcher.merge_total_groups if is_instance_valid(static_geometry_batcher) else 0
 var _window_material_cache: Dictionary = {}
 var _sign_material_cache: Dictionary = {}
 var _sconce_material_cache: Dictionary = {}
@@ -134,6 +139,17 @@ func _ready() -> void:
     )
     interaction_service.interaction_message_requested.connect(
         Callable(loading_hud, "show_interaction_message")
+    )
+
+    static_geometry_batcher = StaticGeometryBatcher.new()
+    static_geometry_batcher.name = "StaticGeometryBatcher"
+    add_child(static_geometry_batcher)
+    static_geometry_batcher.configure(player)
+    static_geometry_batcher.progress_requested.connect(
+        Callable(self, "_set_loading_progress")
+    )
+    static_geometry_batcher.diagnostic_event_requested.connect(
+        Callable(self, "_record_diagnostic_event")
     )
     _set_loading_progress("Подготовка игры...", 0.01)
     await get_tree().process_frame
@@ -220,13 +236,11 @@ func _ready() -> void:
         "initial_batches": _static_initial_batch_count,
         "remaining_groups": remaining_static_groups.size(),
         "scene_children": get_child_count(),
-        "source_meshes": _static_mesh_instances.size(),
+        "source_meshes": static_geometry_batcher.get_registered_mesh_count(),
         "lod_meshes": _lod_generated_meshes,
         "diagnostics_snapshot": get_diagnostics_snapshot()
     })
-    if remaining_static_groups.is_empty():
-        _static_merge_complete = true
-    else:
+    if not remaining_static_groups.is_empty():
         call_deferred("_finish_remaining_static_geometry", remaining_static_groups)
 
 func _set_loading_progress(message: String, progress: float) -> void:
@@ -2555,7 +2569,7 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     parent.add_child(instance)
-    _static_mesh_instances.append(instance)
+    static_geometry_batcher.register_mesh(instance)
     return instance
 
 func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
@@ -2570,233 +2584,12 @@ func _surface_mat(color: Color, roughness: float, texture_name: String,
         metallic: float = 0.0) -> StandardMaterial3D:
     return surface_library.make_surface_material(color, roughness, texture_name, metallic)
 
-func _mesh_triangle_count(source_mesh: Mesh) -> int:
-    var triangle_count := 0
-    for surface_index in source_mesh.get_surface_count():
-        var arrays: Array = source_mesh.surface_get_arrays(surface_index)
-        if arrays.is_empty():
-            continue
-        var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-        if not indices.is_empty():
-            triangle_count += int(indices.size() / 3)
-        else:
-            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-            triangle_count += int(vertices.size() / 3)
-    return triangle_count
-
-
-func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
-    var cache_key: int = source_mesh.get_instance_id()
-    if _lod_mesh_cache.has(cache_key):
-        return _lod_mesh_cache[cache_key] as Mesh
-
-    # Count indices/vertices directly; get_faces() allocates a second, flattened
-    # vertex array for every one of the 1,899 merged city meshes.
-    var source_triangles: int = _mesh_triangle_count(source_mesh)
-    # Simplifying small merged chunks costs more CPU than the saved triangles.
-    # Keep LOD for medium/large geometry; the startup pass also has a hard cap.
-    if source_triangles < 512:
-        _lod_mesh_cache[cache_key] = source_mesh
-        return source_mesh
-
-    var import_mesh := ImporterMesh.new()
-    for surface_index in source_mesh.get_surface_count():
-        import_mesh.add_surface(
-            Mesh.PRIMITIVE_TRIANGLES,
-            source_mesh.surface_get_arrays(surface_index),
-            [],
-            {},
-            source_mesh.surface_get_material(surface_index)
-        )
-    import_mesh.generate_lods(25.0, 60.0, [])
-
-    var generated_levels := 0
-    var reduced_triangles := 0
-    for surface_index in import_mesh.get_surface_count():
-        var surface_lod_count: int = import_mesh.get_surface_lod_count(surface_index)
-        generated_levels += surface_lod_count
-        if surface_lod_count > 0:
-            var lowest_lod := import_mesh.get_surface_lod_indices(
-                surface_index, surface_lod_count - 1
-            )
-            reduced_triangles += int(lowest_lod.size() / 3)
-
-    if generated_levels == 0:
-        _lod_mesh_cache[cache_key] = source_mesh
-        return source_mesh
-
-    var lod_mesh: Mesh = import_mesh.get_mesh()
-    _lod_mesh_cache[cache_key] = lod_mesh
-    _lod_generated_meshes += 1
-    _lod_generated_levels += generated_levels
-    _lod_source_triangles += source_triangles
-    _lod_reduced_triangles += reduced_triangles
-    return lod_mesh
-
-
-func _chunk_distance_to_player(group: Dictionary) -> float:
-    var origin: Vector3 = group["origin"]
-    var half_extent: float = STATIC_CHUNK_SIZE * 0.5
-    var dx: float = maxf(absf(player.global_position.x - origin.x) - half_extent, 0.0)
-    var dz: float = maxf(absf(player.global_position.z - origin.z) - half_extent, 0.0)
-    return Vector2(dx, dz).length()
-
-
-func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true) -> void:
-    var builder := SurfaceTool.new()
-    builder.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var material: Material = group["material"]
-    builder.set_material(material)
-    var origin: Vector3 = group["origin"]
-    var inverse_origin := Transform3D(Basis(), origin).affine_inverse()
-    var source_instances: Array = group["instances"]
-
-    for instance in source_instances:
-        if not is_instance_valid(instance) or instance.mesh == null:
-            continue
-        var source_mesh: Mesh = instance.mesh
-        var local_transform: Transform3D = inverse_origin * instance.global_transform
-        for surface_index in source_mesh.get_surface_count():
-            builder.append_from(source_mesh, surface_index, local_transform)
-        instance.queue_free()
-
-    var merged_mesh: ArrayMesh = builder.commit()
-    if merged_mesh == null or merged_mesh.get_surface_count() == 0:
-        return
-    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if generate_lod else merged_mesh
-    var batch := MeshInstance3D.new()
-    batch.name = "StaticMergedBatch_%s" % key
-    batch.mesh = optimized_mesh
-    batch.layers = 1
-    batch.add_to_group("static_merged_batch")
-    batch.material_override = material
-    batch.set_meta("background_lod_deferred", not generate_lod)
-    batch.position = origin
-    # Static building, tree and prop silhouettes must cast the directional shadows.
-    batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-    batch.visibility_range_end = 0.0
-    batch.visibility_range_end_margin = 0.0
-    batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-    batch.lod_bias = 0.75
-    batch.set_meta("static_shadow_batch", true)
-    add_child(batch)
-    _static_batch_count += 1
-    _static_shadow_batch_count += 1
-
-
 func _combine_static_geometry() -> Dictionary:
-    _static_merge_started_usec = Time.get_ticks_usec()
-    _static_batch_count = 0
-    _static_shadow_batch_count = 0
-    var groups: Dictionary = {}
-    var processed_meshes := 0
-    var total_meshes: int = _static_mesh_instances.size()
-
-    # Collect references cheaply first. Only the near-field chunks are merged
-    # before the player is released; distant chunks are finished in the background.
-    for instance in _static_mesh_instances:
-        if not is_instance_valid(instance) or instance.mesh == null:
-            continue
-        if instance.has_meta("preserve_runtime") and bool(instance.get_meta("preserve_runtime")):
-            continue
-        var material: Material = instance.material_override
-        if material == null:
-            continue
-
-        var chunk_x: int = floori(instance.global_position.x / STATIC_CHUNK_SIZE)
-        var chunk_z: int = floori(instance.global_position.z / STATIC_CHUNK_SIZE)
-        var key: String = "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
-        var origin := Vector3(
-            float(chunk_x) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5,
-            0.0,
-            float(chunk_z) * STATIC_CHUNK_SIZE + STATIC_CHUNK_SIZE * 0.5
-        )
-        if not groups.has(key):
-            groups[key] = {
-                "instances": [],
-                "origin": origin,
-                "material": material
-            }
-        var group: Dictionary = groups[key]
-        var instances: Array = group["instances"]
-        instances.append(instance)
-        group["instances"] = instances
-        processed_meshes += 1
-        if processed_meshes % 1024 == 0:
-            await get_tree().process_frame
-
-    _static_mesh_instances.clear()
-    _static_merge_total_groups = groups.size()
-    var sorted_groups: Array = []
-    for group_key in groups.keys():
-        var group: Dictionary = groups[group_key]
-        sorted_groups.append({
-            "key": String(group_key),
-            "distance": _chunk_distance_to_player(group)
-        })
-    sorted_groups.sort_custom(func(a, b): return float(a["distance"]) < float(b["distance"]))
-
-    var remaining_groups: Dictionary = {}
-    var initial_group_count := 0
-    for entry in sorted_groups:
-        var group_key: String = String(entry["key"])
-        var group: Dictionary = groups[group_key]
-        if float(entry["distance"]) <= STATIC_INITIAL_RADIUS:
-            # Spend the startup simplification budget only on the nearest
-            # substantial batches. Remaining meshes keep their complete geometry.
-            var generate_initial_lod: bool = _lod_generated_meshes < STATIC_INITIAL_LOD_BUDGET
-            _merge_static_group(group_key, group, generate_initial_lod)
-            initial_group_count += 1
-            if initial_group_count % 8 == 0:
-                _set_loading_progress("Подготовка ближайших кварталов...", 0.95)
-                await get_tree().process_frame
-        else:
-            remaining_groups[group_key] = group
-
-    _static_initial_batch_count = _static_batch_count
-    print("STATIC_INITIAL_READY batches=%d total_groups=%d remaining_groups=%d source_meshes=%d lod_meshes=%d lod_budget=%d" % [
-        _static_initial_batch_count, _static_merge_total_groups, remaining_groups.size(), total_meshes,
-        _lod_generated_meshes, STATIC_INITIAL_LOD_BUDGET
-    ])
-    _record_diagnostic_event("STATIC_INITIAL_READY", {
-        "batches": _static_initial_batch_count, "total_groups": _static_merge_total_groups,
-        "remaining_groups": remaining_groups.size(), "source_meshes": total_meshes,
-        "lod_meshes": _lod_generated_meshes, "lod_budget": STATIC_INITIAL_LOD_BUDGET
-    })
-    if remaining_groups.is_empty():
-        _static_merge_complete = true
-    return remaining_groups
+    if not is_instance_valid(static_geometry_batcher):
+        return {}
+    return await static_geometry_batcher.combine_initial()
 
 
 func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
-    var sorted_groups: Array = []
-    for group_key in remaining_groups.keys():
-        var group: Dictionary = remaining_groups[group_key]
-        sorted_groups.append({
-            "key": String(group_key),
-            "distance": _chunk_distance_to_player(group)
-        })
-    sorted_groups.sort_custom(func(a, b): return float(a["distance"]) < float(b["distance"]))
-
-    var completed := 0
-    for entry in sorted_groups:
-        var group_key: String = String(entry["key"])
-        # Distant groups are outside the playable view when startup ends.
-        # Merge their surfaces without synchronous LOD simplification; that
-        # avoids a long CPU/GPU hitch while preserving every world object.
-        _merge_static_group(group_key, remaining_groups[group_key], false)
-        completed += 1
-        if completed % 2 == 0:
-            await get_tree().process_frame
-
-    _static_merge_complete = true
-    var elapsed: float = float(Time.get_ticks_usec() - _static_merge_started_usec) / 1000000.0
-    print("STATIC_MERGE_COMPLETE batches=%d shadow_batches=%d lod_meshes=%d lod_levels=%d seconds=%.2f" % [
-        _static_batch_count, _static_shadow_batch_count, _lod_generated_meshes,
-        _lod_generated_levels, elapsed
-    ])
-    _record_diagnostic_event("STATIC_MERGE_COMPLETE", {
-        "batches": _static_batch_count, "shadow_batches": _static_shadow_batch_count,
-        "lod_meshes": _lod_generated_meshes, "lod_levels": _lod_generated_levels,
-        "seconds": elapsed
-    })
+    if is_instance_valid(static_geometry_batcher):
+        await static_geometry_batcher.finish_remaining(remaining_groups)

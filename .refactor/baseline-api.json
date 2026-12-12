@@ -78,9 +78,11 @@
       "file": "godot/scripts/world_interaction_service.gd",
       "public_methods": [
         "configure",
-        "register_target",
+        "register_interactable",
         "tick",
-        "interact"
+        "interact_nearby",
+        "get_current_target",
+        "get_interactable_count"
       ]
     },
     {

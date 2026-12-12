@@ -242,7 +242,7 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
             continue
         # Preserve semantic surface groups after source meshes are replaced by
         # merged batches, so post-merge audits inspect the rendered geometry.
-        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "light_receiver_surface"]:
+        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk", "light_receiver_surface"]:
             if instance.is_in_group(group_name):
                 merged_source_groups[group_name] = true
         var source_mesh: Mesh = instance.mesh
@@ -269,7 +269,7 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     batch.visibility_range_end = 0.0
     batch.visibility_range_end_margin = 0.0
     batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-    batch.lod_bias = 0.75
+    batch.lod_bias = 0.45
     batch.set_meta("static_shadow_batch", true)
     add_child(batch)
     static_batch_count += 1

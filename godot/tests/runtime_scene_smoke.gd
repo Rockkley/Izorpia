@@ -211,8 +211,6 @@ func _run() -> void:
             push_error("Streetlamp MultiMesh culling bounds exclude instance %d." % pool_index)
             quit(1)
             return
-        quit(1)
-        return
     if active_lamp_points != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
         push_error("The active street-light count does not match the safe Mobile renderer budget. active=%d expected=%d" % [
             active_lamp_points, WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET
@@ -959,8 +957,19 @@ func _run() -> void:
         quit(1)
         return
 
+    var player_controller_for_light := world.get_node("Player") as PlayerController
+    if player_controller_for_light == null:
+        push_error("Player controller is missing while validating the flashlight.")
+        quit(1)
+        return
+    player_controller_for_light.set_flashlight(true)
+    if not flashlight.visible or not flashlight_fill.visible:
+        push_error("Enabling the flashlight does not activate both the core beam and soft fill.")
+        quit(1)
+        return
     var flashlight_direction := -flashlight.global_transform.basis.z.normalized()
-    var ground_top := ground.global_position.y + ground.scale.y * 0.5
+    var ground_aabb: AABB = _world_aabb(ground)
+    var ground_top := ground_aabb.position.y + ground_aabb.size.y
     if flashlight_direction.y >= -0.05:
         push_error("The player flashlight points too close to horizontal to reach the ground.")
         quit(1)
@@ -972,7 +981,6 @@ func _run() -> void:
         return
     var flashlight_ground_point := flashlight.global_position + flashlight_direction * flashlight_ground_distance
     flashlight_ground_point.y = ground_top - 0.01
-    var ground_aabb: AABB = _world_aabb(ground)
     if not ground_aabb.has_point(flashlight_ground_point):
         push_error("The player's flashlight centre beam misses the playable ground tile.")
         quit(1)

@@ -24,7 +24,9 @@ func _run() -> void:
         "res://scripts/distant_city_panorama.gd",
         "res://scripts/world_surface_library.gd",
         "res://scripts/world_day_night_cycle.gd",
-        "res://scripts/world_camera_rig.gd"
+        "res://scripts/world_camera_rig.gd",
+        "res://scripts/world_interaction_service.gd",
+        "res://scripts/static_geometry_batcher.gd"
     ]
     for component_path in isolated_components:
         var component_source := FileAccess.get_file_as_string(component_path)
@@ -49,6 +51,12 @@ func _run() -> void:
 
     if not bool(world.get("_world_initialized")):
         push_error("World did not reach WORLD_READY within the frame limit.")
+        quit(1)
+        return
+
+    var geometry_batcher := world.get_node_or_null("StaticGeometryBatcher") as StaticGeometryBatcher
+    if geometry_batcher == null or geometry_batcher.get_registered_mesh_count() != 0 or geometry_batcher.merge_total_groups <= 0:
+        push_error("Static mesh batching is not owned by the dedicated geometry service.")
         quit(1)
         return
 

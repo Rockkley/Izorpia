@@ -64,7 +64,7 @@ The runtime smoke test now checks that the panorama, surface library, day/night 
 
 ## Remaining architecture debt
 
-This is a meaningful first refactoring pass, not a claim that every god object has been eliminated.
+This is a substantial first refactoring pass, not a claim that every god object has been eliminated.
 
 1. **World generation still belongs to `WorldController`.** Terrain, roads, residential blocks, houses, park, hospital, props, trees, street lights and traffic lights should be split into small builders with explicit inputs and outputs. A likely division is `TerrainBuilder`, `CityBlockBuilder`, `BuildingFactory`, `StreetFurnitureFactory` and `StreetLightingBuilder`.
 2. **Player movement and presentation remain combined.** A dedicated animation/presentation controller should consume movement/facing state and own sprite-sheet loading, frame selection and flashlight visual anchoring.

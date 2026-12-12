@@ -1125,10 +1125,12 @@ func _build_park(center: Vector2) -> void:
     var bench_wood := _mat(Color("#765238"), 0.86)
     var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
+    # Eight benches sit in open grass pockets beside the inner walks. Their
+    # footprints clear the central plaza, secondary paths, planted beds and playground.
     for side in [-1.0, 1.0]:
-        for offset in [-20.0, -8.0, 8.0, 20.0]:
-            _make_bench(root, Vector3(offset, 0.0, side * 7.0), 0.0, bench_wood, bench_dark_wood, bench_metal)
-            _make_bench(root, Vector3(side * 7.0, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal)
+        for offset in [-11.0, -9.0, 9.0, 11.0]:
+            _make_bench(root, Vector3(side * 10.0, 0.0, offset), PI * 0.5,
+                bench_wood, bench_dark_wood, bench_metal)
     var playground := Node3D.new()
     playground.name = "ParkPlayground"
     playground.position = Vector3(-21.0, 0.0, -21.0)

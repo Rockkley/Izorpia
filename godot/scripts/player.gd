@@ -398,8 +398,7 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
 
     var facing_step: float = heading_steps + flashlight_facing_steps
     var facing_angle: float = (facing_step - 1.0) * PI / 4.0
-    var forward := Vector3(sin(facing_angle), 0.0, -cos(facing_angle))
-
+    
     var sway_yaw: float = sin(flashlight_sway_phase) * flashlight_sway_strength
     var sway_pitch: float = cos(flashlight_sway_phase * 2.0) * flashlight_sway_strength * 0.48
     var sway_side: float = sin(flashlight_sway_phase) * flashlight_sway_strength * 0.20

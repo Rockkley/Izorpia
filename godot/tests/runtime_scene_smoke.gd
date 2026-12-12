@@ -277,13 +277,23 @@ func _run() -> void:
     world.call("_update_sun", 1.0)
 
     var player_sprite := world.get_node("Player/OriginalPlayerSprite") as Sprite3D
-    if player_sprite == null or player_sprite.layers != 2:
-        push_error("Player sprite is not isolated on its colored-light render layer.")
+    if player_sprite == null or player_sprite.layers != 1 or not player_sprite.shaded:
+        push_error("Player sprite must receive world lighting and shadows on render layer 1.")
         quit(1)
         return
     var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D
-    if character_light == null or character_light.light_cull_mask != 2:
-        push_error("Character colored fill light is missing or has the wrong cull mask.")
+    if character_light == null or character_light.light_cull_mask != 1:
+        push_error("Character colored fill light is missing or does not illuminate the player's world-lit layer.")
+        quit(1)
+        return
+    var player_sun := world.get("sun") as DirectionalLight3D
+    if player_sun == null or (player_sun.light_cull_mask & player_sprite.layers) == 0:
+        push_error("The player sprite cannot receive directional sunlight/shadows because its render layer misses the sun mask.")
+        quit(1)
+        return
+    var shadow_proxy := world.get_node("Player").get_node_or_null("PlayerShadowCaster") as MeshInstance3D
+    if shadow_proxy == null or shadow_proxy.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+        push_error("The player shadow caster is missing or no longer submits its silhouette to the shadow map.")
         quit(1)
         return
     world.get_node("Player").call("set_local_light", Color("#ffb52f"), 1.25)
@@ -626,8 +636,24 @@ func _run() -> void:
         push_error("Glasses should start ON.")
         quit(1)
         return
-    if not post_material.shader.code.contains("smoothstep(3.0, 14.0, view_distance)") or not post_material.shader.code.contains("glasses_amount * 2.4"):
-        push_error("Glasses OFF must apply a visible blur across the playable scene, not only the skyline.")
+    if not shader_code.contains("INV_VIEW_MATRIX") or not shader_code.contains("distance(world_position, player_world_position)"):
+        push_error("Glasses OFF blur must use reconstructed world position and measure distance from the player, not from the camera.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_start_distance")) - 7.0) > 0.01:
+        push_error("Glasses OFF blur must leave the immediate 7 m player area in focus.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_full_blur_distance")) - 34.0) > 0.01:
+        push_error("Glasses OFF blur must ramp progressively to its far-field level by 34 m from the player.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_max_mix")) - 0.62) > 0.01:
+        push_error("Glasses OFF blur strength is not bounded; the whole screen could be softened excessively.")
+        quit(1)
+        return
+    if shader_code.contains("smoothstep(3.0, 14.0, view_distance)"):
+        push_error("The old camera-distance full-screen glasses blur is still active.")
         quit(1)
         return
 
@@ -856,7 +882,7 @@ func _run() -> void:
     var expected_hand_position: Vector3 = (
         player_sprite.global_position
         + view_basis.x.normalized() * (hand_side * 0.21 + sin(sway_phase) * sway_strength * 0.20)
-        + view_basis.y.normalized() * -0.13
+        + view_basis.y.normalized() * 0.30
         + view_basis.z.normalized() * 0.055
     )
     if flashlight.global_position.distance_to(expected_hand_position) > 0.035:
@@ -864,8 +890,12 @@ func _run() -> void:
         quit(1)
         return
     var flashlight_height: float = flashlight.global_position.y - player_controller.global_position.y
-    if flashlight_height < 0.65 or flashlight_height > 1.25:
+    if flashlight_height < 0.95 or flashlight_height > 1.45:
         push_error("The player flashlight is too low or detached from the hand. height=%.3f" % flashlight_height)
+        quit(1)
+        return
+    if flashlight_fill.global_position.distance_to(flashlight.global_position) > 0.01:
+        push_error("The flashlight soft-fill source is detached from the hand-mounted core beam.")
         quit(1)
         return
 

@@ -1,7 +1,7 @@
 ## 1.10.1 — tiled grass lighting and visible distant skyline
 
 - Replaced the single 296 m city grass render mesh with 36 spatially aligned grass tiles. The continuous ground collision remains unchanged; the compact tile bounds allow nearby local lights to address the ground more reliably on mobile.
-- Moved the 160-segment 360-degree city silhouette into the Godot sky background shader. It is no longer clipped by the 74 m camera far plane and adds no world-space draw calls or shadow casters.
+- Moved the 96-segment 360-degree city silhouette into the Godot sky background shader. It is no longer clipped by the 74 m camera far plane and adds no world-space draw calls or shadow casters.
 - Kept the original sky/day-night gradient and added a day/night tint to the city silhouette. The camera far plane remains 74 m to preserve the mobile rendering budget.
 - The initial flashlight transform now points downward before the first physics update. Diagnostics record a completed-world snapshot and a separate flashlight-toggle snapshot, including the active light state and masks.
 - Runtime smoke tests now check ground tiling, retained grass lighting response, sky-shader panorama generation and the unchanged mobile far plane.

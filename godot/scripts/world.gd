@@ -1142,8 +1142,8 @@ func _build_park(center: Vector2) -> void:
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -8.0, 8.0, 20.0]:
-            _make_bench(Vector3(offset, 0.0, side * 5.4), 0.0, bench_wood, bench_dark_wood, bench_metal)
-            _make_bench(Vector3(side * 5.4, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal)
+            _make_bench(Vector3(offset, 0.0, side * 5.4), 0.0, bench_wood, bench_dark_wood, bench_metal, false)
+            _make_bench(Vector3(side * 5.4, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal, false)
     var playground := Node3D.new()
     playground.name = "ParkPlayground"
     playground.position = Vector3(-17.0, 0.0, -17.0)
@@ -2616,12 +2616,15 @@ func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3)
     parent.add_child(body)
 
 func _make_bench(position: Vector3, rotation_y: float, wood: Material,
-        dark_wood: Material, metal: Material) -> void:
+        dark_wood: Material, metal: Material, is_street_furniture: bool = true) -> void:
     var root := Node3D.new()
     root.name = "SlattedCastIronBench"
     root.position = position
     root.rotation.y = rotation_y
-    root.add_to_group("street_bench")
+    if is_street_furniture:
+        root.add_to_group("street_bench")
+    else:
+        root.add_to_group("park_bench")
     add_child(root)
 
     _box(root, Vector3(0.0, 0.52, 0.0), Vector3(1.90, 0.14, 0.58),

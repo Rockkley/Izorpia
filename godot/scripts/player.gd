@@ -94,7 +94,7 @@ func _ready() -> void:
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     # The original Android renderer drew the sprites without 3D lighting.
     sprite.shaded = true
-    sprite.layers = 2
+    sprite.layers = 1
     sprite.centered = true
     # The sprite's tall billboard shadow was visibly displaced by the sun.
     # A small ground-plane shadow below the feet gives a stable contact cue.
@@ -103,7 +103,7 @@ func _ready() -> void:
     local_light_fill = OmniLight3D.new()
     local_light_fill.name = "CharacterColoredLight"
     local_light_fill.position = Vector3(0.0, 0.0, 0.45)
-    local_light_fill.light_cull_mask = 2
+    local_light_fill.light_cull_mask = 1
     local_light_fill.light_color = Color.WHITE
     local_light_fill.light_energy = 0.0
     local_light_fill.omni_range = 2.8
@@ -115,7 +115,7 @@ func _ready() -> void:
 
     flashlight = SpotLight3D.new()
     flashlight.name = "PlayerFlashlight"
-    flashlight.position = Vector3(0.0, 0.92, 0.025)
+    flashlight.position = Vector3(0.21, 1.20, 0.055)
     flashlight.rotation = Vector3(-0.58, 0.0, 0.0)
     flashlight.light_energy = 3.6
     flashlight.spot_range = 12.0
@@ -420,9 +420,11 @@ func _update_flashlight_aim(delta: float, running: bool) -> void:
         view_right = camera_basis.x.normalized()
         view_up = camera_basis.y.normalized()
         view_toward_camera = camera_basis.z.normalized()
+    # The Sprite3D origin is at torso center. The raised camera-up offset puts
+    # both spotlight origins at the visible hand height instead of near the feet.
     var hand_offset := (
         view_right * (hand_side * 0.21 + sway_side)
-        + view_up * (-0.13 + body_bob)
+        + view_up * (0.30 + body_bob)
         + view_toward_camera * 0.055
     )
     flashlight.global_position = sprite.global_position + hand_offset

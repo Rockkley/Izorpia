@@ -126,7 +126,8 @@ func _run() -> void:
         return
     var pool_shader_code: String = lamp_pool_material.shader.code
     var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
-    if not pool_shader_code.contains("0.36") or first_pool_transform.origin.y > 0.09 or lamp_pool.multimesh.mesh.size.x < 8.0:
+    var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
+    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y > 0.09 or pool_plane.size.x < 8.0:
         push_error("Streetlamp ground glow is too weak, too high above the street or too narrow.")
         quit(1)
         return

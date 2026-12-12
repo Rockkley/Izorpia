@@ -124,7 +124,7 @@ func _ready() -> void:
     diagnostics_logger.call("start_session", self)
     # Switch to lower polygon levels sooner on mobile; detail is restored
     # automatically as projected mesh size increases while the player moves closer.
-    get_viewport().mesh_lod_threshold = 12.0
+    get_viewport().mesh_lod_threshold = 6.0
     player = get_node("Player")
     player.set_physics_process(false)
 
@@ -675,8 +675,12 @@ func _make_terrain() -> void:
     # Match the brighter park lawn so the city grass shows a readable
     # diffuse response to the player's flashlight.
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
-    surface_library.apply_light_receiver_profile(grass, 0.84, 0.48)
-    grass.normal_scale = 0.024
+    surface_library.apply_light_receiver_profile(grass, 0.92, 0.22)
+    # Large horizontal grass receivers use their real flat surface normal;
+    # the texture remains visible, but synthetic micro-normals cannot turn
+    # a broad area dark when a small moving light crosses it.
+    grass.normal_enabled = false
+    grass.normal_scale = 0.0
     # Keep collision continuous, but split the render surface into spatial
     # chunks. The single 296 m mesh had an enormous AABB and unreliable local
     # spotlight coverage on mobile.
@@ -720,26 +724,25 @@ func _make_terrain() -> void:
     var road := _surface_mat(Color("#807d73"), 0.88, "asphalt")
     # All walkable hard surfaces use an explicit light-receiver profile. The
     # generic stylized material remains non-specular for props and architecture.
-    surface_library.apply_light_receiver_profile(road, 0.44, 1.0)
+    surface_library.apply_light_receiver_profile(road, 0.68, 0.42)
     road.albedo_color = Color("#969287")
     road.normal_enabled = false
-    road.roughness = 0.44
+    road.roughness = 0.68
     road.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    road.set_specular(1.0)
+    road.set_specular(0.42)
     var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
-    surface_library.apply_light_receiver_profile(sidewalk, 0.42, 0.96)
-    # Keep tile albedo but flatten procedural micro-normal variation on broad
-    # horizontal slabs so both flashlight and street lamps produce a clear
-    # diffuse highlight instead of a barely visible response.
+    surface_library.apply_light_receiver_profile(sidewalk, 0.84, 0.30)
+    # Preserve the paver albedo and slab joints while keeping horizontal
+    # receiver normals stable for direct light from the player and street lamps.
     sidewalk.normal_enabled = false
-    sidewalk.roughness = 0.42
+    sidewalk.roughness = 0.84
     sidewalk.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    sidewalk.set_specular(0.96)
+    sidewalk.set_specular(0.30)
     var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
-    surface_library.apply_light_receiver_profile(curb, 0.52, 0.86)
+    surface_library.apply_light_receiver_profile(curb, 0.78, 0.32)
     curb.normal_enabled = false
-    curb.roughness = 0.52
-    curb.set_specular(0.86)
+    curb.roughness = 0.78
+    curb.set_specular(0.32)
 
     var lanes: Array = CITY_LANES
     var road_segments: Array[Vector2] = _street_segments(3.4)
@@ -820,7 +823,9 @@ func _make_terrain() -> void:
     # Dashed center markings are drawn only on the road segments, leaving the
     # square junctions clear of duplicate paint geometry.
     var marking := _mat(Color("#d8d0b5"), 0.8).duplicate() as StandardMaterial3D
-    surface_library.apply_light_receiver_profile(marking, 0.42, 0.92)
+    surface_library.apply_light_receiver_profile(marking, 0.86, 0.34)
+    marking.set_meta("light_receiver_surface", true)
+    marking.set_meta("light_receiver_texture", "road_marking")
     for lane in lanes:
         for segment in road_segments:
             if _is_park_internal_street_segment(lane, segment):
@@ -835,7 +840,9 @@ func _make_terrain() -> void:
         await get_tree().process_frame
 
     var crosswalk_material := _mat(Color("#e6e2d5"), 0.86).duplicate() as StandardMaterial3D
-    surface_library.apply_light_receiver_profile(crosswalk_material, 0.48, 0.88)
+    surface_library.apply_light_receiver_profile(crosswalk_material, 0.88, 0.30)
+    crosswalk_material.set_meta("light_receiver_surface", true)
+    crosswalk_material.set_meta("light_receiver_texture", "crosswalk")
     _surface_lighting_materials = {
         "road": road,
         "sidewalk": sidewalk,
@@ -878,7 +885,9 @@ func get_surface_lighting_report() -> Dictionary:
     report["mesh_counts"] = {
         "road": get_tree().get_nodes_in_group("surface_road").size(),
         "sidewalk": get_tree().get_nodes_in_group("surface_sidewalk").size(),
-        "curb": get_tree().get_nodes_in_group("surface_curb").size()
+        "curb": get_tree().get_nodes_in_group("surface_curb").size(),
+        "marking": get_tree().get_nodes_in_group("surface_road_marking").size(),
+        "crosswalk": get_tree().get_nodes_in_group("surface_crosswalk").size()
     }
     report["receiver_mesh_count"] = _surface_receiver_mesh_count
     report["receiver_profile_errors"] = _surface_receiver_profile_errors
@@ -1027,12 +1036,14 @@ func _build_park(center: Vector2) -> void:
     root.set_meta("park_size", Vector2(60.0, 60.0))
     add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
-    surface_library.apply_light_receiver_profile(grass, 0.84, 0.48)
+    surface_library.apply_light_receiver_profile(grass, 0.92, 0.22)
+    grass.normal_enabled = false
+    grass.normal_scale = 0.0
     var path := _surface_mat(Color("#b9ad95"), 0.95, "paving")
-    surface_library.apply_light_receiver_profile(path, 0.62, 0.72)
+    surface_library.apply_light_receiver_profile(path, 0.84, 0.30)
     path.normal_enabled = false
-    path.roughness = 0.62
-    path.set_specular(0.72)
+    path.roughness = 0.84
+    path.set_specular(0.30)
     var stone := _mat(Color("#827f75"), 0.9)
     var water := _mat(Color("#5c9b9e"), 0.2)
     var soil := _mat(Color("#463a2c"), 1.0)
@@ -1116,8 +1127,8 @@ func _build_park(center: Vector2) -> void:
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
     for side in [-1.0, 1.0]:
         for offset in [-20.0, -8.0, 8.0, 20.0]:
-            _make_bench(Vector3(offset, 0.0, side * 7.0), 0.0, bench_wood, bench_dark_wood, bench_metal, false)
-            _make_bench(Vector3(side * 7.0, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal, false)
+            _make_bench(Vector3(offset, 0.0, side * 7.0), 0.0, bench_wood, bench_dark_wood, bench_metal)
+            _make_bench(Vector3(side * 7.0, 0.0, offset), PI * 0.5, bench_wood, bench_dark_wood, bench_metal)
     var playground := Node3D.new()
     playground.name = "ParkPlayground"
     playground.position = Vector3(-21.0, 0.0, -21.0)
@@ -2374,6 +2385,13 @@ func get_level_layout_audit() -> Dictionary:
             violations.append("%s overlaps a park flowerbed" % prop.name)
         if category == "park" and _is_park_playground_overlap(prop.global_position, footprint):
             violations.append("%s overlaps the playground clearance zone" % prop.name)
+        if prop.is_in_group("street_bench"):
+            violations.append("%s is a bench outside a designated public seating zone" % prop.name)
+        if prop.is_in_group("park_bench"):
+            if category != "park" or String(prop.get_meta("bench_zone", "")) != "public_park":
+                violations.append("%s has no valid public-park seating designation" % prop.name)
+            if absf(prop.global_position.x - 54.0) > 29.0 or absf(prop.global_position.z - 54.0) > 29.0:
+                violations.append("%s is outside the public park seating area" % prop.name)
         if category == "flowerbed" and _is_park_playground_overlap(prop.global_position, footprint):
             violations.append("%s overlaps the playground" % prop.name)
         if category == "playground" and _is_park_flowerbed_overlap(prop.global_position, footprint):
@@ -2489,13 +2507,10 @@ func _make_residential_frontage_props() -> void:
     var houses := get_tree().get_nodes_in_group("city_house")
     var mailbox_count := 0
     var bin_count := 0
-    var bench_count := 0
     var hydrant_count := 0
     var newspaper_count := 0
     var bike_rack_count := 0
     var metal := _mat(Color("#394746"), 0.48, 0.55)
-    var wood := _mat(Color("#765238"), 0.86)
-    var dark_wood := _mat(Color("#503b2d"), 0.90)
     var stone := _mat(Color("#888477"), 0.95)
 
     for index in houses.size():
@@ -2524,12 +2539,6 @@ func _make_residential_frontage_props() -> void:
             if not _footprint_near_road_or_sidewalk(bin_position, Vector2(0.80, 0.80), rotation_y, 0.12) and not _is_inside_other_house(bin_position, house, 0.30):
                 _make_trash_bin(bin_position, metal, stone)
                 bin_count += 1
-        if index % 9 == 4:
-            var bench_position: Vector3 = front_wall + outward * 1.25
-            bench_position.y = 0.0
-            if not _footprint_near_road_or_sidewalk(bench_position, Vector2(2.05, 0.90), rotation_y, 0.12) and not _is_inside_other_house(bench_position, house, 0.50):
-                _make_bench(bench_position, rotation_y, wood, dark_wood, metal)
-                bench_count += 1
         if index % 11 == 6:
             var hydrant_position: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
             hydrant_position.y = 0.0
@@ -2549,8 +2558,8 @@ func _make_residential_frontage_props() -> void:
                 _make_bike_rack(rack_position, rotation_y, metal)
                 bike_rack_count += 1
 
-    print("STREET_FURNITURE mailboxes=%d bins=%d benches=%d hydrants=%d newspapers=%d bike_racks=%d" % [
-        mailbox_count, bin_count, bench_count, hydrant_count, newspaper_count, bike_rack_count
+    print("STREET_FURNITURE mailboxes=%d bins=%d hydrants=%d newspapers=%d bike_racks=%d" % [
+        mailbox_count, bin_count, hydrant_count, newspaper_count, bike_rack_count
     ])
 
 func _make_mailbox(position: Vector3, rotation_y: float, metal: Material) -> void:
@@ -2665,17 +2674,14 @@ func _add_prop_collision(parent: Node3D, local_position: Vector3, size: Vector3)
     parent.add_child(body)
 
 func _make_bench(position: Vector3, rotation_y: float, wood: Material,
-        dark_wood: Material, metal: Material, is_street_furniture: bool = true) -> void:
+        dark_wood: Material, metal: Material) -> void:
     var root := Node3D.new()
     root.name = "SlattedCastIronBench"
     root.position = position
     root.rotation.y = rotation_y
-    if is_street_furniture:
-        root.add_to_group("street_bench")
-        _register_level_prop(root, Vector2(2.05, 0.90), "street")
-    else:
-        root.add_to_group("park_bench")
-        _register_level_prop(root, Vector2(2.05, 0.90), "park")
+    root.add_to_group("park_bench")
+    root.set_meta("bench_zone", "public_park")
+    _register_level_prop(root, Vector2(2.05, 0.90), "park")
     add_child(root)
 
     _box(root, Vector3(0.0, 0.52, 0.0), Vector3(1.90, 0.14, 0.58),
@@ -2857,6 +2863,10 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
         instance.add_to_group("surface_sidewalk")
     elif node_name.contains("CurbSegment") or node_name == "IntersectionCornerCurb":
         instance.add_to_group("surface_curb")
+    elif node_name == "NorthSouthRoadMark" or node_name == "EastWestRoadMark":
+        instance.add_to_group("surface_road_marking")
+    elif node_name.begins_with("CrosswalkZebra"):
+        instance.add_to_group("surface_crosswalk")
     if node_name.begins_with("ParkMain") or node_name == "ParkPerimeterWalk"             or node_name == "ParkSecondaryWalk":
         instance.add_to_group("park_walk_path")
     elif node_name == "ParkCentralPlaza":

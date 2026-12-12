@@ -223,3 +223,10 @@ MVP в коде: кнопка «ОСМОТР» ищет ближайшую це�
 - Street-prop validation uses rotated footprint bounds, not just an object's pivot.
 - The procedural tree budget rises from 6 branches + 9 crown clusters to 18 branches + 27 foliage clusters per tree. Static geometry merging keeps these small meshes from becoming separate draw calls.
 - Original character sheet files under `game/src/main/assets/characters` remain required inputs to the current Android export workflow.
+
+## Visibility and camera distance — 1.13.0
+
+- Runtime camera far plane defaults to 120 m. The in-game settings slider exposes 80–160 m in 5 m increments and applies changes immediately without restarting the scene.
+- The existing static-geometry chunking and LOD pipeline remains enabled. The far-plane control does not disable batching or force full-detail meshes at long range.
+- The progressive depth blur and horizon haze are parameterized from the selected visibility distance so the transition remains near the far boundary rather than obscuring the extended playable view.
+- Validation: runtime smoke tests cover the default value, slider range/step, live far-plane updates, min/max clamping, and distance-scaled blur/haze parameters.

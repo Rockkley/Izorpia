@@ -1135,6 +1135,7 @@ func _make_invisible_boundary_walls() -> void:
         wall.collision_mask = 1
         wall.add_to_group("world_boundary_wall")
         var shape := CollisionShape3D.new()
+        shape.name = "BoundaryCollision"
         var box := BoxShape3D.new()
         box.size = spec["size"]
         shape.shape = box

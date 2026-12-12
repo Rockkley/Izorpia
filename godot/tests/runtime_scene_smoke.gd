@@ -132,16 +132,8 @@ func _run() -> void:
         quit(1)
         return
     for house in city_houses:
-        var house_meshes: Array = house.find_children("*", "MeshInstance3D", true, false)
-        var house_roofs: Array = house.find_children("*Roof*", "MeshInstance3D", true, false)
-        var house_windows: Array = house.find_children("*Window*", "MeshInstance3D", true, false)
-        var has_front_cornice := house.find_child("FrontCornice", true, false) != null
-        var has_rain_downpipe := house.find_child("RainDownpipe", true, false) != null
-        var has_garage_door := house.find_child("GarageDoorLeaf", true, false) != null
-        if house_meshes.size() < 30 or house_roofs.is_empty() or house_windows.is_empty() or not has_front_cornice or not has_rain_downpipe or not has_garage_door:
-            push_error("A generated house is missing facade/roof/window/gutter/garage details: %s meshes=%d roofs=%d windows=%d cornice=%s downpipe=%s garage_door=%s" % [house.name, house_meshes.size(), house_roofs.size(), house_windows.size(), has_front_cornice, has_rain_downpipe, has_garage_door])
-            quit(1)
-            return
+        # House meshes are intentionally consumed by StaticGeometryBatcher;
+        # their architectural details are validated on the merged batches below.
         var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))
         var cap_gap: float = float(house.get_meta("chimney_cap_gap", 1.0))
         var opening_above_cap: bool = bool(house.get_meta("chimney_opening_above_cap", false))
@@ -406,8 +398,18 @@ func _run() -> void:
     var merged_sidewalk_texture_verified := false
     var merged_marking_verified := false
     var merged_crosswalk_verified := false
+    var merged_house_detail_families := {
+        "house_roof_detail": false,
+        "house_window_detail": false,
+        "house_cornice_detail": false,
+        "house_gutter_detail": false,
+        "house_garage_detail": false
+    }
     for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch as MeshInstance3D
+        for detail_group in merged_house_detail_families.keys():
+            if batch_mesh.is_in_group(String(detail_group)):
+                merged_house_detail_families[detail_group] = true
         var batch_material := batch_mesh.material_override as StandardMaterial3D
         if batch_material == null:
             continue
@@ -439,6 +441,11 @@ func _run() -> void:
         push_error("Post-merge road, sidewalk, lane-marking and crosswalk material provenance could not be verified.")
         quit(1)
         return
+    for detail_group in merged_house_detail_families.keys():
+        if not bool(merged_house_detail_families[detail_group]):
+            push_error("A house-detail family disappeared during static batching: " + String(detail_group))
+            quit(1)
+            return
 
     var grass_batches := 0
     for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):

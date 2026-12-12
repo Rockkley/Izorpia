@@ -1,3 +1,11 @@
+## 1.11.5 — mobile light budget, isolated materials and visible glasses effect
+
+- Fixed the Android Mobile light-overflow regression: the previous setup activated 20 streetlamp OmniLights plus nearby accent lights, exceeding Godot Mobile's eight-OmniLight-per-mesh limit on large merged surfaces. The runtime now caps streetlamp and accent OmniLights at a combined seven, reserving one slot; all 224 lamps retain their independent ground-glow pool.
+- Kept material caches isolated: roof materials now duplicate the shared generic base before assigning terracotta, so roof creation cannot mutate a cached generic material used elsewhere.
+- Preserved road/sidewalk/curb/receiver semantic groups on merged meshes. The runtime audit now verifies the final merged road uses asphalt and every merged sidewalk uses paving, not merely that the source material profiles exist.
+- Made the glasses-off defocus unmistakable and immediate: the blur reaches closer scene geometry, uses a full-strength control value, a stronger screen mip, and a wider blend. Glasses-on still restores the sharp view.
+- Added regression tests for the Mobile local-light cap, merged surface texture provenance, generic/roof cache isolation and visible glasses blur.
+
 ## 1.11.4 — full-level lighting and placement audit
 
 - Applied one light-receiver material profile to every texture-backed world surface family: asphalt, paving, grass, plaster, terracotta, brick and fabric. This covers parking aprons, hospital access, residential driveways and park paths in addition to main roads.

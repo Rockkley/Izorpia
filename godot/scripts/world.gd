@@ -1828,7 +1828,7 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
         var tier := floori(float(cluster) / 8.0)
         var slot := cluster % 8
         var angle := float(slot) * TAU / 8.0 + float(variant % 3) * 0.22
-        var radius := [0.64, 0.70, 0.48][mini(tier, 2)]
+        var radius: float = [0.64, 0.70, 0.48][mini(tier, 2)]
         var crown_y := 2.62 + float(tier) * 0.48
         if cluster >= 24:
             angle = float(cluster - 24) * TAU / 3.0 + float(variant % 3) * 0.22

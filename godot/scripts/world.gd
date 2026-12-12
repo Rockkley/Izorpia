@@ -122,8 +122,8 @@ func _ready() -> void:
     diagnostics_logger.name = "DiagnosticsLogger"
     add_child(diagnostics_logger)
     diagnostics_logger.call("start_session", self)
-    # Switch to lower polygon levels sooner on mobile; detail is restored
-    # automatically as projected mesh size increases while the player moves closer.
+    # Keep fine architectural and street detail visible until meshes occupy
+    # very few pixels; use the lower threshold to avoid premature LOD loss.
     get_viewport().mesh_lod_threshold = 6.0
     player = get_node("Player")
     player.set_physics_process(false)

@@ -135,8 +135,11 @@ func _run() -> void:
         var house_meshes: Array = house.find_children("*", "MeshInstance3D", true, false)
         var house_roofs: Array = house.find_children("*Roof*", "MeshInstance3D", true, false)
         var house_windows: Array = house.find_children("*Window*", "MeshInstance3D", true, false)
-        if house_meshes.size() < 30 or house_roofs.is_empty() or house_windows.is_empty() or house.find_child("FrontCornice", true, false) == null or house.find_child("RainDownpipe", true, false) == null or house.find_child("GarageDoorLeaf", true, false) == null:
-            push_error("A generated house is missing facade/roof/window/gutter/garage details: " + house.name)
+        var has_front_cornice := house.find_child("FrontCornice", true, false) != null
+        var has_rain_downpipe := house.find_child("RainDownpipe", true, false) != null
+        var has_garage_door := house.find_child("GarageDoorLeaf", true, false) != null
+        if house_meshes.size() < 30 or house_roofs.is_empty() or house_windows.is_empty() or not has_front_cornice or not has_rain_downpipe or not has_garage_door:
+            push_error("A generated house is missing facade/roof/window/gutter/garage details: %s meshes=%d roofs=%d windows=%d cornice=%s downpipe=%s garage_door=%s" % [house.name, house_meshes.size(), house_roofs.size(), house_windows.size(), has_front_cornice, has_rain_downpipe, has_garage_door])
             quit(1)
             return
         var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))

@@ -14,6 +14,7 @@ const CAMERA_HORIZONTAL_DISTANCE := 10.394
 const MOBILE_VIEW_DISTANCE := 74.0
 const INTERACTION_SCAN_INTERVAL := 0.12
 const LIGHTING_UPDATE_INTERVAL := 0.35
+const LAMP_LOCAL_LIGHT_BUDGET := 16
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
@@ -66,6 +67,7 @@ var camera_attributes: CameraAttributesPractical
 var diagnostics_logger: Node
 var distant_city_material: ShaderMaterial
 var distant_city_building_count := 0
+var lamp_bulb_count := 0
 var ground_tile_count := 0
 
 # Static environment meshes are combined into material- and location-based
@@ -267,6 +269,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "road_layers": road_layers, "ground_diffuse_mode": ground_diffuse,
         "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
         "active_accent_lights": active_accents, "total_lamps": lamps.size(),
+        "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": LAMP_LOCAL_LIGHT_BUDGET,
         "total_accent_lights": accent_lights.size(), "static_batches": _static_batch_count,
         "static_shadow_batches": _static_shadow_batch_count,
         "initial_static_batches": _static_initial_batch_count,
@@ -698,34 +701,45 @@ void sky() {
     float cell_id = floor(cell_position);
     float local_x = fract(cell_position);
 
-    float style = city_hash(cell_id + 13.0);
+    float style_roll = city_hash(cell_id + 13.0);
     float height_roll = city_hash(cell_id + 41.0);
     float building_top = 0.0;
-    if (style < 0.70) {
-        // The majority are ordinary low-rise houses and 2–4 storey blocks.
-        building_top = mix(0.055, 0.115, height_roll);
-    } else if (style < 0.94) {
-        // Less frequent 4–7 storey residential buildings.
-        building_top = mix(0.11, 0.19, height_roll);
+    if (style_roll < 0.28) {
+        // Narrow one- and two-storey houses with uneven rooflines.
+        building_top = mix(0.045, 0.092, height_roll);
+    } else if (style_roll < 0.66) {
+        // The bulk of the skyline: two- to four-storey residential blocks.
+        building_top = mix(0.078, 0.158, height_roll);
+    } else if (style_roll < 0.88) {
+        // Taller apartment buildings appear in smaller clusters.
+        building_top = mix(0.145, 0.245, height_roll);
     } else {
-        // Only an occasional taller apartment or office building.
-        building_top = mix(0.18, 0.30, height_roll);
+        // A few taller corner blocks break up the otherwise low skyline.
+        building_top = mix(0.225, 0.335, height_roll);
     }
 
     float roof_style = city_hash(cell_id + 73.0);
-    float roof_height = 0.0;
-    if (roof_style > 0.38) {
-        roof_height = mix(0.022, 0.052, city_hash(cell_id + 97.0));
+    float roof_height = mix(0.006, 0.038, city_hash(cell_id + 97.0));
+    if (roof_style < 0.27) {
+        roof_height = 0.010;
     }
-    float body_top = building_top - roof_height;
     float roof_profile = 1.0;
-    if (roof_height > 0.0) {
-        roof_profile = 1.0 - abs(local_x - 0.5) * 2.0;
+    if (roof_style >= 0.27 && roof_style < 0.56) {
+        // Pitched roofs with a distinct central ridge.
+        roof_profile = 1.0 - abs(local_x - 0.5) * 1.78;
+    } else if (roof_style >= 0.56 && roof_style < 0.80) {
+        // Mansard/hipped silhouettes with a broad, flattened crown.
+        roof_profile = 0.76 + 0.24 * (1.0 - abs(local_x - 0.5) * 2.0);
+    } else if (roof_style >= 0.80) {
+        // A lean-to roof gives some buildings a deliberately asymmetric edge.
+        roof_profile = mix(0.78, 1.0, 1.0 - local_x);
     }
+    roof_profile = clamp(roof_profile, 0.58, 1.0);
+    float body_top = building_top;
     float roof_limit = body_top + roof_height * roof_profile;
 
-    float left_edge = 0.035 + city_hash(cell_id + 5.0) * 0.13;
-    float building_width = 0.74 + city_hash(cell_id + 29.0) * 0.21;
+    float left_edge = 0.025 + city_hash(cell_id + 5.0) * 0.105;
+    float building_width = mix(0.56, 0.91, city_hash(cell_id + 29.0));
     float within_building = step(left_edge, local_x)
         * (1.0 - step(left_edge + building_width, local_x));
     float building_mask = within_building
@@ -736,17 +750,19 @@ void sky() {
         * (1.0 - step(body_top, angular_height));
     float roof_mask = max(building_mask - facade_mask, 0.0);
 
-    // Muted plaster, brick and concrete facades; the side shading gives the
-    // simple silhouettes a little depth without adding geometry or draw calls.
+    // Muted but varied plaster, brick, painted concrete and stone palettes.
     float facade_seed = city_hash(cell_id + 113.0);
-    vec3 day_facade = mix(
-        vec3(0.30, 0.27, 0.23),
-        vec3(0.36, 0.33, 0.28),
-        facade_seed
-    );
+    vec3 palette_warm = vec3(0.38, 0.30, 0.23);
+    vec3 palette_stone = vec3(0.34, 0.34, 0.30);
+    vec3 palette_brick = vec3(0.38, 0.23, 0.18);
+    vec3 palette_sage = vec3(0.25, 0.34, 0.29);
+    vec3 day_facade = mix(palette_warm, palette_stone, step(0.28, facade_seed));
+    day_facade = mix(day_facade, palette_brick, step(0.54, facade_seed));
+    day_facade = mix(day_facade, palette_sage, step(0.79, facade_seed));
+    day_facade *= mix(0.88, 1.08, city_hash(cell_id + 151.0));
     vec3 night_facade = mix(
-        vec3(0.035, 0.046, 0.058),
-        vec3(0.067, 0.054, 0.043),
+        vec3(0.033, 0.043, 0.055),
+        vec3(0.073, 0.061, 0.050),
         facade_seed
     );
     vec3 facade_color = mix(
@@ -754,21 +770,40 @@ void sky() {
         night_facade,
         clamp(skyline_night, 0.0, 1.0)
     );
-    float side_shade = mix(0.78, 1.04, step(0.48, local_x));
+    float side_shade = mix(0.72, 1.05, step(0.48, local_x));
     background_color = mix(
         background_color,
         facade_color * side_shade,
         facade_mask
     );
 
-    vec3 day_roof = vec3(0.25, 0.19, 0.15);
-    vec3 night_roof = vec3(0.035, 0.032, 0.034);
+    float roof_seed = city_hash(cell_id + 167.0);
+    vec3 day_roof = mix(vec3(0.20, 0.13, 0.11), vec3(0.32, 0.24, 0.18), roof_seed);
+    vec3 night_roof = vec3(0.030, 0.029, 0.033);
     vec3 roof_color = mix(day_roof, night_roof, skyline_night);
     background_color = mix(background_color, roof_color, roof_mask);
 
-    // Small repeated windows turn on at different points during dusk. Their
-    // individual thresholds make the night lighting appear gradually, not all
-    // at once; window color varies from warm residential yellow to soft white.
+    // Small water tanks, rooftop rooms and aerials create varied roof silhouettes.
+    float rooftop_center = left_edge + building_width
+        * (0.24 + city_hash(cell_id + 181.0) * 0.53);
+    float rooftop_half_width = 0.045 + city_hash(cell_id + 193.0) * 0.045;
+    float rooftop_height = 0.018 + city_hash(cell_id + 211.0) * 0.035;
+    float rooftop_feature = within_building
+        * (1.0 - step(rooftop_half_width, abs(local_x - rooftop_center)))
+        * step(roof_limit, angular_height)
+        * (1.0 - step(roof_limit + rooftop_height, angular_height));
+    vec3 rooftop_color = mix(vec3(0.14, 0.13, 0.12), vec3(0.045, 0.051, 0.060), skyline_night);
+    background_color = mix(background_color, rooftop_color, rooftop_feature);
+
+    float antenna_x = left_edge + building_width
+        * (0.18 + city_hash(cell_id + 223.0) * 0.64);
+    float antenna_mask = within_building
+        * (1.0 - step(0.0045, abs(local_x - antenna_x)))
+        * step(roof_limit + rooftop_height, angular_height)
+        * (1.0 - step(roof_limit + rooftop_height + 0.075, angular_height));
+    background_color = mix(background_color, vec3(0.09, 0.095, 0.10), antenna_mask);
+
+    // Floor bands and balcony rails make the taller facades read as lived-in blocks.
     float facade_u = clamp(
         (local_x - left_edge) / max(building_width, 0.001),
         0.0,
@@ -776,21 +811,27 @@ void sky() {
     );
     float floor_count = floor(mix(
         2.0,
-        7.0,
-        clamp((body_top - 0.055) / 0.245, 0.0, 1.0)
+        8.0,
+        clamp((body_top - 0.055) / 0.28, 0.0, 1.0)
     ) + 0.5);
     float floor_position = (
         (angular_height + 0.012) / max(body_top + 0.012, 0.001)
     ) * floor_count;
     float floor_index = floor(floor_position);
     float floor_local = fract(floor_position);
-    float column_position = facade_u * 3.0;
+    float balcony_band = step(0.77, floor_local) * (1.0 - step(0.86, floor_local));
+    float balcony_mask = facade_mask * balcony_band
+        * step(0.10, facade_u) * (1.0 - step(0.90, facade_u));
+    background_color = mix(background_color, facade_color * 0.54, balcony_mask * 0.52);
+
+    float window_columns = mix(2.0, 4.0, step(0.15, body_top));
+    float column_position = facade_u * window_columns;
     float column_index = floor(column_position);
     float column_local = fract(column_position);
-    float window_shape = step(0.16, column_local)
+    float window_shape = step(0.18, column_local)
         * (1.0 - step(0.80, column_local))
         * step(0.22, floor_local)
-        * (1.0 - step(0.78, floor_local));
+        * (1.0 - step(0.74, floor_local));
     float window_seed = city_hash(
         cell_id * 1.31 + floor_index * 7.17 + column_index * 19.23
     );
@@ -803,14 +844,15 @@ void sky() {
         * window_shape
         * step(0.08, window_seed);
     vec3 warm_window = mix(
-        vec3(1.0, 0.55, 0.28),
-        vec3(1.0, 0.82, 0.58),
+        vec3(0.86, 0.43, 0.22),
+        vec3(0.91, 0.72, 0.48),
         step(0.52, window_seed)
     );
+    // Warm windows stay readable at night but no longer flare like bright pixels.
     background_color = mix(
         background_color,
         warm_window,
-        window_mask * window_fade * 0.94
+        window_mask * window_fade * 0.68
     );
 
     COLOR = background_color;
@@ -1365,13 +1407,40 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         _box(root, Vector3(0, height * 0.53 - 0.07, -depth * 0.5 - 0.80),
             Vector3(width * 0.73, 0.09, 0.10), sign_frame, "AwningFrontBar")
 
+    # Place the chimney directly on the actual roof surface. The previous
+    # cap formula scaled with the house width independently of the stack,
+    # leaving a visible unsupported section on wider models.
+    var chimney_x: float = width * 0.28
+    var chimney_z: float = depth * 0.20
+    var chimney_roof_y: float = roof_y + 0.11
+    if roof_style == 3:
+        chimney_x = -width * 0.20
+        chimney_roof_y = roof_y + 0.18 + 0.09 * cos(0.30) - sin(0.30) * chimney_x
+    elif roof_style != 1:
+        var chimney_slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
+        var chimney_panel_width: float = width * (0.61 if index % 3 == 0 else 0.68)
+        var chimney_panel_dx: float = chimney_x - width * 0.235
+        chimney_roof_y = roof_y + 0.09 * cos(chimney_slope) - sin(chimney_slope) * chimney_panel_dx
+
+    var chimney_stack_height := 0.76
+    var chimney_base_y: float = chimney_roof_y - 0.035
+    var chimney_stack_top: float = chimney_base_y + chimney_stack_height
     var chimney_mat := _mat(Color("#76695c"), 1.0)
-    _box(root, Vector3(width * 0.28, height + width * 0.28, depth * 0.2),
-        Vector3(0.48, 0.90, 0.50), chimney_mat, "ChimneyStack")
-    _box(root, Vector3(width * 0.28, height + width * 0.76, depth * 0.2),
+    var chimney_stack := _box(root,
+        Vector3(chimney_x, chimney_base_y + chimney_stack_height * 0.5, chimney_z),
+        Vector3(0.44, chimney_stack_height, 0.46), chimney_mat, "ChimneyStack")
+    var chimney_cap := _box(root,
+        Vector3(chimney_x, chimney_stack_top + 0.07, chimney_z),
         Vector3(0.62, 0.14, 0.64), dark_stone, "ChimneyCap")
-    _box(root, Vector3(width * 0.28, height + width * 0.84, depth * 0.2),
-        Vector3(0.18, 0.025, 0.18), _mat(Color("#272827")), "ChimneyOpening")
+    var chimney_opening := _box(root,
+        Vector3(chimney_x, chimney_stack_top + 0.154, chimney_z),
+        Vector3(0.18, 0.018, 0.18), _mat(Color("#272827")), "ChimneyOpening")
+    root.set_meta("chimney_roof_contact_error",
+        absf((chimney_stack.position.y - chimney_stack.scale.y * 0.5) - chimney_roof_y))
+    root.set_meta("chimney_cap_gap",
+        absf((chimney_cap.position.y - chimney_cap.scale.y * 0.5) - chimney_stack_top))
+    root.set_meta("chimney_opening_above_cap",
+        chimney_opening.position.y >= chimney_cap.position.y + chimney_cap.scale.y * 0.5)
 
 func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
     var key: String = glow_color.to_html(true)
@@ -1733,6 +1802,7 @@ func _make_lamps() -> void:
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
+        lamp_bulb_count += 1
 
         if i % 12 == 0:
             _add_world_interactable(post, Vector3(0.64, 2.72, -0.34),
@@ -2368,18 +2438,21 @@ func _update_sun(delta: float) -> void:
     sun.light_energy = 1.35 * daylight
     sun.shadow_enabled = daylight > 0.035
 
-    # Restore the pre-fog local-light budget: sixteen nearby street lamps
-    # and fourteen nearby window/sign lights illuminate the visible blocks.
-    var lamp_distances: Array[float] = []
+    # Every lamp's glass is driven by the shared night-emission material below,
+    # so all 224 lanterns visibly switch on together. Real OmniLights are limited
+    # to the nearest sixteen to keep the mobile renderer inside its light budget.
+    var ranked_lamps: Array[Dictionary] = []
     for lamp in lamps:
-        lamp_distances.append(lamp.global_position.distance_to(player.global_position))
-    lamp_distances.sort()
-    var active_lamp_distance := 0.0
-    if not lamp_distances.is_empty():
-        active_lamp_distance = lamp_distances[mini(3, lamp_distances.size() - 1)]
-    for lamp in lamps:
-        var distance_to_player: float = lamp.global_position.distance_to(player.global_position)
-        lamp.light_energy = 1.65 * night if distance_to_player <= active_lamp_distance + 0.01 else 0.0
+        ranked_lamps.append({
+            "light": lamp,
+            "distance": lamp.global_position.distance_to(player.global_position)
+        })
+    ranked_lamps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        return float(a["distance"]) < float(b["distance"])
+    )
+    for lamp_index in range(ranked_lamps.size()):
+        var lamp: OmniLight3D = ranked_lamps[lamp_index]["light"] as OmniLight3D
+        lamp.light_energy = 1.65 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
 
     var accent_distances: Array[float] = []
     for light in accent_lights:

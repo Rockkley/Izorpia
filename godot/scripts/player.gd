@@ -121,7 +121,7 @@ func _ready() -> void:
     flashlight.spot_range = 9.0
     flashlight.spot_angle = 26.0
     flashlight.spot_attenuation = 0.72
-    flashlight.light_specular = 0.0
+    flashlight.light_specular = 0.48
     flashlight.light_cull_mask = 1
     flashlight.visible = false
     flashlight.shadow_enabled = false
@@ -137,7 +137,7 @@ func _ready() -> void:
     flashlight_ground_fill.spot_range = 9.5
     flashlight_ground_fill.spot_angle = 42.0
     flashlight_ground_fill.spot_attenuation = 1.15
-    flashlight_ground_fill.light_specular = 0.0
+    flashlight_ground_fill.light_specular = 0.24
     flashlight_ground_fill.light_cull_mask = 1
     flashlight_ground_fill.shadow_enabled = false
     flashlight_ground_fill.visible = false

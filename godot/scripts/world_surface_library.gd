@@ -26,6 +26,9 @@ func apply_light_receiver_profile(
 
 
 func load_textures() -> void:
+    # Generic trim, doors, frames and small architectural pieces depend on this
+    # shared pixel-art tile. It must be ready before make_material() is called.
+    _create_pixel_art_texture()
     var atlas_texture := load("res://assets/textures/world_surface_atlas.png") as Texture2D
     if atlas_texture == null:
         push_warning("World surface atlas not found; using procedural fallback materials.")
@@ -191,26 +194,26 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     var receiver_specular := 0.24
     match texture_name:
         "asphalt":
-            receiver_roughness = 0.68
-            receiver_specular = 0.66
-        "paving":
-            receiver_roughness = 0.70
-            receiver_specular = 0.60
-        "grass":
-            receiver_roughness = 0.86
-            receiver_specular = 0.45
-        "terracotta":
-            receiver_roughness = 0.88
-            receiver_specular = 0.30
-        "plaster":
-            receiver_roughness = 0.90
-            receiver_specular = 0.32
-        "brick":
-            receiver_roughness = 0.84
+            receiver_roughness = 0.82
             receiver_specular = 0.38
-        "fabric":
+        "paving":
+            receiver_roughness = 0.88
+            receiver_specular = 0.28
+        "grass":
+            receiver_roughness = 0.94
+            receiver_specular = 0.20
+        "terracotta":
+            receiver_roughness = 0.90
+            receiver_specular = 0.23
+        "plaster":
             receiver_roughness = 0.92
             receiver_specular = 0.24
+        "brick":
+            receiver_roughness = 0.90
+            receiver_specular = 0.26
+        "fabric":
+            receiver_roughness = 0.96
+            receiver_specular = 0.16
     apply_light_receiver_profile(material, receiver_roughness, receiver_specular)
     material.metallic = 0.0
     material.set_meta("light_receiver_surface", true)
@@ -273,7 +276,26 @@ func make_roof_surface_material(color: Color) -> StandardMaterial3D:
     material.albedo_color = color
     material.roughness = 0.88
     material.metallic = 0.0
-    _apply_surface_texture(material, "terracotta")
+    material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+    material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+    material.set_specular(0.23)
+    var roof_texture := surface_textures.get("terracotta") as Texture2D
+    if roof_texture != null:
+        material.albedo_texture = roof_texture
+        material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+        material.texture_repeat = true
+        # Roof panels have authored box UVs. Do not project them as wall
+        # textures: triplanar projection made tiles disappear/rotate on slopes.
+        material.uv1_triplanar = false
+        material.uv1_world_triplanar = false
+        material.uv1_scale = Vector3(0.32, 0.32, 1.0)
+    if surface_normal_textures.has("terracotta"):
+        material.normal_enabled = true
+        material.normal_texture = surface_normal_textures["terracotta"] as Texture2D
+        material.normal_scale = 0.018
+    apply_light_receiver_profile(material, 0.90, 0.23)
+    material.set_meta("light_receiver_surface", true)
+    material.set_meta("light_receiver_texture", "terracotta")
     _surface_material_cache[key] = material
     return material
 

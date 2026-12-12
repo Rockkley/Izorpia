@@ -5,7 +5,7 @@
 - Restored the dedicated roof UV mapping for terracotta. Roofs use the terracotta atlas tile with authored UV repetition; facade walls keep their world-triplanar plaster/brick mapping.
 - Reworked ground receiver profiles around per-pixel Lambert diffuse lighting with restrained, surface-appropriate specular response. Grass uses flat receiver normals; asphalt, paving, kerbs, lane markings and zebra stripes are explicitly registered and retain their light-receiver groups after static batching.
 - Removed automatically generated benches from residential house frontages. Benches are now created only in the public park and checked for park bounds, path/plaza, flowerbed and playground clearance.
-- Delayed LOD selection to retain visible architectural and street details for longer, without changing the world chunk size or mobile batch-count budget.
+- Delayed LOD selection to retain visible architectural and street details for longer: viewport threshold lowered from 12 to 6 and merged-batch LOD bias raised to 1.25. World chunk size and mobile batch-count budget are unchanged.
 - Expanded runtime checks for the restored flashlight baseline, generic and facade textures, roof UV mapping, merged lane/crosswalk receivers, house detail models and park-only benches.
 
 ## 1.11.6 — independent paving texture and stronger mobile surface lighting

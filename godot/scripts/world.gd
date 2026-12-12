@@ -8,23 +8,15 @@ const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 # Match the old renderer's lower camera elevation while reducing physical distance.
-const CAMERA_OFFSET := Vector3(7.35, 7.52, 7.35)
-const CAMERA_SIZE := 8.2
-const CAMERA_HORIZONTAL_DISTANCE := 10.394
-const MOBILE_VIEW_DISTANCE := 74.0
 const INTERACTION_SCAN_INTERVAL := 0.12
-const CAMERA_PITCH_MIN := 0.0
-const CAMERA_PITCH_MAX := 65.0
-const CAMERA_FOLLOW_TIME := 0.14
 # Larger spatial batches offset the garage/park geometry increase while retaining per-quarter culling.
 const STATIC_CHUNK_SIZE := 72.0
 const STATIC_INITIAL_RADIUS := 78.0
 const STATIC_INITIAL_LOD_BUDGET := 96
-const ROTATION_BASE_TIME := 0.36
-const ROTATION_EXTRA_STEP_TIME := 0.05
 
 var player: PlayerController
 var camera: Camera3D
+var camera_rig: WorldCameraRig
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
@@ -34,21 +26,30 @@ var sign_glow_materials: Array[StandardMaterial3D] = []
 var world_environment: Environment
 var sky_material: ShaderMaterial
 var lamp_glow_material: StandardMaterial3D
-var camera_pitch_degrees := 25.0
-var camera_height_offset := 0.0
-var camera_perspective_strength := 20.0
-var camera_yaw := 0.0
-var camera_yaw_steps := 0.0
-var camera_yaw_from_steps := 0.0
-var camera_yaw_target_steps := 0.0
-var camera_yaw_elapsed := 0.0
-var camera_yaw_duration := ROTATION_BASE_TIME
-var camera_yaw_delay_remaining := 0.0
-var camera_yaw_animating := false
-var last_turn_direction := 1
-var camera_anchor_offset := 0.0
-var camera_idle_time := 0.0
-var camera_height_current := -1.0
+var camera_pitch_degrees: float:
+    get:
+        return camera_rig.pitch_degrees if is_instance_valid(camera_rig) else 25.0
+    set(value):
+        if is_instance_valid(camera_rig):
+            camera_rig.set_pitch_degrees(value)
+var camera_height_offset: float:
+    get:
+        return camera_rig.height_offset if is_instance_valid(camera_rig) else 0.0
+    set(value):
+        if is_instance_valid(camera_rig):
+            camera_rig.set_height_offset(value)
+var camera_perspective_strength: float:
+    get:
+        return camera_rig.perspective_strength if is_instance_valid(camera_rig) else 20.0
+    set(value):
+        if is_instance_valid(camera_rig):
+            camera_rig.set_perspective_strength(value)
+var camera_yaw_steps: float:
+    get:
+        return camera_rig.yaw_steps if is_instance_valid(camera_rig) else 0.0
+var camera_yaw: float:
+    get:
+        return camera_yaw_steps * PI / 4.0
 var _initial_world_time := 9.0
 var day_night_cycle: WorldDayNightCycle
 var world_time: float:
@@ -327,31 +328,14 @@ func _process(delta: float) -> void:
         return
     if is_instance_valid(day_night_cycle):
         day_night_cycle.tick(delta)
-    _update_camera_rotation(delta)
-    camera_yaw = camera_yaw_steps * PI / 4.0
-    player.set_camera_yaw_steps(camera_yaw_steps)
-    _update_camera(delta)
+    if is_instance_valid(camera_rig):
+        camera_rig.tick(delta)
     _update_distant_skyline()
     _interaction_scan_timer += delta
     if _interaction_scan_timer >= INTERACTION_SCAN_INTERVAL:
         _interaction_scan_timer = 0.0
         _refresh_interaction_target()
     _update_post_process_parameters(delta)
-
-func _update_camera_rotation(delta: float) -> void:
-    if not camera_yaw_animating:
-        return
-    if camera_yaw_delay_remaining > 0.0:
-        camera_yaw_delay_remaining = maxf(0.0, camera_yaw_delay_remaining - delta)
-        return
-
-    camera_yaw_elapsed = minf(camera_yaw_duration, camera_yaw_elapsed + delta)
-    var t: float = clampf(camera_yaw_elapsed / maxf(camera_yaw_duration, 0.001), 0.0, 1.0)
-    var eased: float = t * t * (3.0 - 2.0 * t)
-    camera_yaw_steps = lerpf(camera_yaw_from_steps, camera_yaw_target_steps, eased)
-    if camera_yaw_elapsed >= camera_yaw_duration:
-        camera_yaw_steps = camera_yaw_target_steps
-        camera_yaw_animating = false
 
 func _create_post_processing() -> void:
     var shader := Shader.new()
@@ -477,33 +461,14 @@ func set_glasses_enabled(enabled: bool) -> void:
 func toggle_glasses() -> void:
     set_glasses_enabled(not glasses_enabled)
 
-func _start_camera_turn(amount: float, while_moving: bool) -> void:
-    camera_yaw_from_steps = camera_yaw_steps
-    camera_yaw_target_steps += amount
-    camera_yaw_elapsed = 0.0
-    var requested_steps: float = absf(camera_yaw_target_steps - camera_yaw_steps)
-    camera_yaw_duration = ROTATION_BASE_TIME + ROTATION_EXTRA_STEP_TIME * maxf(0.0, requested_steps - 1.0)
-    camera_yaw_delay_remaining = 0.0 if while_moving else 0.10
-    camera_yaw_animating = true
-
 func rotate_view(direction: int) -> void:
-    if player.face_turn_blocks_movement:
-        return
-    var step: int = 1 if direction >= 0 else -1
-    # In reverse-facing mode, the same button rotates the character and camera
-    # in the opposite world-space direction, matching the original controls.
-    var heading_direction: int = -step if player.facing_backward else step
-    last_turn_direction = step
-    _start_camera_turn(float(heading_direction), player.moving)
-    player.rotate_heading(float(heading_direction), step)
+    if is_instance_valid(camera_rig):
+        camera_rig.rotate_view(direction)
+
 
 func turn_around() -> void:
-    if player.face_turn_blocks_movement:
-        return
-    var heading_direction: int = -last_turn_direction if player.facing_backward else last_turn_direction
-    var amount: float = float(heading_direction * 4)
-    _start_camera_turn(amount, player.moving)
-    player.turn_around(amount)
+    if is_instance_valid(camera_rig):
+        camera_rig.turn_around()
 
 func toggle_facing_direction() -> void:
     player.toggle_facing_direction()
@@ -539,27 +504,30 @@ func advance_world_time(game_seconds: float = 1800.0) -> void:
     })
 
 func set_camera_pitch_degrees(value: float) -> void:
-    camera_pitch_degrees = clampf(value, CAMERA_PITCH_MIN, CAMERA_PITCH_MAX)
+    if is_instance_valid(camera_rig):
+        camera_rig.set_pitch_degrees(value)
+
 
 func get_camera_pitch_degrees() -> float:
     return camera_pitch_degrees
 
+
 func set_camera_height(value: float) -> void:
-    camera_height_offset = clampf(value, -1.5, 4.0)
-    if camera != null:
-        _update_camera(0.016)
+    if is_instance_valid(camera_rig):
+        camera_rig.set_height_offset(value)
+
 
 func get_camera_height() -> float:
     return camera_height_offset
 
+
 func set_camera_perspective(value: float) -> void:
-    camera_perspective_strength = clampf(value, 0.0, 100.0)
-    if camera != null:
-        _update_camera(0.016)
+    if is_instance_valid(camera_rig):
+        camera_rig.set_perspective_strength(value)
+
 
 func get_camera_perspective() -> float:
     return camera_perspective_strength
-
 
 func _add_world_interactable(parent: Node3D, local_position: Vector3,
         action_id: String, title: String, message: String, target: Node = null) -> void:
@@ -2628,73 +2596,11 @@ func _make_wayfinding_sign(position: Vector3, board_material: Material,
     _add_prop_collision(root, Vector3(0, 0.92, 0), Vector3(1.12, 1.92, 0.28))
 
 func _make_camera() -> void:
-    camera = Camera3D.new()
-    camera.name = "WorldCamera"
-    camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = CAMERA_SIZE
-    camera.near = 0.1
-    camera.far = MOBILE_VIEW_DISTANCE
-    add_child(camera)
-    camera.current = true
-    _update_camera(1.0)
-
-func _update_camera(delta: float) -> void:
-    if camera == null or player == null:
-        return
-    if player.moving:
-        camera_idle_time = 0.0
-        var desired_anchor := -0.30 if player.facing_backward else 0.40
-        camera_anchor_offset = lerpf(camera_anchor_offset, desired_anchor,
-            1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
-    else:
-        camera_idle_time += delta
-        if camera_idle_time >= 3.0:
-            camera_anchor_offset = lerpf(camera_anchor_offset, 0.0,
-                1.0 - exp(-delta / CAMERA_FOLLOW_TIME))
-
-    var horizontal_offset := Vector3(CAMERA_OFFSET.x, 0.0, CAMERA_OFFSET.z)
-    horizontal_offset = horizontal_offset.rotated(Vector3.UP, -camera_yaw)
-    var offset := Vector3(horizontal_offset.x,
-        CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_pitch_degrees)),
-        horizontal_offset.z)
-    var effective_pitch: float = 35.0 if player.moving and player.facing_backward else camera_pitch_degrees
-    var desired_camera_height: float = CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(effective_pitch)) + camera_height_offset
-    if camera_height_current < 0.0:
-        camera_height_current = desired_camera_height
-    else:
-        camera_height_current = lerpf(
-            camera_height_current,
-            desired_camera_height,
-            1.0 - exp(-delta * 7.0)
-        )
-    offset.y = camera_height_current
-
-    var perspective_amount: float = clampf(camera_perspective_strength / 100.0, 0.0, 1.0)
-    if perspective_amount <= 0.001:
-        camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-        camera.size = CAMERA_SIZE
-    else:
-        var base_fov: float = rad_to_deg(2.0 * atan(
-            (CAMERA_SIZE * 0.5) / maxf(offset.length(), 0.01)
-        ))
-        var perspective_fov: float = minf(70.0, base_fov + 24.0 * perspective_amount)
-        var distance_scale: float = tan(deg_to_rad(base_fov * 0.5)) / maxf(
-            tan(deg_to_rad(perspective_fov * 0.5)), 0.001
-        )
-        offset *= distance_scale
-        camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-        camera.fov = perspective_fov
-
-
-    var base_target: Vector3 = player.global_position + Vector3(0.0, 0.8, 0.0)
-    camera.look_at(base_target, Vector3.UP)
-    var screen_up := camera.global_transform.basis.y.normalized()
-    var target: Vector3 = base_target + screen_up * camera_anchor_offset * CAMERA_SIZE
-    var desired_position: Vector3 = target + offset
-    camera.global_position = camera.global_position.lerp(
-        desired_position, 1.0 - exp(-5.5 * delta)
-    )
-    camera.look_at(target, Vector3.UP)
+    camera_rig = WorldCameraRig.new()
+    camera_rig.name = "WorldCameraRig"
+    add_child(camera_rig)
+    camera_rig.configure(player)
+    camera = camera_rig.camera
 
 func _update_sun_shadow_transform() -> void:
     if is_instance_valid(day_night_cycle):

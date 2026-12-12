@@ -399,11 +399,13 @@ void fragment() {
         view_distance
     );
     progressive_depth_blur = pow(progressive_depth_blur, 1.0);
-    float glasses_field = smoothstep(8.0, 22.0, view_distance);
+    // Glasses OFF is an intentional, clearly visible optical defocus effect.
+    // Start close enough to affect the playable scene, not only the far skyline.
+    float glasses_field = smoothstep(3.0, 14.0, view_distance);
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
     float distance_blur_mix = progressive_depth_blur * 0.34;
-    float glasses_distance_mix = glasses_field * glasses_amount * 0.72;
-    float blur_mix = clamp(max(distance_blur_mix, glasses_distance_mix), 0.0, 0.42);
+    float glasses_distance_mix = glasses_field * glasses_amount * 0.92;
+    float blur_mix = clamp(max(distance_blur_mix, glasses_distance_mix), 0.0, 0.70);
     blur_mix *= depth_valid;
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
@@ -414,9 +416,9 @@ void fragment() {
     // Sample the screen's generated mip chain once. This is a stable low-pass
     // blur; directional offset taps caused temporal shimmering and strobing.
     float blur_lod = clamp(
-        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 1.6),
+        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 2.4),
         0.0,
-        1.35
+        2.20
     );
     vec3 center = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
     vec3 softened = textureLod(screen_texture, SCREEN_UV, blur_lod).rgb;
@@ -441,7 +443,7 @@ void fragment() {
     post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
     post_effect_material.set_shader_parameter("depth_blur_end", 75.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
-    post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
+    post_effect_material.set_shader_parameter("glasses_blur_scale", 1.0)
     post_effect_material.set_shader_parameter("boundary_haze_strength", 0.055)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
@@ -483,6 +485,11 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
 
 func set_glasses_enabled(enabled: bool) -> void:
     glasses_enabled = enabled
+    # Push the state to the post-process material immediately; the regular
+    # frame update continues to animate transitions after the button press.
+    glasses_blur_current = 0.0 if enabled else 1.0
+    if is_instance_valid(post_effect_material):
+        post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
 
 func toggle_glasses() -> void:
     set_glasses_enabled(not glasses_enabled)

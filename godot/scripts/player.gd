@@ -94,7 +94,8 @@ func _ready() -> void:
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     # The original Android renderer drew the sprites without 3D lighting.
     sprite.shaded = true
-    sprite.layers = 1
+    # Layer 1 receives world lighting/shadows; layer 2 is reserved for character fill.
+    sprite.layers = 3
     sprite.centered = true
     # The sprite's tall billboard shadow was visibly displaced by the sun.
     # A small ground-plane shadow below the feet gives a stable contact cue.
@@ -103,7 +104,7 @@ func _ready() -> void:
     local_light_fill = OmniLight3D.new()
     local_light_fill.name = "CharacterColoredLight"
     local_light_fill.position = Vector3(0.0, 0.0, 0.45)
-    local_light_fill.light_cull_mask = 1
+    local_light_fill.light_cull_mask = 2
     local_light_fill.light_color = Color.WHITE
     local_light_fill.light_energy = 0.0
     local_light_fill.omni_range = 2.8

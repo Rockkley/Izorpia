@@ -355,7 +355,7 @@ func _build_diagnostics_button() -> void:
 
 
 func _build_time_advance_button() -> void:
-    time_advance_button = _make_utility_button("AdvanceTime30Seconds", "ВРЕМЯ +30 С", 96.0)
+    time_advance_button = _make_utility_button("AdvanceTime30Minutes", "ВРЕМЯ +30 МИН", 126.0)
     time_advance_button.pressed.connect(_on_time_advance_pressed)
 
 
@@ -367,8 +367,8 @@ func _build_camera_settings_button() -> void:
 func _on_time_advance_pressed() -> void:
     if world == null:
         return
-    world.advance_world_time(30.0)
-    show_interaction_message("Время перемотано на 30 секунд.")
+    world.advance_world_time(1800.0)
+    show_interaction_message("Время перемотано на 30 игровых минут.")
 
 
 func _toggle_camera_settings() -> void:
@@ -649,9 +649,9 @@ func _layout_controls() -> void:
         camera_settings_button.position = Vector2(margin, margin + light_diameter + 80.0)
         camera_settings_button.size = Vector2(138.0, 32.0)
     if time_advance_button != null:
-        time_advance_button.position = Vector2(w - margin - 96.0,
+        time_advance_button.position = Vector2(w - margin - 126.0,
             margin + light_diameter + 8.0)
-        time_advance_button.size = Vector2(96.0, 32.0)
+        time_advance_button.size = Vector2(126.0, 32.0)
 
     if pitch_panel != null:
         var panel_width: float = minf(360.0, maxf(250.0, w - margin * 2.0))

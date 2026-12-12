@@ -1,3 +1,12 @@
+# Mobile visual correction and diagnostics — 1.10.2
+
+- City panorama now uses spherical sky coordinates and angular height based on EYEDIR.y. The lower-rise silhouette band was raised sufficiently to remain visible above the playable city when the orthographic camera is aimed down. It follows camera rotation around the full horizon.
+- The panorama is made primarily of low-rise residential houses and 2–4 storey blocks, with a smaller share of mid-rise apartment blocks and rare taller buildings. Roof profiles vary between flat and pitched.
+- The sky shader darkens the city facade/roof colors in step with the night transition. Per-window thresholds gradually illuminate warm residential windows through dusk. No world-space skyline meshes, extra shadow casters or additional draw calls are introduced.
+- The time-step control advances exactly 1,800 in-game seconds (30 game minutes / 0.5 game hours). The button label, touch target and confirmation message match the new behavior.
+- Runtime smoke tests check spherical panorama coordinates, angular height, gradual night windows, and the exact time change through the Android touch route.
+- Visual verification of skyline placement, window glow and mobile GPU appearance remains necessary on the target handset.
+
 # Mobile visual correction and diagnostics — 1.10.1
 
 - City grass is rendered as 36 spatial tiles aligned with the 54 m static chunk grid instead of a single 296 m mesh. The collision plane remains continuous. One tile under the spawn area is retained for diagnostics; the other tiles enter the static merge.

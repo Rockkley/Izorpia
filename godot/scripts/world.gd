@@ -489,16 +489,16 @@ func toggle_flashlight() -> void:
     })
 
 
-func advance_world_time(seconds: float = 30.0) -> void:
-    if not is_finite(seconds) or seconds <= 0.0:
+func advance_world_time(game_seconds: float = 1800.0) -> void:
+    if not is_finite(game_seconds) or game_seconds <= 0.0:
         return
     var previous_time := world_time
-    world_time = fposmod(world_time + seconds / 3600.0, 24.0)
+    world_time = fposmod(world_time + game_seconds / 3600.0, 24.0)
     _update_sun_shadow_transform()
     sky_update_accumulator = 1.0
     _update_sun(1.0)
     _record_diagnostic_event("WORLD_TIME_ADVANCED", {
-        "seconds": seconds,
+        "game_seconds": game_seconds,
         "previous_time_hours": previous_time,
         "world_time_hours": world_time
     })
@@ -668,11 +668,13 @@ uniform vec4 ground_horizon_color : source_color = vec4(0.43, 0.47, 0.40, 1.0);
 uniform float sky_energy_multiplier = 1.0;
 uniform float ground_energy_multiplier = 1.0;
 uniform float skyline_night = 0.0;
-uniform float skyline_segments = 160.0;
+uniform float skyline_segments = 128.0;
+
+float city_hash(float value) {
+    return fract(sin(value * 127.1 + 311.7) * 43758.5453);
+}
 
 void sky() {
-    // Screen-space gradient and horizontal panorama keep the skyline stable
-    // with the game's orthographic camera as well as in perspective mode.
     float screen_y = SCREEN_UV.y;
     float upper_horizon = smoothstep(0.0, 0.58, screen_y);
     float lower_blend = smoothstep(0.58, 0.78, screen_y);
@@ -689,26 +691,128 @@ void sky() {
     ) * ground_energy_multiplier;
     vec3 background_color = mix(upper_sky, lower_sky, lower_blend);
 
-    // A lightweight screen-wide city silhouette; it remains behind all 3D
-    // geometry and does not depend on the camera projection or far distance.
-    float cell_position = fract(SCREEN_UV.x) * skyline_segments;
+    // Use spherical sky coordinates so the panorama wraps around the whole
+    // city and follows the camera when the player rotates.
+    float angular_height = max(EYEDIR.y, 0.0);
+    float cell_position = fract(SKY_COORDS.x) * skyline_segments;
     float cell_id = floor(cell_position);
     float local_x = fract(cell_position);
-    float random_value = fract(sin(cell_id * 12.9898 + 78.233) * 43758.5453);
-    float random_width = fract(random_value * 91.17);
-    float left_edge = 0.055 + random_value * 0.12;
-    float building_width = 0.66 + random_width * 0.27;
-    float building_top = 0.39 + random_value * 0.19;
+
+    float style = city_hash(cell_id + 13.0);
+    float height_roll = city_hash(cell_id + 41.0);
+    float building_top = 0.0;
+    if (style < 0.70) {
+        // The majority are ordinary low-rise houses and 2–4 storey blocks.
+        building_top = mix(0.38, 0.53, height_roll);
+    } else if (style < 0.94) {
+        // Less frequent 4–7 storey residential buildings.
+        building_top = mix(0.52, 0.68, height_roll);
+    } else {
+        // Only an occasional taller apartment or office building.
+        building_top = mix(0.68, 0.82, height_roll);
+    }
+
+    float roof_style = city_hash(cell_id + 73.0);
+    float roof_height = 0.0;
+    if (roof_style > 0.38) {
+        roof_height = mix(0.022, 0.052, city_hash(cell_id + 97.0));
+    }
+    float body_top = building_top - roof_height;
+    float roof_profile = 1.0;
+    if (roof_height > 0.0) {
+        roof_profile = 1.0 - abs(local_x - 0.5) * 2.0;
+    }
+    float roof_limit = body_top + roof_height * roof_profile;
+
+    float left_edge = 0.035 + city_hash(cell_id + 5.0) * 0.13;
+    float building_width = 0.74 + city_hash(cell_id + 29.0) * 0.21;
     float within_building = step(left_edge, local_x)
         * (1.0 - step(left_edge + building_width, local_x));
-    float visible_height = step(building_top, screen_y)
-        * (1.0 - step(0.80, screen_y));
-    float skyline_mask = within_building * visible_height;
+    float building_mask = within_building
+        * step(-0.012, angular_height)
+        * (1.0 - step(roof_limit, angular_height));
+    float facade_mask = within_building
+        * step(-0.012, angular_height)
+        * (1.0 - step(body_top, angular_height));
+    float roof_mask = max(building_mask - facade_mask, 0.0);
 
-    vec3 day_building = vec3(0.20, 0.25, 0.27) * (0.84 + random_value * 0.22);
-    vec3 night_building = vec3(0.012, 0.020, 0.038) * (0.78 + random_value * 0.28);
-    vec3 building_color = mix(day_building, night_building, clamp(skyline_night, 0.0, 1.0));
-    background_color = mix(background_color, building_color, skyline_mask);
+    // Muted plaster, brick and concrete facades; the side shading gives the
+    // simple silhouettes a little depth without adding geometry or draw calls.
+    float facade_seed = city_hash(cell_id + 113.0);
+    vec3 day_facade = mix(
+        vec3(0.30, 0.27, 0.23),
+        vec3(0.36, 0.33, 0.28),
+        facade_seed
+    );
+    vec3 night_facade = mix(
+        vec3(0.035, 0.046, 0.058),
+        vec3(0.067, 0.054, 0.043),
+        facade_seed
+    );
+    vec3 facade_color = mix(
+        day_facade,
+        night_facade,
+        clamp(skyline_night, 0.0, 1.0)
+    );
+    float side_shade = mix(0.78, 1.04, step(0.48, local_x));
+    background_color = mix(
+        background_color,
+        facade_color * side_shade,
+        facade_mask
+    );
+
+    vec3 day_roof = vec3(0.25, 0.19, 0.15);
+    vec3 night_roof = vec3(0.035, 0.032, 0.034);
+    vec3 roof_color = mix(day_roof, night_roof, skyline_night);
+    background_color = mix(background_color, roof_color, roof_mask);
+
+    // Small repeated windows turn on at different points during dusk. Their
+    // individual thresholds make the night lighting appear gradually, not all
+    // at once; window color varies from warm residential yellow to soft white.
+    float facade_u = clamp(
+        (local_x - left_edge) / max(building_width, 0.001),
+        0.0,
+        0.999
+    );
+    float floor_count = floor(mix(
+        2.0,
+        7.0,
+        clamp((body_top - 0.38) / 0.44, 0.0, 1.0)
+    ) + 0.5);
+    float floor_position = (
+        (angular_height + 0.012) / max(body_top + 0.012, 0.001)
+    ) * floor_count;
+    float floor_index = floor(floor_position);
+    float floor_local = fract(floor_position);
+    float column_position = facade_u * 3.0;
+    float column_index = floor(column_position);
+    float column_local = fract(column_position);
+    float window_shape = step(0.16, column_local)
+        * (1.0 - step(0.80, column_local))
+        * step(0.22, floor_local)
+        * (1.0 - step(0.78, floor_local));
+    float window_seed = city_hash(
+        cell_id * 1.31 + floor_index * 7.17 + column_index * 19.23
+    );
+    float window_fade = smoothstep(
+        0.16 + window_seed * 0.56,
+        0.32 + window_seed * 0.56,
+        clamp(skyline_night, 0.0, 1.0)
+    );
+    float window_mask = facade_mask
+        * window_shape
+        * step(0.08, window_seed);
+    vec3 warm_window = mix(
+        vec3(1.0, 0.55, 0.28),
+        vec3(1.0, 0.82, 0.58),
+        step(0.52, window_seed)
+    );
+    background_color = mix(
+        background_color,
+        warm_window,
+        window_mask * window_fade * 0.94
+    );
+
     COLOR = background_color;
 }
 """
@@ -721,9 +825,9 @@ void sky() {
     sky_material.set_shader_parameter("sky_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("ground_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("skyline_night", 0.0)
-    sky_material.set_shader_parameter("skyline_segments", 96.0)
+    sky_material.set_shader_parameter("skyline_segments", 128.0)
     distant_city_material = sky_material
-    distant_city_building_count = 96
+    distant_city_building_count = 128
     sky.sky_material = sky_material
     # The world clock changes slowly. Incremental low-resolution radiance
     # updates avoid rebuilding the sky's lighting cubemap every rendered frame.

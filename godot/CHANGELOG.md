@@ -1,3 +1,11 @@
+## 1.10.2 — visible low-rise city panorama, night windows and 30-minute time step
+
+- Raised the city panorama in angular sky space and restored spherical 360-degree coordinates, so the skyline is visible in the sky while looking down across the playable city and rotates naturally with the camera.
+- Reworked the skyline toward an ordinary residential city: most silhouettes are low-rise houses and 2–4 storey blocks, with fewer mid-rise apartment buildings and only occasional taller buildings. Added varied flat/gabled roof profiles.
+- Added independent warm window lights that fade on gradually as the in-game day moves through dusk into night. Building facades and roofs darken at the same time.
+- Changed the time-advance button to exactly 30 in-game minutes (0.5 game hours), updated its label and feedback, and widened its touch target for the longer text.
+- Runtime smoke tests now verify 360-degree sky coordinates, higher skyline geometry, gradual window lighting, and the exact 30-minute time step.
+
 ## 1.10.1 — tiled grass lighting and visible distant skyline
 
 - Replaced the single 296 m city grass render mesh with 36 spatially aligned grass tiles. The continuous ground collision remains unchanged; the compact tile bounds allow nearby local lights to address the ground more reliably on mobile.

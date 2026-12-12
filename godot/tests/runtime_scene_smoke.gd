@@ -207,8 +207,13 @@ func _run() -> void:
         push_error("The 360-degree distant city skyline was not generated.")
         quit(1)
         return
-    if skyline_material.shader == null or not skyline_material.shader.code.contains("shader_type sky")             or not skyline_material.shader.code.contains("SCREEN_UV"):
-        push_error("The skyline must be drawn by the sky background shader.")
+    var skyline_code: String = skyline_material.shader.code if skyline_material.shader != null else ""
+    if not skyline_code.contains("shader_type sky")             or not skyline_code.contains("SKY_COORDS.x")             or not skyline_code.contains("EYEDIR.y"):
+        push_error("The skyline must be a 360-degree angular panorama in the sky background shader.")
+        quit(1)
+        return
+    if not skyline_code.contains("window_fade") or not skyline_code.contains("warm_window"):
+        push_error("The city panorama must progressively illuminate its windows at night.")
         quit(1)
         return
     if camera.far > 76.0:
@@ -222,7 +227,7 @@ func _run() -> void:
         quit(1)
         return
     var copy_button := hud.find_child("CopyDiagnosticsLog", true, false) as Button
-    var time_button := hud.find_child("AdvanceTime30Seconds", true, false) as Button
+    var time_button := hud.find_child("AdvanceTime30Minutes", true, false) as Button
     var settings_button := hud.find_child("OpenCameraSettings", true, false) as Button
     var close_settings_button := hud.find_child("CloseCameraSettings", true, false) as Button
     var settings_overlay := hud.find_child("CameraSettingsOverlay", true, false) as Control
@@ -242,9 +247,13 @@ func _run() -> void:
     time_touch.pressed = true
     time_touch.position = time_button.get_global_rect().get_center()
     hud.call("_input", time_touch)
-    var expected_world_time := fposmod(old_world_time + 30.0 / 3600.0, 24.0)
+    var expected_world_time := fposmod(old_world_time + 1800.0 / 3600.0, 24.0)
     if absf(float(world.get("world_time")) - expected_world_time) > 0.000001:
-        push_error("The Android +30 seconds touch route does not advance the clock by exactly 30 seconds.")
+        push_error("The Android +30 minutes touch route does not advance the clock by exactly 30 in-game minutes.")
+        quit(1)
+        return
+    if time_button.text != "ВРЕМЯ +30 МИН":
+        push_error("The time-advance button label does not match its 30-minute action.")
         quit(1)
         return
 

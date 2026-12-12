@@ -195,6 +195,11 @@ func _run() -> void:
     var pool_shader_code: String = lamp_pool_material.shader.code
     var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
     var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
+    print("LAMP_POOL_AUDIT y=%.4f plane_x=%.2f has_radial_peak=%s" % [
+        first_pool_transform.origin.y,
+        pool_plane.size.x if pool_plane != null else -1.0,
+        pool_shader_code.contains("0.36")
+    ])
     if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_transform.origin.y < 0.085 or first_pool_transform.origin.y > 0.10 or pool_plane.size.x < 11.5:
         push_error("Streetlamp ground glow is buried below the sidewalk or too high/narrow.")
         quit(1)

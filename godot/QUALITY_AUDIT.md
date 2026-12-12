@@ -1,3 +1,14 @@
+# Visual, lighting and boundary correction — 1.10.5
+
+- Panorama silhouettes are capped to a low-rise town profile: 42% small homes, 35% low two-storey residences, 18% modest blocks and 5% civic/landmark silhouettes. A distant ridge and irregular tree crowns sit behind the houses. Only rare local landmarks add a small steeple/tower above the roofline.
+- Skyline windows fade on individually during dusk, with a restrained halo. Building facades and roofs darken as the world clock advances.
+- Camera pitch restored from 16° to the previous 25°.
+- All 224 lantern meshes use night emission. A single additive MultiMesh draws 224 radial ground pools across the whole map; 20 nearest OmniLights add real nearby illumination within the mobile light budget.
+- Four invisible StaticBody3D walls border the 296 m playable ground. Each has a 10 m high BoxShape3D on collision layer 1 and no render mesh.
+- House detail includes upper-storey windows on taller models and downpipe retaining straps; lamp housings have diagonal braces, collars, corner frames, an inner bulb core and finials; trees use more branch directions and layered, higher-resolution leaf clusters.
+- Depth blur uses view-space depth. Its intensity and sampling radius both rise smoothly from 32 m to 73 m, before the 74 m camera far plane. The glasses defocus remains an independent overlay.
+- Headless validation checks all new structures and shader expressions. A physical Android device is still required to verify the visual lighting blend, final camera composition and FPS.
+
 # Visual and lighting correction — 1.10.4
 
 - The distant city uses four height bands, varied building widths, roof profiles, facade palettes, balcony/floor details and rooftop structures. Warm window emission is reduced to avoid overly bright pinpoints at night.

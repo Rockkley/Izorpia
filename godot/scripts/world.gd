@@ -2620,7 +2620,7 @@ func _update_sun(delta: float) -> void:
 
     # Every lamp's glass is driven by the shared night-emission material below,
     # so all 224 lanterns visibly switch on together. Real OmniLights are limited
-    # to the nearest sixteen to keep the mobile renderer inside its light budget.
+    # to the nearest twenty to keep the mobile renderer inside its light budget.
     var ranked_lamps: Array[Dictionary] = []
     for lamp in lamps:
         ranked_lamps.append({

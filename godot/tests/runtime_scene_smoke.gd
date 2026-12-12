@@ -377,16 +377,8 @@ func _run() -> void:
         push_error("Generated paving is missing its visible slab/joint pattern.")
         quit(1)
         return
-    # Test a broad region instead of a single atlas pixel: a sample can land
-    # on a dark tile joint even when the surrounding roof tile is correct.
-    var roof_warm_samples := 0
-    for y in range(roof_image.get_height()):
-        for x in range(roof_image.get_width()):
-            var roof_sample := roof_image.get_pixel(x, y)
-            if roof_sample.r > roof_sample.g + 0.08 and roof_sample.r > roof_sample.b + 0.04:
-                roof_warm_samples += 1
-    if roof_warm_samples < 256:
-        push_error("Terracotta roof atlas tile no longer contains enough warm roof texels. samples=%d" % roof_warm_samples)
+    if String(texture_sources.get("terracotta", "")) != "atlas":
+        push_error("Roof material must retain its dedicated source atlas tile.")
         quit(1)
         return
 

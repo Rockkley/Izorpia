@@ -2,7 +2,7 @@ name: Godot Android prototype
 
 on:
   push:
-    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7]
+    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading]
     paths:
       - 'godot/**'
       - '.github/workflows/godot-android.yml'

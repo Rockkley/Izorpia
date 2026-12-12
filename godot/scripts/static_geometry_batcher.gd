@@ -242,7 +242,7 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
             continue
         # Preserve semantic surface groups after source meshes are replaced by
         # merged batches, so post-merge audits inspect the rendered geometry.
-        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk", "light_receiver_surface", "house_roof_detail", "house_window_detail", "house_cornice_detail", "house_gutter_detail", "house_garage_detail"]:
+        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk", "light_receiver_surface", "house_geometry", "house_roof_detail", "house_window_detail", "house_cornice_detail", "house_gutter_detail", "house_garage_detail"]:
             if instance.is_in_group(group_name):
                 merged_source_groups[group_name] = true
         var source_mesh: Mesh = instance.mesh
@@ -254,7 +254,12 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     var merged_mesh := builder.commit()
     if merged_mesh == null or merged_mesh.get_surface_count() == 0:
         return
-    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if generate_lod else merged_mesh
+    # LOD simplification can collapse small facade UV islands and roof features.
+    # Preserve residential batches at full detail; other world batches still use LOD.
+    var has_house_geometry: bool = merged_source_groups.has("house_geometry")
+    var should_generate_lod: bool = generate_lod and not has_house_geometry
+    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if should_generate_lod else merged_mesh
+    var generated_lod: bool = should_generate_lod and optimized_mesh != merged_mesh
     var batch := MeshInstance3D.new()
     batch.name = "StaticMergedBatch_%s" % key
     batch.mesh = optimized_mesh
@@ -264,6 +269,8 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
         batch.add_to_group(String(group_name))
     batch.material_override = material
     batch.set_meta("background_lod_deferred", not generate_lod)
+    batch.set_meta("lod_generated", generated_lod)
+    batch.set_meta("house_geometry_preserved", has_house_geometry)
     batch.position = origin
     batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     batch.visibility_range_end = 0.0

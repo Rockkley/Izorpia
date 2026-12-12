@@ -122,9 +122,9 @@ func _ready() -> void:
     diagnostics_logger.name = "DiagnosticsLogger"
     add_child(diagnostics_logger)
     diagnostics_logger.call("start_session", self)
-    # Keep fine architectural and street detail visible until meshes occupy
-    # very few pixels; use the lower threshold to avoid premature LOD loss.
-    get_viewport().mesh_lod_threshold = 6.0
+    # Keep textured facades and street details readable at mobile resolution.
+    # A 6 px threshold selected simplified meshes too early on this camera.
+    get_viewport().mesh_lod_threshold = 2.0
     player = get_node("Player")
     player.set_physics_process(false)
 
@@ -2080,9 +2080,11 @@ void fragment() {
     multi.instance_count = lamp_specs.size()
     for i in lamp_specs.size():
         var p: Vector2 = lamp_specs[i]["position"]
+        # Sidewalk slabs top out at y=0.085. The old y=0.065 plane
+        # was below them, hiding lamp pools on pedestrian surfaces.
         multi.set_instance_transform(i, Transform3D(
             Basis.IDENTITY,
-            Vector3(p.x, 0.065, p.y)
+            Vector3(p.x, 0.095, p.y)
         ))
 
     streetlamp_pool_instance = MultiMeshInstance3D.new()
@@ -2881,6 +2883,7 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
             break
         house_ancestor = house_ancestor.get_parent()
     if belongs_to_house:
+        instance.add_to_group("house_geometry")
         if node_name.contains("Roof"):
             instance.add_to_group("house_roof_detail")
         elif node_name.contains("Window"):

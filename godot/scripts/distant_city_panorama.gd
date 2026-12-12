@@ -111,6 +111,8 @@ func _add_multimesh(node_name: String, multi: MultiMesh, material: Material, bou
 
 
 func _build_buildings() -> void:
+    # A new low-rise neighbourhood ring: narrow attached houses, small shops,
+    # varied parapets, balconies, doors and restrained facade colours.
     var body_mesh := BoxMesh.new()
     body_mesh.size = Vector3.ONE
     var bodies := MultiMesh.new()
@@ -135,24 +137,68 @@ func _build_buildings() -> void:
     windows.mesh = window_mesh
     windows.instance_count = BUILDING_COUNT * 4
 
+    var door_mesh := BoxMesh.new()
+    door_mesh.size = Vector3.ONE
+    var doors := MultiMesh.new()
+    doors.transform_format = MultiMesh.TRANSFORM_3D
+    doors.use_colors = true
+    doors.mesh = door_mesh
+    doors.instance_count = BUILDING_COUNT
+
+    var balcony_mesh := BoxMesh.new()
+    balcony_mesh.size = Vector3.ONE
+    var balconies := MultiMesh.new()
+    balconies.transform_format = MultiMesh.TRANSFORM_3D
+    balconies.use_colors = true
+    balconies.mesh = balcony_mesh
+    balconies.instance_count = BUILDING_COUNT / 2
+
+    var cornice_mesh := BoxMesh.new()
+    cornice_mesh.size = Vector3.ONE
+    var cornices := MultiMesh.new()
+    cornices.transform_format = MultiMesh.TRANSFORM_3D
+    cornices.use_colors = true
+    cornices.mesh = cornice_mesh
+    cornices.instance_count = BUILDING_COUNT
+
+    var chimney_mesh := BoxMesh.new()
+    chimney_mesh.size = Vector3.ONE
+    var chimneys := MultiMesh.new()
+    chimneys.transform_format = MultiMesh.TRANSFORM_3D
+    chimneys.use_colors = true
+    chimneys.mesh = chimney_mesh
+    chimneys.instance_count = BUILDING_COUNT / 3
+
     var facades: Array[Color] = [
-        Color("#dfad78"), Color("#d8c09a"), Color("#c47e66"),
-        Color("#8eaa9a"), Color("#d39a82"), Color("#c5b27e"),
-        Color("#789aa3"), Color("#ce8c61"), Color("#aa98ad"),
-        Color("#e0c69c"), Color("#9caa79"), Color("#b87959")
+        Color("#e5bd91"), Color("#d8c5a6"), Color("#c9826b"),
+        Color("#91aa99"), Color("#d7a18a"), Color("#c5b77f"),
+        Color("#83a6ad"), Color("#d59a6b"), Color("#b39ab0"),
+        Color("#ead1a8"), Color("#a6b184"), Color("#bd795d"),
+        Color("#e0b7a0"), Color("#a9b7bd"), Color("#d5c1a1")
     ]
     var roof_colors: Array[Color] = [
-        Color("#873f30"), Color("#b35e42"), Color("#455967"),
-        Color("#625048"), Color("#626b55"), Color("#9b5941")
+        Color("#934c3a"), Color("#b56548"), Color("#536775"),
+        Color("#6d594c"), Color("#68775e"), Color("#a85e43"),
+        Color("#77766b"), Color("#4f6269")
+    ]
+    var door_colors: Array[Color] = [
+        Color("#594438"), Color("#344b50"), Color("#74503b"),
+        Color("#485b48"), Color("#6a4140")
     ]
 
+    var max_building_height := 0.0
+    var min_building_height := 100.0
     for i in range(BUILDING_COUNT):
         var angle := TAU * float(i) / float(BUILDING_COUNT)
         var random_value := fposmod(absf(sin(float(i) * 12.9898) * 43758.5453), 1.0)
-        var width := 3.5 + random_value * 2.5
-        var depth := 2.8 + absf(sin(float(i) * 5.381)) * 1.8
-        var height := 6.2 + absf(cos(float(i) * 7.13)) * 6.4
-        var radius := horizon_radius + sin(float(i) * 2.17) * 2.5
+        var width := 1.72 + random_value * 0.62
+        var depth := 2.65 + absf(sin(float(i) * 5.381)) * 1.25
+        var floors := 1 + (1 if i % 5 == 0 or i % 7 == 0 else 0)
+        var height := 3.7 + float(floors - 1) * 1.55 + absf(cos(float(i) * 7.13)) * 0.55
+        height = minf(height, 6.35)
+        max_building_height = maxf(max_building_height, height)
+        min_building_height = minf(min_building_height, height)
+        var radius := horizon_radius + sin(float(i) * 2.17) * 1.8
         var yaw := PI * 0.5 - angle
         var rotation_basis := Basis(Vector3.UP, yaw)
         var building_position := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
@@ -163,20 +209,28 @@ func _build_buildings() -> void:
         ))
         bodies.set_instance_color(i, facades[i % facades.size()])
 
+        var roof_height := 0.24 + float(i % 3) * 0.055
         roofs.set_instance_transform(i, Transform3D(
-            rotation_basis.scaled(Vector3(width + 0.34, 0.36, depth + 0.34)),
-            building_position + Vector3(0.0, height + 0.18, 0.0)
+            rotation_basis.scaled(Vector3(width + 0.22, roof_height, depth + 0.22)),
+            building_position + Vector3(0.0, height + roof_height * 0.5, 0.0)
         ))
-        roofs.set_instance_color(i, roof_colors[(i * 3) % roof_colors.size()])
+        roofs.set_instance_color(i, roof_colors[(i * 3 + i / 9) % roof_colors.size()])
+
+        var cornice_y := height * (0.52 if floors == 2 else 0.78)
+        cornices.set_instance_transform(i, Transform3D(
+            rotation_basis.scaled(Vector3(width + 0.10, 0.09, depth + 0.08)),
+            building_position + Vector3(0.0, cornice_y, 0.0)
+        ))
+        cornices.set_instance_color(i, facades[(i + 5) % facades.size()].darkened(0.12))
 
         for row in range(2):
             for column in range(2):
                 var local_x := (float(column) - 0.5) * width * 0.48
                 var local_y := height * (0.34 if row == 0 else 0.72)
-                var local_pos := Vector3(local_x, local_y, -depth * 0.5 - 0.055)
+                var local_pos := Vector3(local_x, local_y, -depth * 0.5 - 0.045)
                 var window_index := i * 4 + row * 2 + column
                 windows.set_instance_transform(window_index, Transform3D(
-                    rotation_basis.scaled(Vector3(0.46, 0.56, 0.07)),
+                    rotation_basis.scaled(Vector3(0.34, 0.42, 0.055)),
                     building_position + rotation_basis * local_pos
                 ))
                 var lit := (i + row * 3 + column * 7) % 5 == 0
@@ -185,10 +239,39 @@ func _build_buildings() -> void:
                     Color("#f0bd78") if lit else Color("#30434a")
                 )
 
+        doors.set_instance_transform(i, Transform3D(
+            rotation_basis.scaled(Vector3(0.42, 0.92, 0.07)),
+            building_position + rotation_basis * Vector3(0.0, 0.48, -depth * 0.5 - 0.055)
+        ))
+        doors.set_instance_color(i, door_colors[i % door_colors.size()])
+
+        if i % 2 == 0:
+            var balcony_index := i / 2
+            balconies.set_instance_transform(balcony_index, Transform3D(
+                rotation_basis.scaled(Vector3(width * 0.78, 0.12, 0.38)),
+                building_position + rotation_basis * Vector3(0.0, height * 0.68, -depth * 0.5 - 0.22)
+            ))
+            balconies.set_instance_color(balcony_index, roof_colors[(i + 2) % roof_colors.size()])
+
+        if i % 3 == 0:
+            var chimney_index := i / 3
+            var chimney_height := 0.62 + float(i % 4) * 0.08
+            chimneys.set_instance_transform(chimney_index, Transform3D(
+                rotation_basis.scaled(Vector3(0.24, chimney_height, 0.28)),
+                building_position + rotation_basis * Vector3(width * 0.28, height + chimney_height * 0.5, depth * 0.20)
+            ))
+            chimneys.set_instance_color(chimney_index, roof_colors[(i + 1) % roof_colors.size()].darkened(0.12))
+
+    set_meta("low_rise_min_height", min_building_height)
+    set_meta("low_rise_max_height", max_building_height)
     var bounds := AABB(Vector3(-78.0, -2.0, -78.0), Vector3(156.0, 34.0, 156.0))
     _add_multimesh("BuildingBodies", bodies, _palette_material, bounds)
     _add_multimesh("BuildingRoofs", roofs, _palette_material, bounds)
     _add_multimesh("BuildingWindows", windows, _window_material, bounds)
+    _add_multimesh("BuildingDoors", doors, _palette_material, bounds)
+    _add_multimesh("BuildingBalconies", balconies, _palette_material, bounds)
+    _add_multimesh("BuildingCornices", cornices, _palette_material, bounds)
+    _add_multimesh("BuildingChimneys", chimneys, _palette_material, bounds)
 
 
 func _build_tree_line() -> void:

@@ -213,7 +213,7 @@ func _run() -> void:
         return
     for boundary in boundary_walls:
         var boundary_body := boundary as StaticBody3D
-        var boundary_shape := boundary_body.get_node_or_null("CollisionShape3D") as CollisionShape3D
+        var boundary_shape := boundary_body.get_node_or_null("BoundaryCollision") as CollisionShape3D
         if boundary_body == null or boundary_shape == null or not (boundary_shape.shape is BoxShape3D):
             push_error("An invisible world boundary wall has no box collision.")
             quit(1)

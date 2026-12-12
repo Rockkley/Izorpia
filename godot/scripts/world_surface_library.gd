@@ -47,6 +47,9 @@ func _create_surface_texture(atlas_image: Image, region: Rect2i,
 
 
 func _store_surface_image(tile: Image, texture_name: String, bump_scale: float) -> void:
+    # Atlas-backed tiles are authoritative. Generated textures fill only missing slots.
+    if surface_textures.has(texture_name):
+        return
     tile.generate_mipmaps()
     surface_textures[texture_name] = ImageTexture.create_from_image(tile)
     var bump := tile.duplicate()
@@ -163,8 +166,45 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     if surface_normal_textures.has(texture_name):
         material.normal_enabled = true
         material.normal_texture = surface_normal_textures[texture_name] as Texture2D
-        # Restrained micro-normal detail keeps broad horizontal receivers coherent.
-        material.normal_scale = 0.035 if texture_name == "asphalt" else 0.055
+        # Fine-scale normals must not overwhelm the diffuse response of large surfaces.
+        match texture_name:
+            "asphalt":
+                material.normal_scale = 0.018
+            "paving":
+                material.normal_scale = 0.024
+            "grass":
+                material.normal_scale = 0.030
+            _:
+                material.normal_scale = 0.040
+
+    var receiver_roughness := 0.90
+    var receiver_specular := 0.24
+    match texture_name:
+        "asphalt":
+            receiver_roughness = 0.82
+            receiver_specular = 0.38
+        "paving":
+            receiver_roughness = 0.78
+            receiver_specular = 0.34
+        "grass":
+            receiver_roughness = 0.94
+            receiver_specular = 0.20
+        "terracotta":
+            receiver_roughness = 0.90
+            receiver_specular = 0.23
+        "plaster":
+            receiver_roughness = 0.92
+            receiver_specular = 0.24
+        "brick":
+            receiver_roughness = 0.90
+            receiver_specular = 0.26
+        "fabric":
+            receiver_roughness = 0.96
+            receiver_specular = 0.16
+    apply_light_receiver_profile(material, receiver_roughness, receiver_specular)
+    material.metallic = 0.0
+    material.set_meta("light_receiver_surface", true)
+    material.set_meta("light_receiver_texture", texture_name)
 
 func _create_pixel_art_texture() -> void:
     # A tiny seamless ordered-dither tile gives every procedural surface a

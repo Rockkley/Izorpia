@@ -1,3 +1,14 @@
+## 1.11.0 — real 3D skyline, four-block park and city services
+
+- Removed the old shader-painted skyline. The horizon is now built from actual low-rise 3D buildings in a 360-degree ring: 144 varied facades, separate roofs, 576 window panels and 36 trees, grouped into five MultiMesh batches to limit mobile draw calls.
+- Expanded the public park from a single 20 m square to a continuous 60 × 60 m, four-block green. It now has tree groves, intersecting promenades, a central fountain, flower beds, benches and a playground. The two internal streets and central junction were removed so the park is not cut by asphalt.
+- Added a two-storey hospital with framed windows, entrance canopy, emergency drop-off, ambulance and visitor parking; added a separate public car park with marked bays, planted islands and low-poly parked cars.
+- Added an attached garage, segmented garage door and paved driveway to every generated home. Raised the house height range and added exterior utility/AC details. Street bins and mailboxes favour the side away from the garage.
+- Replaced the broad planar house/roof texture coordinates with world-space triplanar mapping and generated repeating plaster and terracotta tile maps. Textures repeat at a consistent scale rather than stretching over the facade or roof.
+- Reworked depth defocus to use radial view-space distance. Blur starts at 12 m, reaches its full effect at 54 m, expands to a 58 px sampling radius, and adds stronger but gradual atmospheric perspective over the far band. This is substantially earlier than the previous 32–73 m range.
+- Runtime smoke tests now verify actual MultiMesh counts, the removed legacy skyline shader, park footprint and tree count, hospital collision, marked parking bays, parked vehicles, residential garages/driveways, triplanar material settings and the new blur parameters.
+- Android prototype version 1.11.0 (version code 40). CI/headless verification cannot replace visual evaluation and frame-rate testing on the target phone.
+
 ## 1.10.5 — low-rise landscape, all-street lighting and edge protection
 
 - Replaced the distant tower-heavy silhouette with a landscaped 360° panorama: low houses, varied pitched roofs, a layered tree line and rolling distant ridge; only a few church/school/water-tower landmarks rise modestly above the roofs. Window lights retain a soft halo and fade on progressively through dusk.

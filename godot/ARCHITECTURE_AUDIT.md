@@ -16,7 +16,7 @@ A concrete cross-project dependency remains: `.github/workflows/godot-android.ym
 
 | Priority | Area | Finding | Consequence |
 |---|---|---|---|
-| Critical | `world.gd` | Initially 3,465 lines / 104 functions. After extracting five independent subsystems it is 2,596 lines / 87 functions; remaining world generation and bootstrap responsibilities are still large. | A change in one subsystem could affect unrelated gameplay systems. |
+| Critical | `world.gd` | Initially 3,465 lines / 104 functions. After extracting six independent subsystems it is 2,596 lines / 87 functions; remaining world generation and bootstrap responsibilities are still large. | A change in one subsystem could affect unrelated gameplay systems. |
 | High | `player.gd` | 661 lines; movement, frame extraction, animation state, sprite presentation, shadow proxy and flashlight aiming live together. | Animation fixes can accidentally alter locomotion or light placement. |
 | High | `hud.gd` | 676 lines; builds every control and calls concrete `WorldController` and `PlayerController` methods directly. | UI and world implementation are coupled; replacing either side becomes expensive. |
 | High | Runtime smoke test | The test reads internal fields and calls private methods by string. | Renaming or moving implementation details requires broad test edits; some checks validate structure rather than rendered output. |

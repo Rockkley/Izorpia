@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "19dbff0940672896be9bdea2ad51a06822c7ff65",
+  "godot_runtime": "4.4.1-stable",
+  "exported_symbols": [
+    {
+      "symbol": "WorldController",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world.gd",
+      "public_methods": [
+        "copy_diagnostics_to_clipboard",
+        "get_diagnostics_snapshot",
+        "get_surface_lighting_report",
+        "interact_nearby",
+        "set_glasses_enabled",
+        "toggle_glasses",
+        "rotate_view",
+        "turn_around",
+        "toggle_facing_direction",
+        "set_flashlight_state",
+        "toggle_flashlight",
+        "advance_world_time",
+        "set_camera_pitch_degrees",
+        "get_camera_pitch_degrees",
+        "set_camera_height",
+        "get_camera_height",
+        "set_camera_perspective",
+        "get_camera_perspective",
+        "get_level_layout_audit"
+      ]
+    },
+    {
+      "symbol": "PlayerController",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/player.gd",
+      "public_methods": [
+        "initialize_visuals",
+        "set_action",
+        "rotate_heading",
+        "turn_around",
+        "toggle_facing_direction",
+        "set_camera_yaw_steps",
+        "set_world_illumination",
+        "set_local_light",
+        "set_flashlight"
+      ]
+    },
+    {
+      "symbol": "WorldDayNightCycle",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_day_night_cycle.gd",
+      "public_methods": [
+        "configure",
+        "tick",
+        "set_time_hours",
+        "advance_game_seconds",
+        "update_sun_shadow_transform",
+        "update_visual_state"
+      ]
+    },
+    {
+      "symbol": "WorldCameraRig",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_camera_rig.gd",
+      "public_methods": [
+        "configure",
+        "tick",
+        "rotate_view",
+        "turn_around",
+        "set_pitch_degrees",
+        "set_height_offset",
+        "set_perspective_strength"
+      ]
+    },
+    {
+      "symbol": "WorldInteractionService",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_interaction_service.gd",
+      "public_methods": [
+        "configure",
+        "register_target",
+        "tick",
+        "interact"
+      ]
+    },
+    {
+      "symbol": "StaticGeometryBatcher",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/static_geometry_batcher.gd",
+      "public_methods": [
+        "configure",
+        "register_mesh",
+        "get_registered_mesh_count",
+        "combine_initial",
+        "finish_remaining"
+      ]
+    },
+    {
+      "symbol": "WorldSurfaceLibrary",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_surface_library.gd",
+      "public_methods": [
+        "apply_light_receiver_profile",
+        "load_textures",
+        "make_material",
+        "make_roof_surface_material",
+        "make_surface_material"
+      ]
+    },
+    {
+      "symbol": "DistantCityPanorama",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/distant_city_panorama.gd",
+      "public_methods": [
+        "build",
+        "follow_player",
+        "set_day_night",
+        "get_palette_material"
+      ]
+    },
+    {
+      "symbol": "HUD",
+      "kind": "runtime script instantiated by WorldController",
+      "file": "godot/scripts/hud.gd",
+      "public_methods": [
+        "setup",
+        "set_interaction_available",
+        "show_interaction_message",
+        "set_loading_progress",
+        "finish_loading"
+      ]
+    }
+  ],
+  "scene_contracts": {
+    "entry_scene": "res://scenes/main.tscn",
+    "root_node": "WorldController",
+    "player_node": "Player",
+    "android_export_preset": "Android",
+    "package_id": "com.codex.isogrind.godotprototype",
+    "target_architecture": "arm64-v8a",
+    "min_runtime": "Godot 4.4.1 Mobile renderer"
+  },
+  "external_contracts": {
+    "http": [],
+    "cli": [],
+    "grpc": [],
+    "database_schemas": [],
+    "note": "No HTTP, CLI, gRPC, or database schema contracts are exposed by the Godot prototype baseline."
+  },
+  "compatibility_rule": "Existing public method names/signatures and main scene entry contract must remain unchanged unless explicitly approved as a separately identified breaking change."
+}

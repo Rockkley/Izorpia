@@ -2031,6 +2031,7 @@ func _make_lamps() -> void:
         light.light_energy = 0.0
         light.visible = false
         light.light_cull_mask = 1
+        # Wider falloff lets the selected nearby lamps reach road and sidewalk receivers.
         light.omni_range = 26.0
         light.omni_attenuation = 1.0
         light.light_specular = 0.90

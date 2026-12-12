@@ -18,6 +18,29 @@ func _run() -> void:
     var world := packed_scene.instantiate()
     root.add_child(world)
 
+    # Architectural boundary checks: extracted subsystems must remain usable
+    # without reaching back into the central WorldController.
+    var isolated_components := [
+        "res://scripts/distant_city_panorama.gd",
+        "res://scripts/world_surface_library.gd",
+        "res://scripts/world_day_night_cycle.gd"
+    ]
+    for component_path in isolated_components:
+        var component_source := FileAccess.get_file_as_string(component_path)
+        if component_source.is_empty():
+            push_error("Extracted architecture component is missing: " + component_path)
+            quit(1)
+            return
+        if component_source.contains("WorldController") or component_source.contains("world.call("):
+            push_error("Extracted component depends directly on the WorldController: " + component_path)
+            quit(1)
+            return
+    var world_source := FileAccess.get_file_as_string("res://scripts/world.gd")
+    if world_source.split("\n").size() > 3100:
+        push_error("WorldController exceeded the current 3,100-line refactoring budget.")
+        quit(1)
+        return
+
     var waited_frames := 0
     while not bool(world.get("_world_initialized")) and waited_frames < MAX_WAIT_FRAMES:
         await process_frame

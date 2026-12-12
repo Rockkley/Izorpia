@@ -2869,6 +2869,29 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
         instance.add_to_group("surface_road_marking")
     elif node_name.begins_with("CrosswalkZebra"):
         instance.add_to_group("surface_crosswalk")
+
+    # Mark architectural details before static batching removes their source
+    # nodes from the individual house trees. The batcher carries these groups
+    # onto merged meshes, so roofs/windows/gutters/garages remain auditable.
+    var house_ancestor: Node = parent
+    var belongs_to_house := false
+    while house_ancestor != null:
+        if house_ancestor.is_in_group("city_house"):
+            belongs_to_house = true
+            break
+        house_ancestor = house_ancestor.get_parent()
+    if belongs_to_house:
+        if node_name.contains("Roof"):
+            instance.add_to_group("house_roof_detail")
+        elif node_name.contains("Window"):
+            instance.add_to_group("house_window_detail")
+        elif node_name == "FrontCornice":
+            instance.add_to_group("house_cornice_detail")
+        elif node_name == "RainDownpipe":
+            instance.add_to_group("house_gutter_detail")
+        elif node_name == "GarageDoorLeaf":
+            instance.add_to_group("house_garage_detail")
+
     if node_name.begins_with("ParkMain") or node_name == "ParkPerimeterWalk"             or node_name == "ParkSecondaryWalk":
         instance.add_to_group("park_walk_path")
     elif node_name == "ParkCentralPlaza":

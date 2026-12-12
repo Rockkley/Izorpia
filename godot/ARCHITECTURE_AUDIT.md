@@ -40,15 +40,19 @@ The original distant city used five fixed-color, unshaded MultiMesh batches. Its
 
 The panorama now lives in `DistantCityPanorama` (`distant_city_panorama.gd`). It owns its 360-degree buildings, roof batches, windows, tree line and a separate rolling-hill layer. Its palette is intentionally richer in daylight; a dedicated shader darkens the landscape at dusk/night, and designated window instances gain warm emission. The component receives only player-follow and day/night values, not a reference to the world controller.
 
+### Camera rig
+
+Camera creation, orbit interpolation, movement-aware following, pitch, height and perspective are now owned by `WorldCameraRig` (`world_camera_rig.gd`). It receives a typed player reference and has no dependency on `WorldController`. The world controller retains a small forwarding API for the HUD, while post-processing attaches to the camera instance exposed by the rig.
+
 ### Day/night and local lighting
 
 Clock progression, sunlight, ambient transition, street-light activation, accent lights, window/sign emission, traffic-signal phases and player local fill now live in `WorldDayNightCycle` (`world_day_night_cycle.gd`). It is configured with explicit references and does not call back into `WorldController`.
 
-The world controller retains a small public compatibility surface for the HUD and existing tests, but it no longer implements the lighting calculations itself.
+The world controller retains a small public compatibility surface for the HUD and existing tests, but it no longer implements the lighting calculations or camera mathematics itself.
 
 ### Architecture guardrails
 
-The runtime smoke test now checks that the extracted panorama, surface library and day/night cycle scripts do not reference `WorldController` or use a dynamic `world.call(...)` back-channel. It also places a 3,100-line ceiling on `world.gd` so the monolith cannot silently grow back while further extraction is pending.
+The runtime smoke test now checks that the extracted panorama, surface library, day/night cycle and camera rig scripts do not reference `WorldController` or use a dynamic `world.call(...)` back-channel. It also places a 3,100-line ceiling on `world.gd` so the monolith cannot silently grow back while further extraction is pending. The camera extraction reduced the controller to roughly 2,900 lines.
 
 ## Remaining architecture debt
 
@@ -56,14 +60,13 @@ This is a meaningful first refactoring pass, not a claim that every god object h
 
 1. **World generation still belongs to `WorldController`.** Terrain, roads, residential blocks, houses, park, hospital, props, trees, street lights and traffic lights should be split into small builders with explicit inputs and outputs. A likely division is `TerrainBuilder`, `CityBlockBuilder`, `BuildingFactory`, `StreetFurnitureFactory` and `StreetLightingBuilder`.
 2. **Static mesh batching and LOD remain in `world.gd`.** Move registration, grouping, LOD generation and merge scheduling into a `StaticGeometryBatcher`. It should accept mesh instances and a player position, not know about HUD or game rules.
-3. **Camera state and camera math remain in `world.gd`.** A `WorldCameraRig` should own camera creation, follow, pitch, perspective and orbit interpolation. The controller should forward player heading changes rather than reimplement camera state.
-4. **Interaction lookup and action dispatch remain in `world.gd`.** Move target scanning, highlight state and action handling into `WorldInteractionService`; expose signals for availability and messages rather than calling HUD methods from world logic.
-5. **Player movement and presentation remain combined.** A dedicated animation/presentation controller should consume movement/facing state and own sprite-sheet loading, frame selection and flashlight visual anchoring.
-6. **HUD still depends on concrete game classes.** Replace direct implementation calls with a small command/signal contract. Keep UI construction separate from input routing and touch layout.
-7. **Diagnostics should consume a typed snapshot/provider contract.** The logger should not need an arbitrary world node or dynamic method name.
-8. **Tests should move away from private implementation details.** Add public read-only diagnostics for the stable behaviors under test. Keep a smaller number of scene-level integration tests for actual end-to-end wiring.
-9. **Character assets should become a deliberate shared asset package or be vendored into the Godot project.** Avoid a CI copy from another app's source tree.
-10. **Clarify repository entry points.** Root README should explain the two projects and point to the Godot README/workflow when that is the intended target.
+3. **Interaction lookup and action dispatch remain in `world.gd`.** Move target scanning, highlight state and action handling into `WorldInteractionService`; expose signals for availability and messages rather than calling HUD methods from world logic.
+4. **Player movement and presentation remain combined.** A dedicated animation/presentation controller should consume movement/facing state and own sprite-sheet loading, frame selection and flashlight visual anchoring.
+5. **HUD still depends on concrete game classes.** Replace direct implementation calls with a small command/signal contract. Keep UI construction separate from input routing and touch layout.
+6. **Diagnostics should consume a typed snapshot/provider contract.** The logger should not need an arbitrary world node or dynamic method name.
+7. **Tests should move away from private implementation details.** Add public read-only diagnostics for the stable behaviors under test. Keep a smaller number of scene-level integration tests for actual end-to-end wiring.
+8. **Character assets should become a deliberate shared asset package or be vendored into the Godot project.** Avoid a CI copy from another app's source tree.
+9. **Clarify repository entry points.** Root README should explain the two projects and point to the Godot README/workflow when that is the intended target.
 
 ## Refactoring policy
 

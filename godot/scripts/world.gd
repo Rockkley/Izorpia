@@ -68,6 +68,7 @@ var camera_attributes: CameraAttributesPractical
 var diagnostics_logger: Node
 var distant_city_material: StandardMaterial3D
 var distant_city_building_count := 0
+var distant_skyline_radius := 0.0
 var distant_skyline_root: Node3D
 var lamp_bulb_count := 0
 var streetlamp_pool_count := 0
@@ -290,6 +291,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "sun_shadow_distance": sun.directional_shadow_max_distance if is_instance_valid(sun) else -1.0,
         "fog_enabled": world_environment.fog_enabled if is_instance_valid(world_environment) else false,
         "distant_city_buildings": distant_city_building_count,
+        "distant_skyline_radius": distant_skyline_radius,
         "distant_city_material_ready": is_instance_valid(distant_city_material),
         "ground_tiles": ground_tile_count,
         "boundary_blur_start": float(post_effect_material.get_shader_parameter("depth_blur_start")) if is_instance_valid(post_effect_material) else -1.0,
@@ -341,13 +343,13 @@ func _create_post_processing() -> void:
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_disabled, fog_disabled;
 
-uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float glasses_blur = 0.0;
 uniform float glasses_blur_scale = 0.42;
-uniform float depth_blur_start = 12.0;
-uniform float depth_blur_end = 54.0;
-uniform float boundary_haze_strength = 0.18;
+uniform float depth_blur_start = 44.0;
+uniform float depth_blur_end = 68.0;
+uniform float boundary_haze_strength = 0.055;
 uniform float night_amount = 0.0;
 uniform float viewport_aspect = 1.77778;
 
@@ -363,22 +365,19 @@ void fragment() {
     float view_distance = length(view_position_xyz);
     float depth_valid = step(0.000001, raw_depth);
 
-    // Radial view-space distance keeps the blur consistent across the whole frame.
-    // Defocus begins inside the playable area, not only at the far clipping edge.
+    // Radial view-space distance keeps the horizon treatment stable across the frame.
+    // A shallow mip sample creates conventional soft blur without displaced taps.
     float progressive_depth_blur = smoothstep(
         depth_blur_start,
         depth_blur_end,
         view_distance
     );
-    progressive_depth_blur = pow(progressive_depth_blur, 1.05);
+    progressive_depth_blur = pow(progressive_depth_blur, 1.0);
     float glasses_field = smoothstep(8.0, 22.0, view_distance);
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
-    float distance_blur_mix = progressive_depth_blur * 0.97;
-    float blur_mix = clamp(
-        max(distance_blur_mix, glasses_field * glasses_amount * 0.86),
-        0.0,
-        0.98
-    );
+    float distance_blur_mix = progressive_depth_blur * 0.34;
+    float glasses_distance_mix = glasses_field * glasses_amount * 0.72;
+    float blur_mix = clamp(max(distance_blur_mix, glasses_distance_mix), 0.0, 0.42);
     blur_mix *= depth_valid;
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
@@ -386,24 +385,19 @@ void fragment() {
     float radius = length(vec2(centered.x * 1.12, centered.y));
     float night_vignette = smoothstep(0.48, 1.22, radius) * night_amount * 0.88;
 
-    float blur_radius = progressive_depth_blur * 58.0
-        + glasses_field * glasses_amount * 20.0;
-    vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
-    vec3 center = texture(screen_texture, SCREEN_UV).rgb;
-    vec3 softened = center * 0.20;
-    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, 0.0)).rgb * 0.12;
-    softened += texture(screen_texture, SCREEN_UV - vec2(px.x, 0.0)).rgb * 0.12;
-    softened += texture(screen_texture, SCREEN_UV + vec2(0.0, px.y)).rgb * 0.12;
-    softened += texture(screen_texture, SCREEN_UV - vec2(0.0, px.y)).rgb * 0.12;
-    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, px.y)).rgb * 0.08;
-    softened += texture(screen_texture, SCREEN_UV + vec2(px.x, -px.y)).rgb * 0.08;
-    softened += texture(screen_texture, SCREEN_UV + vec2(-px.x, px.y)).rgb * 0.08;
-    softened += texture(screen_texture, SCREEN_UV - vec2(px.x, px.y)).rgb * 0.08;
+    // Sample the screen's generated mip chain once. This is a stable low-pass
+    // blur; directional offset taps caused shimmering/ghost-like strobing.
+    float blur_lod = clamp(
+        max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 1.6),
+        0.0,
+        1.35
+    );
+    vec3 center = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
+    vec3 softened = textureLod(screen_texture, SCREEN_UV, blur_lod).rgb;
     vec3 scene_color = mix(center, softened, blur_mix);
 
-    // Restrained atmospheric perspective only in the final distance band.
-    // Environment fog remains disabled for the rest of the city.
-    float haze_field = smoothstep(40.0, 72.0, view_distance) * depth_valid;
+    // Keep atmospheric perspective faint and confined to the last part of the horizon.
+    float haze_field = smoothstep(60.0, 82.0, view_distance) * depth_valid;
     vec3 haze_color = mix(vec3(0.54, 0.62, 0.58), vec3(0.025, 0.040, 0.070), night_amount);
     scene_color = mix(scene_color, haze_color, haze_field * boundary_haze_strength);
     scene_color = mix(scene_color, vec3(0.006, 0.010, 0.020), night_vignette);
@@ -418,11 +412,11 @@ void fragment() {
     # returns null for shader defaults until a value is assigned.
     post_effect_material.set_shader_parameter("night_amount", 0.0)
     post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
-    post_effect_material.set_shader_parameter("depth_blur_start", 12.0)
-    post_effect_material.set_shader_parameter("depth_blur_end", 54.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", 44.0)
+    post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
     post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
-    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.18)
+    post_effect_material.set_shader_parameter("boundary_haze_strength", 0.055)
 
     # CanvasItem shaders cannot sample scene depth in Godot 4. Use a fullscreen
     # spatial quad, which can read both screen and depth textures on Mobile.
@@ -456,8 +450,8 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
-        post_effect_material.set_shader_parameter("depth_blur_start", 12.0)
-        post_effect_material.set_shader_parameter("depth_blur_end", 54.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", 44.0)
+        post_effect_material.set_shader_parameter("depth_blur_end", 68.0)
 
 
 
@@ -819,8 +813,9 @@ func _make_terrain() -> void:
     # threshold. This lets the player's flashlight visibly light the road.
     road.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     road.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-    road.roughness = 0.88
-    road.normal_scale = 0.08
+    road.albedo_color = Color("#969287")
+    road.roughness = 0.66
+    road.normal_scale = 0.045
     var sidewalk := _surface_mat(Color("#aaa697"), 0.92, "paving")
     var curb := _surface_mat(Color("#b1aa9b"), 0.94, "paving")
 
@@ -1908,11 +1903,13 @@ func _make_trees() -> void:
 func _make_distant_skyline() -> void:
     const BUILDING_COUNT := 144
     const TREE_COUNT := 36
-    const HORIZON_RADIUS := 55.0
+    const HORIZON_RADIUS := 42.0
     distant_skyline_root = Node3D.new()
     distant_skyline_root.name = "DistantSkyline360"
     distant_skyline_root.add_to_group("distant_skyline")
     distant_skyline_root.position = Vector3(player.global_position.x, 0.0, player.global_position.z)
+    distant_skyline_radius = HORIZON_RADIUS
+    distant_skyline_root.set_meta("horizon_radius", HORIZON_RADIUS)
     add_child(distant_skyline_root)
     var body_mesh := BoxMesh.new()
     body_mesh.size = Vector3.ONE
@@ -2168,9 +2165,9 @@ func _make_lamps() -> void:
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
         light.light_cull_mask = 1
-        light.omni_range = 10.0
-        light.omni_attenuation = 1.28
-        light.light_specular = 0.24
+        light.omni_range = 12.0
+        light.omni_attenuation = 1.12
+        light.light_specular = 0.58
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
@@ -2200,10 +2197,10 @@ uniform float night_amount = 0.0;
 void fragment() {
     vec2 centered_uv = UV * 2.0 - vec2(1.0);
     float radial_distance = length(centered_uv);
-    float core = 1.0 - smoothstep(0.02, 0.48, radial_distance);
-    float spill = 1.0 - smoothstep(0.18, 1.0, radial_distance);
-    float radial_falloff = clamp(core * 0.10 + spill * 0.13, 0.0, 0.23);
-    ALBEDO = vec3(1.0, 0.62, 0.34);
+    float core = 1.0 - smoothstep(0.02, 0.62, radial_distance);
+    float spill = 1.0 - smoothstep(0.16, 1.0, radial_distance);
+    float radial_falloff = clamp(core * 0.22 + spill * 0.16, 0.0, 0.36);
+    ALBEDO = vec3(1.0, 0.68, 0.40);
     ALPHA = radial_falloff * night_amount;
 }
 """
@@ -2212,7 +2209,7 @@ void fragment() {
     streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
 
     var pool_mesh := PlaneMesh.new()
-    pool_mesh.size = Vector2(7.2, 7.2)
+    pool_mesh.size = Vector2(8.4, 8.4)
     var multi := MultiMesh.new()
     multi.transform_format = MultiMesh.TRANSFORM_3D
     multi.mesh = pool_mesh
@@ -2221,7 +2218,7 @@ void fragment() {
         var p: Vector2 = lamp_specs[i]["position"]
         multi.set_instance_transform(i, Transform3D(
             Basis.IDENTITY,
-            Vector3(p.x, 0.155, p.y)
+            Vector3(p.x, 0.065, p.y)
         ))
 
     streetlamp_pool_instance = MultiMeshInstance3D.new()
@@ -2865,7 +2862,7 @@ func _update_sun(delta: float) -> void:
     )
     for lamp_index in range(ranked_lamps.size()):
         var lamp: OmniLight3D = ranked_lamps[lamp_index]["light"] as OmniLight3D
-        lamp.light_energy = 1.65 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
+        lamp.light_energy = 1.85 * night if lamp_index < LAMP_LOCAL_LIGHT_BUDGET else 0.0
 
     var accent_distances: Array[float] = []
     for light in accent_lights:

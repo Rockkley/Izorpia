@@ -827,6 +827,12 @@ func _run() -> void:
         return
     var final_batch_count: int = int(world.get("_static_batch_count"))
     var shadow_batch_count: int = int(world.get("_static_shadow_batch_count"))
+    for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var detail_batch := batch_value as MeshInstance3D
+        if detail_batch == null or detail_batch.lod_bias < 1.20:
+            push_error("A merged level batch still drops architectural detail too early.")
+            quit(1)
+            return
     var final_lod_meshes: int = int(world.get("_lod_generated_meshes"))
     var final_lod_levels: int = int(world.get("_lod_generated_levels"))
     if final_batch_count <= 0 or final_batch_count > 2000 or shadow_batch_count != final_batch_count:

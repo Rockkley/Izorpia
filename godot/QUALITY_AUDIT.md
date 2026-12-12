@@ -187,3 +187,6 @@
 
 ## Limitations
 Headless CI validates generated coordinates, material settings, layer masks, cleanup logic and APK export. It cannot reproduce the Android GPU, guarantee visual light falloff, or measure frame pacing, thermals or long-session FPS. Device-side visual inspection and log-based performance measurements remain required.
+
+## CI
+The Android workflow runs the full Godot import/parse pass, LOD smoke test, full-world runtime scene audit and arm64 debug APK export on pushes to the 1.11.4 audit branch.

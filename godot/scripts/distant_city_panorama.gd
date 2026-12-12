@@ -151,7 +151,7 @@ func _build_buildings() -> void:
     balconies.transform_format = MultiMesh.TRANSFORM_3D
     balconies.use_colors = true
     balconies.mesh = balcony_mesh
-    balconies.instance_count = BUILDING_COUNT / 2
+    balconies.instance_count = int(BUILDING_COUNT / 2)
 
     var cornice_mesh := BoxMesh.new()
     cornice_mesh.size = Vector3.ONE
@@ -167,7 +167,7 @@ func _build_buildings() -> void:
     chimneys.transform_format = MultiMesh.TRANSFORM_3D
     chimneys.use_colors = true
     chimneys.mesh = chimney_mesh
-    chimneys.instance_count = BUILDING_COUNT / 3
+    chimneys.instance_count = int(BUILDING_COUNT / 3)
 
     var facades: Array[Color] = [
         Color("#e5bd91"), Color("#d8c5a6"), Color("#c9826b"),

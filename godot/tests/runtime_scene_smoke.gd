@@ -132,9 +132,9 @@ func _run() -> void:
         quit(1)
         return
     for house in city_houses:
-        var house_meshes := house.find_children("*", "MeshInstance3D", true, false)
-        var house_roofs := house.find_children("*Roof*", "MeshInstance3D", true, false)
-        var house_windows := house.find_children("*Window*", "MeshInstance3D", true, false)
+        var house_meshes: Array = house.find_children("*", "MeshInstance3D", true, false)
+        var house_roofs: Array = house.find_children("*Roof*", "MeshInstance3D", true, false)
+        var house_windows: Array = house.find_children("*Window*", "MeshInstance3D", true, false)
         if house_meshes.size() < 30 or house_roofs.is_empty() or house_windows.is_empty() or house.find_child("FrontCornice", true, false) == null or house.find_child("RainDownpipe", true, false) == null or house.find_child("GarageDoorLeaf", true, false) == null:
             push_error("A generated house is missing facade/roof/window/gutter/garage details: " + house.name)
             quit(1)

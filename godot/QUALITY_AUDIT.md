@@ -1,3 +1,12 @@
+# Izorpia quality audit — 1.11.7
+
+- Flashlight output is fixed at its established 2.9 energy / 9 m / 26° core and 0.58 energy / 9.5 m / 42° soft fill. The ground-light problem is addressed in receiver materials and geometry grouping, not by increasing the lamp.
+- Generic pixel-art texture generation is part of surface-library initialization; house facade texture and dedicated terracotta roof UV mapping are checked independently.
+- Ground surfaces use per-pixel Lambert direct lighting. Asphalt, paving, grass, kerbs, road paint and crosswalk geometry are checked for render layer, material profile and survival through merging.
+- Residential-frontage benches are removed. All 16 generated benches belong to the public park and the full placement audit checks their zone and collision clearances.
+- Detail retention is improved by lowering the mobile LOD selection threshold and reducing per-batch LOD bias; chunk size and draw-call budget remain unchanged.
+- CI verifies Godot parsing, runtime scene construction, layout/mesh/texture/lighting invariants and Android export. Visual confirmation on the physical Android GPU is still required.
+
 # Rendering and architecture correction — 1.11.2
 
 - Asphalt, sidewalk, curb, lane paint and crosswalks now use an explicit Lambert + Schlick-GGX light-receiver profile. The material library's generic toon/non-specular preset remains unchanged for non-ground objects.

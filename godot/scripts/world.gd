@@ -14,7 +14,7 @@ const CAMERA_HORIZONTAL_DISTANCE := 10.394
 const MOBILE_VIEW_DISTANCE := 74.0
 const INTERACTION_SCAN_INTERVAL := 0.12
 const LIGHTING_UPDATE_INTERVAL := 0.35
-const LAMP_LOCAL_LIGHT_BUDGET := 16
+const LAMP_LOCAL_LIGHT_BUDGET := 20
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
@@ -41,7 +41,7 @@ var lamp_glow_material: StandardMaterial3D
 var sky_update_accumulator := 0.0
 var _lighting_update_accumulator := 0.0
 var pixel_art_texture: ImageTexture
-var camera_pitch_degrees := 16.0
+var camera_pitch_degrees := 25.0
 var camera_height_offset := 0.0
 var camera_perspective_strength := 20.0
 var camera_yaw := 0.0
@@ -68,6 +68,9 @@ var diagnostics_logger: Node
 var distant_city_material: ShaderMaterial
 var distant_city_building_count := 0
 var lamp_bulb_count := 0
+var streetlamp_pool_count := 0
+var streetlamp_pool_material: ShaderMaterial
+var streetlamp_pool_instance: MultiMeshInstance3D
 var ground_tile_count := 0
 
 # Static environment meshes are combined into material- and location-based
@@ -270,6 +273,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
         "active_accent_lights": active_accents, "total_lamps": lamps.size(),
         "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": LAMP_LOCAL_LIGHT_BUDGET,
+        "lamp_ground_pools": streetlamp_pool_count,
         "total_accent_lights": accent_lights.size(), "static_batches": _static_batch_count,
         "static_shadow_batches": _static_shadow_batch_count,
         "initial_static_batches": _static_initial_batch_count,
@@ -335,7 +339,7 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float glasses_blur = 0.0;
 uniform float glasses_blur_scale = 0.42;
-uniform float depth_blur_start = 48.0;
+uniform float depth_blur_start = 32.0;
 uniform float depth_blur_end = 73.0;
 uniform float boundary_haze_strength = 0.045;
 uniform float night_amount = 0.0;
@@ -352,11 +356,22 @@ void fragment() {
     float view_distance = abs(view_position.z / max(abs(view_position.w), 0.000001));
     float depth_valid = step(0.000001, raw_depth);
 
-    // Always-on blur runs through the final view band before the 74 m far plane.
-    float edge_field = smoothstep(depth_blur_start, depth_blur_end, view_distance);
+    // Distance blur grows continuously across the visible depth band.
+    // At 32 m it begins softly; by the 73 m far edge it reaches full strength.
+    float progressive_depth_blur = smoothstep(
+        depth_blur_start,
+        depth_blur_end,
+        view_distance
+    );
+    progressive_depth_blur = pow(progressive_depth_blur, 1.12);
     float glasses_field = smoothstep(8.0, 22.0, view_distance);
     float glasses_amount = clamp(glasses_blur, 0.0, 1.0) * glasses_blur_scale;
-    float blur_mix = clamp(max(edge_field * 0.98, glasses_field * glasses_amount * 0.86), 0.0, 0.98);
+    float distance_blur_mix = progressive_depth_blur * 0.94;
+    float blur_mix = clamp(
+        max(distance_blur_mix, glasses_field * glasses_amount * 0.86),
+        0.0,
+        0.98
+    );
     blur_mix *= depth_valid;
 
     vec2 centered = (SCREEN_UV - vec2(0.5)) * 2.0;
@@ -364,7 +379,8 @@ void fragment() {
     float radius = length(vec2(centered.x * 1.12, centered.y));
     float night_vignette = smoothstep(0.48, 1.22, radius) * night_amount * 0.88;
 
-    float blur_radius = edge_field * 30.0 + glasses_field * glasses_amount * 20.0;
+    float blur_radius = progressive_depth_blur * 36.0
+        + glasses_field * glasses_amount * 20.0;
     vec2 px = blur_radius / vec2(textureSize(screen_texture, 0));
     vec3 center = texture(screen_texture, SCREEN_UV).rgb;
     vec3 softened = center * 0.20;
@@ -395,7 +411,7 @@ void fragment() {
     # returns null for shader defaults until a value is assigned.
     post_effect_material.set_shader_parameter("night_amount", 0.0)
     post_effect_material.set_shader_parameter("viewport_aspect", 1.77778)
-    post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+    post_effect_material.set_shader_parameter("depth_blur_start", 32.0)
     post_effect_material.set_shader_parameter("depth_blur_end", 73.0)
     post_effect_material.set_shader_parameter("glasses_blur", 0.0)
     post_effect_material.set_shader_parameter("glasses_blur_scale", 0.42)
@@ -433,7 +449,7 @@ func _update_post_process_parameters(delta: float = 0.016) -> void:
         post_effect_material.set_shader_parameter("night_amount", 1.0 - daylight_level)
         post_effect_material.set_shader_parameter("viewport_aspect", aspect)
         post_effect_material.set_shader_parameter("glasses_blur", glasses_blur_current)
-        post_effect_material.set_shader_parameter("depth_blur_start", 48.0)
+        post_effect_material.set_shader_parameter("depth_blur_start", 32.0)
         post_effect_material.set_shader_parameter("depth_blur_end", 73.0)
 
 
@@ -694,52 +710,88 @@ void sky() {
     ) * ground_energy_multiplier;
     vec3 background_color = mix(upper_sky, lower_sky, lower_blend);
 
-    // Use spherical sky coordinates so the panorama wraps around the whole
-    // city and follows the camera when the player rotates.
+    // Spherical 360-degree panorama: a soft tree line, low houses and
+    // occasional village landmarks. The horizon is a landscape, not a wall of towers.
+    float panorama_u = fract(SKY_COORDS.x);
     float angular_height = max(EYEDIR.y, 0.0);
-    float cell_position = fract(SKY_COORDS.x) * skyline_segments;
+    float distant_ridge = 0.011
+        + sin(panorama_u * TAU * 2.0 + 0.7) * 0.0020
+        + sin(panorama_u * TAU * 5.0 + 1.9) * 0.0011;
+    float ridge_mask = 1.0 - smoothstep(
+        distant_ridge - 0.0015,
+        distant_ridge + 0.0015,
+        angular_height
+    );
+    vec3 day_hill = mix(vec3(0.16, 0.23, 0.18), vec3(0.22, 0.27, 0.20),
+        0.5 + 0.5 * sin(panorama_u * TAU * 3.0));
+    vec3 night_hill = vec3(0.018, 0.031, 0.035);
+    background_color = mix(
+        background_color,
+        mix(day_hill, night_hill, skyline_night),
+        ridge_mask
+    );
+
+    float cell_position = panorama_u * skyline_segments;
     float cell_id = floor(cell_position);
     float local_x = fract(cell_position);
 
+    // Rounded tree crowns sit behind the roofs and break up the skyline.
+    float vegetation_seed = city_hash(cell_id + 307.0);
+    float tree_center = 0.12 + city_hash(cell_id + 311.0) * 0.76;
+    float tree_radius = 0.12 + city_hash(cell_id + 313.0) * 0.13;
+    float tree_top = 0.025 + vegetation_seed * 0.019;
+    float tree_profile = 1.0 - smoothstep(
+        0.60,
+        1.0,
+        abs(local_x - tree_center) / max(tree_radius, 0.001)
+    );
+    float tree_mask = tree_profile
+        * step(distant_ridge, angular_height)
+        * (1.0 - step(tree_top, angular_height))
+        * step(0.20, vegetation_seed);
+    vec3 day_tree = mix(vec3(0.12, 0.20, 0.14), vec3(0.19, 0.25, 0.16), vegetation_seed);
+    vec3 night_tree = vec3(0.015, 0.027, 0.030);
+    background_color = mix(
+        background_color,
+        mix(day_tree, night_tree, skyline_night),
+        tree_mask * 0.92
+    );
+
+    // Most silhouettes are one- and two-storey homes. A few blocks and civic
+    // landmarks rise above the roofs, but none become skyscrapers.
     float style_roll = city_hash(cell_id + 13.0);
     float height_roll = city_hash(cell_id + 41.0);
     float building_top = 0.0;
-    if (style_roll < 0.28) {
-        // Narrow one- and two-storey houses with uneven rooflines.
-        building_top = mix(0.045, 0.092, height_roll);
-    } else if (style_roll < 0.66) {
-        // The bulk of the skyline: two- to four-storey residential blocks.
-        building_top = mix(0.078, 0.158, height_roll);
-    } else if (style_roll < 0.88) {
-        // Taller apartment buildings appear in smaller clusters.
-        building_top = mix(0.145, 0.245, height_roll);
+    if (style_roll < 0.42) {
+        building_top = mix(0.034, 0.056, height_roll);
+    } else if (style_roll < 0.77) {
+        building_top = mix(0.048, 0.080, height_roll);
+    } else if (style_roll < 0.95) {
+        building_top = mix(0.073, 0.112, height_roll);
     } else {
-        // A few taller corner blocks break up the otherwise low skyline.
-        building_top = mix(0.225, 0.335, height_roll);
+        // A small number of church, school and corner-shop silhouettes.
+        building_top = mix(0.105, 0.145, height_roll);
     }
 
     float roof_style = city_hash(cell_id + 73.0);
-    float roof_height = mix(0.006, 0.038, city_hash(cell_id + 97.0));
-    if (roof_style < 0.27) {
-        roof_height = 0.010;
+    float roof_height = mix(0.006, 0.022, city_hash(cell_id + 97.0));
+    if (roof_style < 0.25) {
+        roof_height = 0.007;
     }
     float roof_profile = 1.0;
-    if (roof_style >= 0.27 && roof_style < 0.56) {
-        // Pitched roofs with a distinct central ridge.
-        roof_profile = 1.0 - abs(local_x - 0.5) * 1.78;
-    } else if (roof_style >= 0.56 && roof_style < 0.80) {
-        // Mansard/hipped silhouettes with a broad, flattened crown.
+    if (roof_style >= 0.25 && roof_style < 0.58) {
+        roof_profile = 1.0 - abs(local_x - 0.5) * 1.75;
+    } else if (roof_style >= 0.58 && roof_style < 0.82) {
         roof_profile = 0.76 + 0.24 * (1.0 - abs(local_x - 0.5) * 2.0);
-    } else if (roof_style >= 0.80) {
-        // A lean-to roof gives some buildings a deliberately asymmetric edge.
+    } else if (roof_style >= 0.82) {
         roof_profile = mix(0.78, 1.0, 1.0 - local_x);
     }
-    roof_profile = clamp(roof_profile, 0.58, 1.0);
+    roof_profile = clamp(roof_profile, 0.60, 1.0);
     float body_top = building_top;
     float roof_limit = body_top + roof_height * roof_profile;
 
-    float left_edge = 0.025 + city_hash(cell_id + 5.0) * 0.105;
-    float building_width = mix(0.56, 0.91, city_hash(cell_id + 29.0));
+    float left_edge = 0.025 + city_hash(cell_id + 5.0) * 0.12;
+    float building_width = mix(0.58, 0.92, city_hash(cell_id + 29.0));
     float within_building = step(left_edge, local_x)
         * (1.0 - step(left_edge + building_width, local_x));
     float building_mask = within_building
@@ -750,110 +802,96 @@ void sky() {
         * (1.0 - step(body_top, angular_height));
     float roof_mask = max(building_mask - facade_mask, 0.0);
 
-    // Muted but varied plaster, brick, painted concrete and stone palettes.
+    // Soft plaster, faded brick, sage paint and warm stone keep the town palette calm.
     float facade_seed = city_hash(cell_id + 113.0);
-    vec3 palette_warm = vec3(0.38, 0.30, 0.23);
-    vec3 palette_stone = vec3(0.34, 0.34, 0.30);
-    vec3 palette_brick = vec3(0.38, 0.23, 0.18);
-    vec3 palette_sage = vec3(0.25, 0.34, 0.29);
-    vec3 day_facade = mix(palette_warm, palette_stone, step(0.28, facade_seed));
-    day_facade = mix(day_facade, palette_brick, step(0.54, facade_seed));
-    day_facade = mix(day_facade, palette_sage, step(0.79, facade_seed));
-    day_facade *= mix(0.88, 1.08, city_hash(cell_id + 151.0));
+    vec3 plaster = vec3(0.42, 0.34, 0.27);
+    vec3 pale_stone = vec3(0.39, 0.38, 0.32);
+    vec3 faded_brick = vec3(0.40, 0.25, 0.19);
+    vec3 sage_paint = vec3(0.27, 0.36, 0.29);
+    vec3 day_facade = mix(plaster, pale_stone, step(0.25, facade_seed));
+    day_facade = mix(day_facade, faded_brick, step(0.52, facade_seed));
+    day_facade = mix(day_facade, sage_paint, step(0.78, facade_seed));
+    day_facade *= mix(0.90, 1.07, city_hash(cell_id + 151.0));
     vec3 night_facade = mix(
-        vec3(0.033, 0.043, 0.055),
-        vec3(0.073, 0.061, 0.050),
+        vec3(0.035, 0.045, 0.052),
+        vec3(0.072, 0.061, 0.050),
         facade_seed
     );
-    vec3 facade_color = mix(
-        day_facade,
-        night_facade,
-        clamp(skyline_night, 0.0, 1.0)
-    );
-    float side_shade = mix(0.72, 1.05, step(0.48, local_x));
-    background_color = mix(
-        background_color,
-        facade_color * side_shade,
-        facade_mask
-    );
+    vec3 facade_color = mix(day_facade, night_facade, clamp(skyline_night, 0.0, 1.0));
+    float side_shade = mix(0.75, 1.04, step(0.48, local_x));
+    background_color = mix(background_color, facade_color * side_shade, facade_mask);
 
     float roof_seed = city_hash(cell_id + 167.0);
-    vec3 day_roof = mix(vec3(0.20, 0.13, 0.11), vec3(0.32, 0.24, 0.18), roof_seed);
-    vec3 night_roof = vec3(0.030, 0.029, 0.033);
-    vec3 roof_color = mix(day_roof, night_roof, skyline_night);
-    background_color = mix(background_color, roof_color, roof_mask);
+    vec3 tile_roof = mix(vec3(0.25, 0.15, 0.12), vec3(0.34, 0.25, 0.18), roof_seed);
+    vec3 night_roof = vec3(0.030, 0.031, 0.034);
+    background_color = mix(
+        background_color,
+        mix(tile_roof, night_roof, skyline_night),
+        roof_mask
+    );
 
-    // Small water tanks, rooftop rooms and aerials create varied roof silhouettes.
-    float rooftop_center = left_edge + building_width
-        * (0.24 + city_hash(cell_id + 181.0) * 0.53);
-    float rooftop_half_width = 0.045 + city_hash(cell_id + 193.0) * 0.045;
-    float rooftop_height = 0.018 + city_hash(cell_id + 211.0) * 0.035;
+    // Slightly raised dormers, roof vents and small water tanks distinguish silhouettes.
+    float rooftop_center = left_edge + building_width * (0.22 + city_hash(cell_id + 181.0) * 0.56);
+    float rooftop_half_width = 0.025 + city_hash(cell_id + 193.0) * 0.038;
+    float rooftop_height = 0.010 + city_hash(cell_id + 211.0) * 0.022;
     float rooftop_feature = within_building
         * (1.0 - step(rooftop_half_width, abs(local_x - rooftop_center)))
         * step(roof_limit, angular_height)
-        * (1.0 - step(roof_limit + rooftop_height, angular_height));
-    vec3 rooftop_color = mix(vec3(0.14, 0.13, 0.12), vec3(0.045, 0.051, 0.060), skyline_night);
+        * (1.0 - step(roof_limit + rooftop_height, angular_height))
+        * step(0.18, style_roll);
+    vec3 rooftop_color = mix(vec3(0.16, 0.14, 0.12), vec3(0.045, 0.051, 0.058), skyline_night);
     background_color = mix(background_color, rooftop_color, rooftop_feature);
 
-    float antenna_x = left_edge + building_width
-        * (0.18 + city_hash(cell_id + 223.0) * 0.64);
-    float antenna_mask = within_building
-        * (1.0 - step(0.0045, abs(local_x - antenna_x)))
-        * step(roof_limit + rooftop_height, angular_height)
-        * (1.0 - step(roof_limit + rooftop_height + 0.075, angular_height));
-    background_color = mix(background_color, vec3(0.09, 0.095, 0.10), antenna_mask);
+    // Very occasional bell towers and water towers give the town a few landmarks.
+    float landmark_roll = city_hash(cell_id + 227.0);
+    float landmark_center = left_edge + building_width * (0.34 + city_hash(cell_id + 229.0) * 0.32);
+    float landmark_half_width = 0.018 + city_hash(cell_id + 233.0) * 0.018;
+    float landmark_height = 0.035 + city_hash(cell_id + 239.0) * 0.045;
+    float landmark_mask = within_building
+        * (1.0 - step(landmark_half_width, abs(local_x - landmark_center)))
+        * step(roof_limit + 0.002, angular_height)
+        * (1.0 - step(roof_limit + landmark_height, angular_height))
+        * step(0.965, landmark_roll);
+    vec3 landmark_color = mix(vec3(0.22, 0.20, 0.17), vec3(0.045, 0.050, 0.057), skyline_night);
+    background_color = mix(background_color, landmark_color, landmark_mask);
 
-    // Floor bands and balcony rails make the taller facades read as lived-in blocks.
-    float facade_u = clamp(
-        (local_x - left_edge) / max(building_width, 0.001),
-        0.0,
-        0.999
-    );
-    float floor_count = floor(mix(
-        2.0,
-        8.0,
-        clamp((body_top - 0.055) / 0.28, 0.0, 1.0)
-    ) + 0.5);
-    float floor_position = (
-        (angular_height + 0.012) / max(body_top + 0.012, 0.001)
-    ) * floor_count;
+    // A few facade bands, shallow balconies and lintels add real town-house rhythm.
+    float facade_u = clamp((local_x - left_edge) / max(building_width, 0.001), 0.0, 0.999);
+    float floor_count = floor(mix(1.0, 3.0, clamp((body_top - 0.038) / 0.105, 0.0, 1.0)) + 0.5);
+    float floor_position = ((angular_height + 0.006) / max(body_top + 0.006, 0.001)) * floor_count;
     float floor_index = floor(floor_position);
     float floor_local = fract(floor_position);
-    float balcony_band = step(0.77, floor_local) * (1.0 - step(0.86, floor_local));
+    float balcony_band = step(0.77, floor_local) * (1.0 - step(0.87, floor_local));
     float balcony_mask = facade_mask * balcony_band
-        * step(0.10, facade_u) * (1.0 - step(0.90, facade_u));
-    background_color = mix(background_color, facade_color * 0.54, balcony_mask * 0.52);
+        * step(0.12, facade_u) * (1.0 - step(0.88, facade_u))
+        * step(0.075, body_top);
+    background_color = mix(background_color, facade_color * 0.52, balcony_mask * 0.38);
 
-    float window_columns = mix(2.0, 4.0, step(0.15, body_top));
+    float window_columns = mix(2.0, 4.0, step(0.075, body_top));
     float column_position = facade_u * window_columns;
     float column_index = floor(column_position);
     float column_local = fract(column_position);
     float window_shape = step(0.18, column_local)
         * (1.0 - step(0.80, column_local))
         * step(0.22, floor_local)
-        * (1.0 - step(0.74, floor_local));
-    float window_seed = city_hash(
-        cell_id * 1.31 + floor_index * 7.17 + column_index * 19.23
-    );
+        * (1.0 - step(0.76, floor_local));
+    float window_seed = city_hash(cell_id * 1.31 + floor_index * 7.17 + column_index * 19.23);
     float window_fade = smoothstep(
-        0.16 + window_seed * 0.56,
-        0.32 + window_seed * 0.56,
+        0.17 + window_seed * 0.52,
+        0.33 + window_seed * 0.52,
         clamp(skyline_night, 0.0, 1.0)
     );
-    float window_mask = facade_mask
-        * window_shape
-        * step(0.08, window_seed);
-    vec3 warm_window = mix(
-        vec3(0.86, 0.43, 0.22),
-        vec3(0.91, 0.72, 0.48),
-        step(0.52, window_seed)
-    );
-    // Warm windows stay readable at night but no longer flare like bright pixels.
-    background_color = mix(
-        background_color,
-        warm_window,
-        window_mask * window_fade * 0.68
-    );
+    float window_mask = facade_mask * window_shape * step(0.08, window_seed);
+    float window_halo_mask = facade_mask
+        * step(0.12, column_local) * (1.0 - step(0.86, column_local))
+        * step(0.16, floor_local) * (1.0 - step(0.82, floor_local))
+        * step(0.12, window_seed);
+    vec3 warm_window = mix(vec3(0.90, 0.50, 0.29), vec3(0.94, 0.76, 0.54), step(0.52, window_seed));
+    // The windows glow softly rather than becoming flat, over-bright pixels.
+    background_color = mix(background_color, warm_window * 0.42,
+        window_halo_mask * window_fade * 0.16);
+    background_color = mix(background_color, warm_window,
+        window_mask * window_fade * 0.62);
 
     COLOR = background_color;
 }
@@ -867,9 +905,9 @@ void sky() {
     sky_material.set_shader_parameter("sky_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("ground_energy_multiplier", 1.0)
     sky_material.set_shader_parameter("skyline_night", 0.0)
-    sky_material.set_shader_parameter("skyline_segments", 128.0)
+    sky_material.set_shader_parameter("skyline_segments", 160.0)
     distant_city_material = sky_material
-    distant_city_building_count = 128
+    distant_city_building_count = 160
     sky.sky_material = sky_material
     # The world clock changes slowly. Incremental low-resolution radiance
     # updates avoid rebuilding the sky's lighting cubemap every rendered frame.
@@ -971,6 +1009,7 @@ func _make_terrain() -> void:
     ground_shape.shape = ground_box
     ground_body.add_child(ground_shape)
     add_child(ground_body)
+    _make_invisible_boundary_walls()
 
     var road := _surface_mat(Color("#807d73"), 0.88, "asphalt")
     # Asphalt uses a continuous diffuse response instead of the global toon
@@ -1070,6 +1109,38 @@ func _make_terrain() -> void:
                     _box(self, Vector3(cross_center_x + stripe_offset, 0.052, lane_z),
                         Vector3(0.36, 0.014, 5.75), crosswalk_material, "CrosswalkZebraEastWest")
         await get_tree().process_frame
+
+
+func _make_invisible_boundary_walls() -> void:
+    # Collision-only perimeter: the player cannot walk or fall beyond the map.
+    # Walls start slightly inside the ground edge and extend well above the player.
+    var wall_center := CITY_LIMIT - 0.42
+    var wall_height := 10.0
+    var wall_thickness := 0.84
+    var wall_specs: Array[Dictionary] = [
+        {"name": "WorldBoundary_North", "position": Vector3(0.0, 4.8, -wall_center),
+            "size": Vector3(CITY_LIMIT * 2.0 + 2.0, wall_height, wall_thickness)},
+        {"name": "WorldBoundary_South", "position": Vector3(0.0, 4.8, wall_center),
+            "size": Vector3(CITY_LIMIT * 2.0 + 2.0, wall_height, wall_thickness)},
+        {"name": "WorldBoundary_West", "position": Vector3(-wall_center, 4.8, 0.0),
+            "size": Vector3(wall_thickness, wall_height, CITY_LIMIT * 2.0 + 2.0)},
+        {"name": "WorldBoundary_East", "position": Vector3(wall_center, 4.8, 0.0),
+            "size": Vector3(wall_thickness, wall_height, CITY_LIMIT * 2.0 + 2.0)}
+    ]
+    for spec in wall_specs:
+        var wall := StaticBody3D.new()
+        wall.name = String(spec["name"])
+        wall.position = spec["position"]
+        wall.collision_layer = 1
+        wall.collision_mask = 1
+        wall.add_to_group("world_boundary_wall")
+        var shape := CollisionShape3D.new()
+        var box := BoxShape3D.new()
+        box.size = spec["size"]
+        shape.shape = box
+        wall.add_child(shape)
+        add_child(wall)
+
 
 func _make_village() -> void:
     var index := 0
@@ -1359,6 +1430,13 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         if index % 8 == 0 and side < 0.0:
             _add_world_interactable(root, front_window + Vector3(0.0, 0.0, -0.70),
                 "window", "Окно", "За стеклом кто-то двигает занавеску.")
+        if height > 3.10:
+            var upper_front := Vector3(wx, height * 0.29, -depth * 0.5 - 0.025)
+            var upper_rear := Vector3(wx, height * 0.29, depth * 0.5 + 0.025)
+            _add_detailed_window(root, upper_front, 0.74, 0.58,
+                stone, glass, shutter, -1.0, index + 2)
+            _add_detailed_window(root, upper_rear, 0.68, 0.54,
+                stone, glass, shutter, 1.0, index + 3)
 
     # Rain pipes, gutter outlets and an illuminated wall sconce.
     for side in [-1.0, 1.0]:
@@ -1366,9 +1444,13 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         pipe.top_radius = 0.045
         pipe.bottom_radius = 0.055
         pipe.height = height + 0.55
-        pipe.radial_segments = 7
+        pipe.radial_segments = 10
         _mesh(root, pipe, Vector3(side * (width * 0.5 - 0.18), height * 0.5,
             -depth * 0.5 - 0.13), metal, "RainDownpipe")
+        for strap_y in [0.62, height * 0.52, height - 0.22]:
+            _box(root, Vector3(side * (width * 0.5 - 0.18), strap_y,
+                -depth * 0.5 - 0.13), Vector3(0.14, 0.065, 0.10),
+                dark_stone, "DownpipeWallStrap")
         _box(root, Vector3(side * width * 0.27, height + 0.04, -depth * 0.5 - 0.13),
             Vector3(0.36, 0.06, 0.10), metal, "GutterOutlet")
     _create_wall_sconce(root, Vector3(-0.72, 1.85, -depth * 0.5 - 0.15), metal, window_color)
@@ -1670,13 +1752,13 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
     trunk.radial_segments = 7
     _mesh(root, trunk, Vector3(0, 1.32, 0), bark, "FacetedTrunk")
 
-    for branch_index in range(4):
-        var angle: float = float(branch_index) * TAU / 4.0 + float(variant % 5) * 0.18
+    for branch_index in range(6):
+        var angle: float = float(branch_index) * TAU / 6.0 + float(variant % 5) * 0.18
         var branch := CylinderMesh.new()
         branch.top_radius = 0.045
         branch.bottom_radius = 0.095
         branch.height = 1.05
-        branch.radial_segments = 6
+        branch.radial_segments = 8
         var branch_node := _mesh(root, branch,
             Vector3(cos(angle) * 0.36, 2.10, sin(angle) * 0.36),
             branch_bark, "Branch")
@@ -1687,15 +1769,15 @@ func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void
         Color("#31573b"), Color("#406b43"), Color("#557a48"),
         Color("#6b874d"), Color("#3a6247")
     ]
-    for cluster in range(7):
-        var angle: float = float(cluster) * TAU / 7.0 + float(variant % 3) * 0.22
-        var radius: float = 0.62 if cluster < 6 else 0.0
-        var crown_y: float = 2.75 + (0.55 if cluster % 2 == 0 else 0.0)
+    for cluster in range(9):
+        var angle: float = float(cluster) * TAU / 8.0 + float(variant % 3) * 0.22
+        var radius: float = 0.64 if cluster < 8 else 0.0
+        var crown_y: float = 2.72 + (0.42 if cluster % 3 == 0 else 0.0)
         var leaves := SphereMesh.new()
-        leaves.radius = 0.92 if cluster == 6 else 0.72
-        leaves.height = 1.35 if cluster == 6 else 1.12
-        leaves.radial_segments = 8
-        leaves.rings = 5
+        leaves.radius = 0.78 if cluster == 8 else 0.56
+        leaves.height = 1.22 if cluster == 8 else 0.94
+        leaves.radial_segments = 10
+        leaves.rings = 6
         var crown := _mesh(root, leaves,
             Vector3(cos(angle) * radius, crown_y, sin(angle) * radius),
             _mat(leaf_palette[(variant + cluster) % leaf_palette.size()]), "LeafCluster")
@@ -1770,31 +1852,85 @@ func _make_lamps() -> void:
         pole.top_radius = 0.055
         pole.bottom_radius = 0.105
         pole.height = 2.65
-        pole.radial_segments = 7
+        pole.radial_segments = 10
         _preserve_lod_critical_mesh(_mesh(post, pole, Vector3(0, 1.62, 0), metal, "LampPole"), "street_light_support")
 
         var arm := CylinderMesh.new()
         arm.top_radius = 0.045
         arm.bottom_radius = 0.065
         arm.height = 0.78
-        arm.radial_segments = 6
+        arm.radial_segments = 8
         var arm_node := _mesh(post, arm, Vector3(0.28, 3.05, 0), metal, "LampArm")
         _preserve_lod_critical_mesh(arm_node, "street_light_support")
         arm_node.rotation.z = -PI * 0.5
 
+        # A diagonal steel brace, collars and a framed lantern make the pole read
+        # as a complete street fixture rather than a bare cylinder.
+        var arm_brace := CylinderMesh.new()
+        arm_brace.top_radius = 0.025
+        arm_brace.bottom_radius = 0.040
+        arm_brace.height = 0.62
+        arm_brace.radial_segments = 8
+        var brace_node := _mesh(post, arm_brace, Vector3(0.29, 2.86, 0.0), metal_edge, "LampArmBrace")
+        brace_node.rotation.z = -0.72
+        _preserve_lod_critical_mesh(brace_node, "street_light_support")
+
+        var lower_collar := CylinderMesh.new()
+        lower_collar.top_radius = 0.13
+        lower_collar.bottom_radius = 0.13
+        lower_collar.height = 0.09
+        lower_collar.radial_segments = 10
+        _preserve_lod_critical_mesh(_mesh(post, lower_collar,
+            Vector3(0.0, 0.34, 0.0), metal_edge, "LampBaseCollar"), "street_light_support")
+        var upper_collar := CylinderMesh.new()
+        upper_collar.top_radius = 0.085
+        upper_collar.bottom_radius = 0.085
+        upper_collar.height = 0.07
+        upper_collar.radial_segments = 10
+        _preserve_lod_critical_mesh(_mesh(post, upper_collar,
+            Vector3(0.0, 2.84, 0.0), metal_edge, "LampNeckCollar"), "street_light_support")
+
         var lantern := _box(post, Vector3(0.64, 3.02, 0), Vector3(0.30, 0.36, 0.28), glass, "LanternGlass")
         lantern.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        for sx in [-1.0, 1.0]:
+            for sz in [-1.0, 1.0]:
+                _preserve_lod_critical_mesh(_box(post,
+                    Vector3(0.64 + sx * 0.145, 3.02, sz * 0.135),
+                    Vector3(0.035, 0.37, 0.035), metal_edge, "LanternCornerFrame"),
+                    "street_light_support")
+        _preserve_lod_critical_mesh(_box(post, Vector3(0.64, 2.83, 0),
+            Vector3(0.38, 0.055, 0.34), metal_edge, "LanternLowerFrame"),
+            "street_light_support")
+        _preserve_lod_critical_mesh(_box(post, Vector3(0.64, 3.22, 0),
+            Vector3(0.40, 0.065, 0.36), metal_edge, "LanternUpperFrame"),
+            "street_light_support")
+        var bulb_core := SphereMesh.new()
+        bulb_core.radius = 0.085
+        bulb_core.height = 0.17
+        bulb_core.radial_segments = 10
+        bulb_core.rings = 6
+        _preserve_lod_critical_mesh(_mesh(post, bulb_core,
+            Vector3(0.64, 3.02, 0.0), glass, "LanternBulbCore"),
+            "street_light_support")
+
         var canopy := CylinderMesh.new()
         canopy.top_radius = 0.02
         canopy.bottom_radius = 0.24
         canopy.height = 0.16
-        canopy.radial_segments = 7
+        canopy.radial_segments = 10
         _preserve_lod_critical_mesh(_mesh(post, canopy, Vector3(0.64, 3.28, 0), metal_edge, "LanternCap"), "street_light_support")
+        var finial := SphereMesh.new()
+        finial.radius = 0.055
+        finial.height = 0.11
+        _preserve_lod_critical_mesh(_mesh(post, finial,
+            Vector3(0.64, 3.39, 0), metal_edge, "LanternFinial"),
+            "street_light_support")
 
         var light := OmniLight3D.new()
         light.position = Vector3(0.64, 3.02, 0.0)
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
+        light.light_cull_mask = 1
         light.omni_range = 10.0
         light.omni_attenuation = 1.28
         light.light_specular = 0.24
@@ -1810,6 +1946,58 @@ func _make_lamps() -> void:
         if (i + 1) % 12 == 0 or i == lamp_specs.size() - 1:
             _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(i + 1) / float(lamp_specs.size()))
             await get_tree().process_frame
+
+    _create_streetlamp_ground_pools(lamp_specs)
+
+
+func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
+    # One additive MultiMesh projects a soft night pool beneath every lamp.
+    # This lights all streets without submitting 224 real-time OmniLights.
+    var pool_shader := Shader.new()
+    pool_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform float night_amount = 0.0;
+
+void fragment() {
+    vec2 centered_uv = UV * 2.0 - vec2(1.0);
+    float radial_distance = length(centered_uv);
+    float core = 1.0 - smoothstep(0.02, 0.48, radial_distance);
+    float spill = 1.0 - smoothstep(0.18, 1.0, radial_distance);
+    float radial_falloff = clamp(core * 0.10 + spill * 0.13, 0.0, 0.23);
+    ALBEDO = vec3(1.0, 0.62, 0.34);
+    ALPHA = radial_falloff * night_amount;
+}
+"""
+    streetlamp_pool_material = ShaderMaterial.new()
+    streetlamp_pool_material.shader = pool_shader
+    streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
+
+    var pool_mesh := PlaneMesh.new()
+    pool_mesh.size = Vector2(7.2, 7.2)
+    var multi := MultiMesh.new()
+    multi.transform_format = MultiMesh.TRANSFORM_3D
+    multi.mesh = pool_mesh
+    multi.instance_count = lamp_specs.size()
+    for i in lamp_specs.size():
+        var p: Vector2 = lamp_specs[i]["position"]
+        multi.set_instance_transform(i, Transform3D(
+            Basis.IDENTITY,
+            Vector3(p.x, 0.155, p.y)
+        ))
+
+    streetlamp_pool_instance = MultiMeshInstance3D.new()
+    streetlamp_pool_instance.name = "StreetLampGroundGlowPools"
+    streetlamp_pool_instance.multimesh = multi
+    streetlamp_pool_instance.material_override = streetlamp_pool_material
+    streetlamp_pool_instance.layers = 1
+    streetlamp_pool_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    streetlamp_pool_instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    streetlamp_pool_instance.extra_cull_margin = 4.0
+    add_child(streetlamp_pool_instance)
+    streetlamp_pool_count = multi.instance_count
+
 
 func _make_traffic_lights() -> void:
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
@@ -2466,6 +2654,8 @@ func _update_sun(delta: float) -> void:
         light.light_energy = source_energy * night if distance_to_player <= active_accent_distance + 0.01 else 0.0
     if lamp_glow_material != null:
         lamp_glow_material.emission_energy_multiplier = night * 3.8
+    if streetlamp_pool_material != null:
+        streetlamp_pool_material.set_shader_parameter("night_amount", night)
     for window_material in window_glow_materials:
         window_material.emission_energy_multiplier = lerpf(0.10, 2.8, night)
     for sign_material in sign_glow_materials:

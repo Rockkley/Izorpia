@@ -109,6 +109,10 @@ func _run() -> void:
         push_error("The map placement audit did not include enough actual world props.")
         quit(1)
         return
+    if int(layout_audit.get("vehicle_count", 0)) < 8:
+        push_error("The map placement audit did not include the expected parking/ambulance vehicles.")
+        quit(1)
+        return
     var light_supports: int = world.get_tree().get_nodes_in_group("street_light_support").size()
     var signal_supports: int = world.get_tree().get_nodes_in_group("traffic_light_support").size()
     if light_supports < 40 or signal_supports < 20:

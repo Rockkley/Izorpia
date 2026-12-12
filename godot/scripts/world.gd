@@ -1064,8 +1064,21 @@ func _build_park(center: Vector2) -> void:
                 continue
             if absf(x) == 9.0 and absf(z) == 9.0:
                 continue
+            var tree_world_position := Vector3(center.x + x, 0.0, center.y + z)
+            if _is_park_path_overlap(tree_world_position, Vector2(3.0, 3.0), 0.10):
+                continue
+            if _is_park_flowerbed_overlap(tree_world_position, Vector2(3.0, 3.0), 0.10):
+                continue
             _create_tree_model(root, Vector3(x, 0.0, z), tree_index)
             tree_index += 1
+    for extra_position in [
+        Vector2(-8.0, -22.0), Vector2(8.0, -22.0),
+        Vector2(-8.0, 22.0), Vector2(8.0, 22.0),
+        Vector2(-12.0, -23.0), Vector2(12.0, -23.0),
+        Vector2(-12.0, 23.0), Vector2(12.0, 23.0)
+    ]:
+        _create_tree_model(root, Vector3(extra_position.x, 0.0, extra_position.y), tree_index)
+        tree_index += 1
     var border_stone := _mat(Color("#888477"), 0.95)
     var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
     for side in [-1.0, 1.0]:
@@ -2246,6 +2259,21 @@ func _intervals_overlap(a_min: float, a_max: float, b_min: float, b_max: float) 
     return a_max >= b_min and b_max >= a_min
 
 
+func _is_park_flowerbed_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.10) -> bool:
+    var local_x := position.x - 54.0
+    var local_z := position.z - 54.0
+    var half_x := footprint.x * 0.5 + clearance
+    var half_z := footprint.y * 0.5 + clearance
+    for side in [-1.0, 1.0]:
+        for offset in [-20.0, -10.0, 10.0, 20.0]:
+            var bed_center := Vector2(side * 23.0, offset)
+            var overlaps_x := absf(local_x - bed_center.x) <= half_x + 1.20
+            var overlaps_z := absf(local_z - bed_center.y) <= half_z + 1.90
+            if overlaps_x and overlaps_z:
+                return true
+    return false
+
+
 func _is_park_path_overlap(position: Vector3, footprint: Vector2, clearance: float = 0.12) -> bool:
     var local_x := position.x - 54.0
     var local_z := position.z - 54.0
@@ -2350,6 +2378,8 @@ func get_level_layout_audit() -> Dictionary:
                 and tree_position.z >= 24.0 and tree_position.z <= 84.0:
             if _is_park_path_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
                 violations.append("%s blocks a park path or plaza" % tree_root.name)
+            if _is_park_flowerbed_overlap(tree_position, Vector2(3.0, 3.0), 0.10):
+                violations.append("%s overlaps a park flowerbed" % tree_root.name)
 
     return {
         "valid": violations.is_empty(),

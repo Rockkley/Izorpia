@@ -66,10 +66,10 @@ var post_effect_layer: MeshInstance3D
 var post_effect_material: ShaderMaterial
 var camera_attributes: CameraAttributesPractical
 var diagnostics_logger: Node
-var distant_city_material: StandardMaterial3D
+var distant_city_material: ShaderMaterial
 var distant_city_building_count := 0
 var distant_skyline_radius := 0.0
-var distant_skyline_root: Node3D
+var distant_skyline_root: DistantCityPanorama
 var lamp_bulb_count := 0
 var streetlamp_pool_count := 0
 var streetlamp_pool_material: ShaderMaterial
@@ -1901,159 +1901,24 @@ func _make_trees() -> void:
 
 
 func _make_distant_skyline() -> void:
-    const BUILDING_COUNT := 144
-    const TREE_COUNT := 36
-    const HORIZON_RADIUS := 42.0
-    distant_skyline_root = Node3D.new()
-    distant_skyline_root.name = "DistantSkyline360"
-    distant_skyline_root.add_to_group("distant_skyline")
-    distant_skyline_root.position = Vector3(player.global_position.x, 0.0, player.global_position.z)
-    distant_skyline_radius = HORIZON_RADIUS
-    distant_skyline_root.set_meta("horizon_radius", HORIZON_RADIUS)
+    distant_skyline_root = DistantCityPanorama.new()
+    distant_skyline_root.build(player.global_position, 42.0)
     add_child(distant_skyline_root)
-    var body_mesh := BoxMesh.new()
-    body_mesh.size = Vector3.ONE
-    var bodies := MultiMesh.new()
-    bodies.transform_format = MultiMesh.TRANSFORM_3D
-    bodies.use_colors = true
-    bodies.mesh = body_mesh
-    bodies.instance_count = BUILDING_COUNT
-    var body_material := StandardMaterial3D.new()
-    body_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    body_material.vertex_color_use_as_albedo = true
-    body_material.roughness = 1.0
-    body_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    distant_city_material = body_material
-    var roof_mesh := BoxMesh.new()
-    roof_mesh.size = Vector3.ONE
-    var roofs := MultiMesh.new()
-    roofs.transform_format = MultiMesh.TRANSFORM_3D
-    roofs.use_colors = true
-    roofs.mesh = roof_mesh
-    roofs.instance_count = BUILDING_COUNT
-    var roof_material := StandardMaterial3D.new()
-    roof_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    roof_material.vertex_color_use_as_albedo = true
-    roof_material.roughness = 1.0
-    roof_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    var window_mesh := BoxMesh.new()
-    window_mesh.size = Vector3.ONE
-    var windows := MultiMesh.new()
-    windows.transform_format = MultiMesh.TRANSFORM_3D
-    windows.use_colors = true
-    windows.mesh = window_mesh
-    windows.instance_count = BUILDING_COUNT * 4
-    var window_material := StandardMaterial3D.new()
-    window_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    window_material.vertex_color_use_as_albedo = true
-    window_material.emission_enabled = true
-    window_material.emission = Color("#b47b4b")
-    window_material.emission_energy_multiplier = 0.42
-    var facades: Array[Color] = [Color("#907b68"), Color("#a28b71"), Color("#887d6f"),
-        Color("#8f6c57"), Color("#768577"), Color("#b09a7b"), Color("#7c7b72"), Color("#a17b66")]
-    var roof_colors: Array[Color] = [Color("#493a32"), Color("#5a493d"), Color("#625b50"),
-        Color("#69483a"), Color("#4d5551")]
-    for i in range(BUILDING_COUNT):
-        var angle := TAU * float(i) / float(BUILDING_COUNT)
-        var random_value := fposmod(absf(sin(float(i) * 12.9898) * 43758.5453), 1.0)
-        var width := 3.3 + random_value * 2.0
-        var depth := 2.4 + absf(sin(float(i) * 5.381)) * 1.8
-        var height := 6.0 + absf(cos(float(i) * 7.13)) * 5.6
-        var radius := HORIZON_RADIUS + sin(float(i) * 2.17) * 2.5
-        var yaw := PI * 0.5 - angle
-        var rotation_basis := Basis(Vector3.UP, yaw)
-        var building_position := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
-        bodies.set_instance_transform(i, Transform3D(rotation_basis.scaled(Vector3(width, height, depth)),
-            building_position + Vector3(0.0, height * 0.5, 0.0)))
-        bodies.set_instance_color(i, facades[i % facades.size()])
-        roofs.set_instance_transform(i, Transform3D(rotation_basis.scaled(Vector3(width + 0.34, 0.36, depth + 0.34)),
-            building_position + Vector3(0.0, height + 0.18, 0.0)))
-        roofs.set_instance_color(i, roof_colors[(i * 3) % roof_colors.size()])
-        for row in range(2):
-            for column in range(2):
-                var local_x := (float(column) - 0.5) * width * 0.48
-                var local_y := height * (0.34 if row == 0 else 0.72)
-                var local_pos := Vector3(local_x, local_y, -depth * 0.5 - 0.055)
-                var window_index := i * 4 + row * 2 + column
-                windows.set_instance_transform(window_index, Transform3D(
-                    rotation_basis.scaled(Vector3(0.46, 0.56, 0.07)),
-                    building_position + rotation_basis * local_pos))
-                var lit := (i + row * 3 + column * 7) % 5 == 0
-                windows.set_instance_color(window_index, Color("#f0bd78") if lit else Color("#30434a"))
-    var bounds := AABB(Vector3(-78.0, -2.0, -78.0), Vector3(156.0, 28.0, 156.0))
-    bodies.custom_aabb = bounds
-    roofs.custom_aabb = bounds
-    windows.custom_aabb = bounds
-    _add_skyline_multimesh(distant_skyline_root, "BuildingBodies", bodies, body_material)
-    _add_skyline_multimesh(distant_skyline_root, "BuildingRoofs", roofs, roof_material)
-    _add_skyline_multimesh(distant_skyline_root, "BuildingWindows", windows, window_material)
-    var crown_mesh := SphereMesh.new()
-    crown_mesh.radius = 0.85
-    crown_mesh.height = 1.65
-    crown_mesh.radial_segments = 8
-    crown_mesh.rings = 5
-    var crowns := MultiMesh.new()
-    crowns.transform_format = MultiMesh.TRANSFORM_3D
-    crowns.use_colors = true
-    crowns.mesh = crown_mesh
-    crowns.instance_count = TREE_COUNT
-    var crown_material := StandardMaterial3D.new()
-    crown_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    crown_material.vertex_color_use_as_albedo = true
-    crown_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    var trunk_mesh := CylinderMesh.new()
-    trunk_mesh.top_radius = 0.10
-    trunk_mesh.bottom_radius = 0.17
-    trunk_mesh.height = 1.0
-    trunk_mesh.radial_segments = 6
-    var trunks := MultiMesh.new()
-    trunks.transform_format = MultiMesh.TRANSFORM_3D
-    trunks.use_colors = true
-    trunks.mesh = trunk_mesh
-    trunks.instance_count = TREE_COUNT
-    var trunk_material := StandardMaterial3D.new()
-    trunk_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    trunk_material.vertex_color_use_as_albedo = true
-    var tree_colors: Array[Color] = [Color("#35583b"), Color("#466b42"), Color("#5c7749"), Color("#334e3d")]
-    for i in range(TREE_COUNT):
-        var angle := TAU * (float(i) + 0.45) / float(TREE_COUNT)
-        var radius := HORIZON_RADIUS + 2.6 + sin(float(i) * 3.91) * 1.2
-        var position := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
-        crowns.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(2.3, 2.6 + float(i % 3) * 0.25, 2.1)),
-            position + Vector3(0.0, 3.5, 0.0)))
-        crowns.set_instance_color(i, tree_colors[i % tree_colors.size()])
-        trunks.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 2.8, 1.0)),
-            position + Vector3(0.0, 1.4, 0.0)))
-        trunks.set_instance_color(i, Color("#5c4430"))
-    crowns.custom_aabb = bounds
-    trunks.custom_aabb = bounds
-    _add_skyline_multimesh(distant_skyline_root, "TreeCrowns", crowns, crown_material)
-    _add_skyline_multimesh(distant_skyline_root, "TreeTrunks", trunks, trunk_material)
-    distant_city_building_count = BUILDING_COUNT
-    print("DISTANT_SKYLINE_360 buildings=%d trees=%d ring_radius=%.1f" % [BUILDING_COUNT, TREE_COUNT, HORIZON_RADIUS])
-
-
-func _add_skyline_multimesh(parent: Node3D, node_name: String, multi: MultiMesh, material: Material) -> void:
-    var instance := MultiMeshInstance3D.new()
-    instance.name = node_name
-    instance.multimesh = multi
-    instance.material_override = material
-    instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-    instance.layers = 1
-    instance.extra_cull_margin = 80.0
-    parent.add_child(instance)
+    distant_skyline_root.set_day_night(0.0, 0.0)
+    distant_city_material = distant_skyline_root.get_palette_material()
+    distant_city_building_count = distant_skyline_root.building_count
+    distant_skyline_radius = distant_skyline_root.horizon_radius
+    print("DISTANT_SKYLINE_360 buildings=%d trees=%d hills=%d ring_radius=%.1f" % [
+        distant_skyline_root.building_count,
+        distant_skyline_root.tree_count,
+        distant_skyline_root.hill_count,
+        distant_skyline_root.horizon_radius
+    ])
 
 
 func _update_distant_skyline() -> void:
-    if not is_instance_valid(distant_skyline_root) or player == null:
-        return
-    var target := Vector3(player.global_position.x, 0.0, player.global_position.z)
-    if distant_skyline_root.position.distance_to(target) > 0.15:
-        distant_skyline_root.position = target
-
-
-
+    if is_instance_valid(distant_skyline_root) and player != null:
+        distant_skyline_root.follow_player(player.global_position)
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
@@ -2812,6 +2677,8 @@ func _update_sun(delta: float) -> void:
     daylight_level = daylight
     var twilight: float = 1.0 - clampf(absf(elevation) / 0.48, 0.0, 1.0)
     var night: float = 1.0 - daylight
+    if is_instance_valid(distant_skyline_root):
+        distant_skyline_root.set_day_night(twilight, night)
     player.set_world_illumination(daylight)
 
     var day_top := Color("#466d8b")

@@ -2031,7 +2031,7 @@ func _make_lamps() -> void:
         light.light_energy = 0.0
         light.visible = false
         light.light_cull_mask = 1
-        light.omni_range = 22.0
+        light.omni_range = 26.0
         light.omni_attenuation = 1.0
         light.light_specular = 0.90
         light.shadow_enabled = false

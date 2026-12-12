@@ -1,3 +1,12 @@
+## 1.10.4 — richer skyline, connected chimneys and complete street-lamp coverage
+
+- Rebuilt the 360-degree skyline with four building-height families, more varied widths, roof profiles, facade palettes, balcony bands, rooftop rooms/tanks and antennas. Reduced the night-window blend so the distant glow is softer and less glaring.
+- Recalculated every chimney from the actual roof surface for flat, gabled and shed roofs. Stack, cap and opening now share a continuous vertical axis; runtime checks measure roof contact and cap gaps on the generated house population.
+- All 224 street-lamp lanterns now use a common night-emission material and visibly switch on across the city instead of appearing to activate only near the player. The nearby dynamic-light budget is raised from four to sixteen OmniLights to improve actual ground illumination without enabling hundreds of real-time lights on mobile.
+- Added a subtle breathing-like idle shift to the character sprite. The flashlight source now follows a hand-side anchor computed in the active camera basis, so it remains aligned with the visible hand when the billboard/camera turns.
+- Expanded runtime smoke tests for skyline variety and brightness, chimney integrity, all 224 lamps, the mobile local-light budget, idle sway and flashlight hand placement.
+- Android prototype version 1.10.4 (version code 38). Actual visual balance and handset performance still require a device playtest.
+
 ## 1.10.3 — expose the city horizon in the default camera view
 
 - Reduced the default camera pitch from 25° to 16°. The orthographic/perspective view now includes a real strip of sky above the city instead of aiming entirely below the horizon; camera distance and zoom are unchanged.

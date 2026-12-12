@@ -414,14 +414,26 @@ func _run() -> void:
     var skyline_bodies := skyline_root.get_node_or_null("BuildingBodies") as MultiMeshInstance3D
     var skyline_roofs := skyline_root.get_node_or_null("BuildingRoofs") as MultiMeshInstance3D
     var skyline_windows := skyline_root.get_node_or_null("BuildingWindows") as MultiMeshInstance3D
+    var skyline_doors := skyline_root.get_node_or_null("BuildingDoors") as MultiMeshInstance3D
+    var skyline_balconies := skyline_root.get_node_or_null("BuildingBalconies") as MultiMeshInstance3D
+    var skyline_cornices := skyline_root.get_node_or_null("BuildingCornices") as MultiMeshInstance3D
+    var skyline_chimneys := skyline_root.get_node_or_null("BuildingChimneys") as MultiMeshInstance3D
     var skyline_crowns := skyline_root.get_node_or_null("TreeCrowns") as MultiMeshInstance3D
     var skyline_trunks := skyline_root.get_node_or_null("TreeTrunks") as MultiMeshInstance3D
-    if skyline_bodies == null or skyline_roofs == null or skyline_windows == null or skyline_crowns == null or skyline_trunks == null:
-        push_error("One or more real skyline geometry batches are missing.")
+    if skyline_bodies == null or skyline_roofs == null or skyline_windows == null or skyline_doors == null or skyline_balconies == null or skyline_cornices == null or skyline_chimneys == null or skyline_crowns == null or skyline_trunks == null:
+        push_error("One or more new low-rise skyline geometry batches are missing.")
+        quit(1)
+        return
+    if float(skyline_root.get_meta("low_rise_max_height", 99.0)) > 6.36 or float(skyline_root.get_meta("low_rise_min_height", 0.0)) < 3.6:
+        push_error("Distant neighbourhood buildings are not within the intended low-rise height range.")
         quit(1)
         return
     if skyline_bodies.multimesh.instance_count != 144 or skyline_roofs.multimesh.instance_count != 144 or skyline_windows.multimesh.instance_count != 576:
         push_error("Distant skyline batch counts do not contain all facade/roof/window geometry.")
+        quit(1)
+        return
+    if skyline_doors.multimesh.instance_count != 144 or skyline_balconies.multimesh.instance_count != 72 or skyline_cornices.multimesh.instance_count != 144 or skyline_chimneys.multimesh.instance_count != 48:
+        push_error("The redesigned low-rise skyline is missing facade details and architectural variety.")
         quit(1)
         return
     if skyline_crowns.multimesh.instance_count != 36 or skyline_trunks.multimesh.instance_count != 36:

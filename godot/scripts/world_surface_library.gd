@@ -259,8 +259,13 @@ func make_roof_surface_material(color: Color) -> StandardMaterial3D:
         return _surface_material_cache[key] as StandardMaterial3D
     # A roof is a specialized material. Never mutate the shared generic-material
     # cache: other geometry may still hold the cached object by reference.
-    var material := (make_material(color, 0.88) as StandardMaterial3D).duplicate() as StandardMaterial3D
+    var generic_material := make_material(color, 0.88)
+    var generic_texture := generic_material.albedo_texture
+    var material := (generic_material.duplicate() as StandardMaterial3D)
     _apply_surface_texture(material, "terracotta")
+    # Guard the cache boundary explicitly. The generic copy must retain its
+    # original texture even after the specialized roof material is prepared.
+    assert(generic_material.albedo_texture == generic_texture)
     _surface_material_cache[key] = material
     return material
 

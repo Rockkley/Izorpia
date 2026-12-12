@@ -1,3 +1,13 @@
+## 1.11.7 — restore surface lighting, house textures, detail and seating rules
+
+- Restored the player's flashlight and soft-fill to their established 1.11.5 values. Range, energy, cone width and specular are no longer increased to compensate for missing surface illumination.
+- Fixed generic detail materials: the shared pixel-art texture is generated during surface-library initialization before house trim, door frames, window surrounds and other small props are created.
+- Restored the dedicated roof UV mapping for terracotta. Roofs use the terracotta atlas tile with authored UV repetition; facade walls keep their world-triplanar plaster/brick mapping.
+- Reworked ground receiver profiles around per-pixel Lambert diffuse lighting with restrained, surface-appropriate specular response. Grass uses flat receiver normals; asphalt, paving, kerbs, lane markings and zebra stripes are explicitly registered and retain their light-receiver groups after static batching.
+- Removed automatically generated benches from residential house frontages. Benches are now created only in the public park and checked for park bounds, path/plaza, flowerbed and playground clearance.
+- Delayed LOD selection to retain visible architectural and street details for longer, without changing the world chunk size or mobile batch-count budget.
+- Expanded runtime checks for the restored flashlight baseline, generic and facade textures, roof UV mapping, merged lane/crosswalk receivers, house detail models and park-only benches.
+
 ## 1.11.6 — independent paving texture and stronger mobile surface lighting
 
 - Removed the unverified lower-right atlas quadrant from the sidewalk material path. Paving now always uses its dedicated generated grey slab texture with explicit joints; tests sample its pixels and reject a roof-coloured or grass-coloured replacement.

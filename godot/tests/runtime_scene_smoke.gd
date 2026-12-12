@@ -70,8 +70,8 @@ func _run() -> void:
         quit(1)
         return
 
-    if root.mesh_lod_threshold < 6.0:
-        push_error("Mobile viewport LOD threshold is too conservative.")
+    if absf(root.mesh_lod_threshold - 6.0) > 0.001:
+        push_error("Mobile LOD now switches later to retain visible house and street detail.")
         quit(1)
         return
 
@@ -82,18 +82,19 @@ func _run() -> void:
         return
 
     var interactables: int = world.get_tree().get_nodes_in_group("world_interactable").size()
-    var benches: int = world.get_tree().get_nodes_in_group("street_bench").size()
+    var street_benches: int = world.get_tree().get_nodes_in_group("street_bench").size()
+    var park_benches: int = world.get_tree().get_nodes_in_group("park_bench").size()
     var bins: int = world.get_tree().get_nodes_in_group("street_bin").size()
     var mailboxes: int = world.get_tree().get_nodes_in_group("street_mailbox").size()
     var hydrants: int = world.get_tree().get_nodes_in_group("street_hydrant").size()
     var newspapers: int = world.get_tree().get_nodes_in_group("street_newspaper_box").size()
     var bike_racks: int = world.get_tree().get_nodes_in_group("street_bike_rack").size()
-    if interactables < 70 or benches < 8 or bins < 12 or mailboxes < 12 or hydrants < 6 or newspapers < 5 or bike_racks < 4:
-        push_error("Street prop/interactable budget not met: targets=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d" % [interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks])
+    if interactables < 70 or street_benches != 0 or park_benches != 16 or bins < 12 or mailboxes < 12 or hydrants < 6 or newspapers < 5 or bike_racks < 4:
+        push_error("Street prop/interactable budget or park-only seating policy failed: targets=%d street_benches=%d park_benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d" % [interactables, street_benches, park_benches, bins, mailboxes, hydrants, newspapers, bike_racks])
         quit(1)
         return
 
-    for group_name in ["street_bench", "street_bin", "street_mailbox", "street_hydrant", "street_newspaper_box", "street_bike_rack"]:
+    for group_name in ["street_bin", "street_mailbox", "street_hydrant", "street_newspaper_box", "street_bike_rack"]:
         for prop in world.get_tree().get_nodes_in_group(group_name):
             if prop.get_meta("placement_category", "park") == "street"                     and world.call("_is_near_road_or_sidewalk", prop.global_position, 0.15):
                 push_error("Street furniture overlaps sidewalk clearance: " + group_name)
@@ -131,6 +132,13 @@ func _run() -> void:
         quit(1)
         return
     for house in city_houses:
+        var house_meshes := house.find_children("*", "MeshInstance3D", true, false)
+        var house_roofs := house.find_children("*Roof*", "MeshInstance3D", true, false)
+        var house_windows := house.find_children("*Window*", "MeshInstance3D", true, false)
+        if house_meshes.size() < 30 or house_roofs.is_empty() or house_windows.is_empty() or house.find_child("FrontCornice", true, false) == null or house.find_child("RainDownpipe", true, false) == null or house.find_child("GarageDoorLeaf", true, false) == null:
+            push_error("A generated house is missing facade/roof/window/gutter/garage details: " + house.name)
+            quit(1)
+            return
         var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))
         var cap_gap: float = float(house.get_meta("chimney_cap_gap", 1.0))
         var opening_above_cap: bool = bool(house.get_meta("chimney_opening_above_cap", false))
@@ -281,8 +289,8 @@ func _run() -> void:
         push_error("City grass albedo is too dark for the flashlight diffuse response.")
         quit(1)
         return
-    if asphalt_material.roughness > 0.70 or asphalt_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
-        push_error("Road asphalt must retain visible specular response to the flashlight and street lamps.")
+    if asphalt_material.roughness < 0.60 or asphalt_material.get_specular() > 0.55 or asphalt_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
+        push_error("Road asphalt must keep a diffuse receiver response without an exaggerated specular boost.")
         quit(1)
         return
 
@@ -316,8 +324,8 @@ func _run() -> void:
             push_error("Surface does not use per-pixel Lambert direct lighting: " + surface_name)
             quit(1)
             return
-        if int(surface_profile.get("specular_mode", -1)) == BaseMaterial3D.SPECULAR_DISABLED or float(surface_profile.get("specular", 0.0)) < 0.65:
-            push_error("Surface does not receive specular light from the flashlight and lamps: " + surface_name)
+        if int(surface_profile.get("specular_mode", -1)) == BaseMaterial3D.SPECULAR_DISABLED or float(surface_profile.get("specular", 0.0)) < 0.10 or float(surface_profile.get("specular", 0.0)) > 0.55:
+            push_error("Surface has no specular response or an excessive specular boost: " + surface_name)
             quit(1)
             return
     var road_profile: Dictionary = surface_lighting_report.get("road", {})
@@ -326,19 +334,19 @@ func _run() -> void:
         push_error("Road and sidewalk must keep flat receiver normals for stable flashlight response.")
         quit(1)
         return
-    for surface_group in ["surface_road", "surface_sidewalk"]:
+    for surface_group in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk"]:
         for surface_node in world.get_tree().get_nodes_in_group(surface_group):
             var surface_mesh := surface_node as MeshInstance3D
             if surface_mesh == null or surface_mesh.layers != 1:
                 push_error("A road/sidewalk mesh is outside the flashlight render layer.")
                 quit(1)
                 return
-    if flashlight.light_energy < 4.0 or flashlight.spot_range < 11.5 or flashlight.spot_angle < 35.0 or flashlight.light_specular < 0.90:
-        push_error("Player flashlight core is below the visible world-surface illumination target.")
+    if absf(flashlight.light_energy - 2.9) > 0.001 or absf(flashlight.spot_range - 9.0) > 0.001 or absf(flashlight.spot_angle - 26.0) > 0.001 or absf(flashlight.light_specular - 0.48) > 0.001:
+        push_error("Player flashlight was changed from its established 2.9 / 9 m / 26 degree baseline.")
         quit(1)
         return
-    if flashlight_fill.light_energy < 1.0 or flashlight_fill.spot_range < 12.0 or flashlight_fill.spot_angle < 55.0 or flashlight_fill.light_specular < 0.65:
-        push_error("Player flashlight soft-fill is below the visible world-surface illumination target.")
+    if absf(flashlight_fill.light_energy - 0.58) > 0.001 or absf(flashlight_fill.spot_range - 9.5) > 0.001 or absf(flashlight_fill.spot_angle - 42.0) > 0.001 or absf(flashlight_fill.light_specular - 0.24) > 0.001:
+        push_error("Player flashlight soft fill was changed from its established baseline.")
         quit(1)
         return
     var surface_library := world.get("surface_library") as WorldSurfaceLibrary
@@ -347,7 +355,16 @@ func _run() -> void:
         quit(1)
         return
     var surface_textures: Dictionary = surface_library.surface_textures
-    for required_texture in ["paving", "terracotta"]:
+    if surface_library.pixel_art_texture == null:
+        push_error("The shared pixel-art texture for architectural details was not regenerated.")
+        quit(1)
+        return
+    var generic_detail_material := surface_library.make_material(Color("#c9b99a"), 0.94)
+    if generic_detail_material.albedo_texture != surface_library.pixel_art_texture:
+        push_error("Generic house trim/details lost their shared texture.")
+        quit(1)
+        return
+    for required_texture in ["paving", "terracotta", "plaster", "grass", "brick", "asphalt"]:
         if not surface_textures.has(required_texture) or surface_textures[required_texture] == null:
             push_error("A required atlas-backed surface texture is missing: " + required_texture)
             quit(1)
@@ -384,6 +401,8 @@ func _run() -> void:
 
     var merged_road_texture_verified := false
     var merged_sidewalk_texture_verified := false
+    var merged_marking_verified := false
+    var merged_crosswalk_verified := false
     for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch as MeshInstance3D
         var batch_material := batch_mesh.material_override as StandardMaterial3D
@@ -401,8 +420,20 @@ func _run() -> void:
                 quit(1)
                 return
             merged_sidewalk_texture_verified = true
-    if not merged_road_texture_verified or not merged_sidewalk_texture_verified:
-        push_error("Post-merge road/sidewalk material provenance could not be verified.")
+        if batch_mesh.is_in_group("surface_road_marking"):
+            if batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+                push_error("Merged road markings lost their per-pixel diffuse receiver material.")
+                quit(1)
+                return
+            merged_marking_verified = true
+        if batch_mesh.is_in_group("surface_crosswalk"):
+            if batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+                push_error("Merged crosswalks lost their per-pixel diffuse receiver material.")
+                quit(1)
+                return
+            merged_crosswalk_verified = true
+    if not merged_road_texture_verified or not merged_sidewalk_texture_verified or not merged_marking_verified or not merged_crosswalk_verified:
+        push_error("Post-merge road, sidewalk, lane-marking and crosswalk material provenance could not be verified.")
         quit(1)
         return
 
@@ -658,8 +689,12 @@ func _run() -> void:
         return
     var test_roof := world.call("_roof_surface_mat", Color("#785345")) as StandardMaterial3D
     var test_wall := world.call("_surface_mat", Color("#a98d73"), 0.9, "plaster") as StandardMaterial3D
-    if test_roof == null or test_wall == null or not test_roof.uv1_triplanar or not test_roof.uv1_world_triplanar or not test_wall.uv1_triplanar or not test_wall.uv1_world_triplanar:
-        push_error("House and roof materials are still using stretched planar texture coordinates.")
+    if test_roof == null or test_wall == null or test_roof.albedo_texture != surface_textures.get("terracotta") or test_wall.albedo_texture != surface_textures.get("plaster"):
+        push_error("House wall/roof materials lost their intended texture resources.")
+        quit(1)
+        return
+    if test_roof.uv1_triplanar or test_roof.uv1_world_triplanar or absf(test_roof.uv1_scale.x - 0.32) > 0.001 or not test_wall.uv1_triplanar or not test_wall.uv1_world_triplanar:
+        push_error("House roofs must use dedicated UV tiling; facade walls must retain world triplanar mapping.")
         quit(1)
         return
     if camera.far > 82.0:
@@ -806,7 +841,7 @@ func _run() -> void:
             quit(1)
             return
     print(
-        "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
-        % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]
+        "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d park_benches=%d street_benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
+        % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, park_benches, street_benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]
     )
     quit(0)

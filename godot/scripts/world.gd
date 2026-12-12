@@ -386,7 +386,7 @@ void fragment() {
     float night_vignette = smoothstep(0.48, 1.22, radius) * night_amount * 0.88;
 
     // Sample the screen's generated mip chain once. This is a stable low-pass
-    // blur; directional offset taps caused shimmering/ghost-like strobing.
+    // blur; directional offset taps caused temporal shimmering and strobing.
     float blur_lod = clamp(
         max(progressive_depth_blur * 1.15, glasses_field * glasses_amount * 1.6),
         0.0,

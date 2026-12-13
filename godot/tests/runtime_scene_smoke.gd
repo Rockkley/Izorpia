@@ -565,6 +565,8 @@ func _run() -> void:
         quit(1)
         return
 
+    var asphalt_texture_image_data := (surface_textures["asphalt"] as Texture2D).get_image().get_data()
+    var paving_texture_image_data := (surface_textures["paving"] as Texture2D).get_image().get_data()
     var merged_road_texture_verified := false
     var merged_sidewalk_texture_verified := false
     var merged_marking_verified := false
@@ -585,14 +587,18 @@ func _run() -> void:
         if batch_material == null:
             continue
         if batch_mesh.is_in_group("surface_road"):
-            if String(batch_material.get_meta("light_receiver_texture", "")) != "asphalt" or batch_material.albedo_texture != surface_textures.get("asphalt"):
-                push_error("A merged road batch does not use the asphalt texture.")
+            var road_batch_texture := batch_material.albedo_texture as Texture2D
+            var road_batch_image := road_batch_texture.get_image() if road_batch_texture != null else null
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "asphalt" or road_batch_image == null or road_batch_image.get_data() != asphalt_texture_image_data:
+                push_error("A merged road batch does not preserve the asphalt texture pixels.")
                 quit(1)
                 return
             merged_road_texture_verified = true
         if batch_mesh.is_in_group("surface_sidewalk"):
-            if String(batch_material.get_meta("light_receiver_texture", "")) != "paving" or batch_material.albedo_texture != surface_textures.get("paving"):
-                push_error("A merged sidewalk batch is using a texture other than paving.")
+            var sidewalk_batch_texture := batch_material.albedo_texture as Texture2D
+            var sidewalk_batch_image := sidewalk_batch_texture.get_image() if sidewalk_batch_texture != null else null
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "paving" or sidewalk_batch_image == null or sidewalk_batch_image.get_data() != paving_texture_image_data:
+                push_error("A merged sidewalk batch does not preserve the paving texture pixels.")
                 quit(1)
                 return
             merged_sidewalk_texture_verified = true

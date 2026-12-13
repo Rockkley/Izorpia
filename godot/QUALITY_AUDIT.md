@@ -1,3 +1,11 @@
+# Izorpia quality audit — 1.13.0
+
+- Residential shells are now generated as four facade/side surfaces with real cut-outs for front/rear windows and doors; the old full solid wall box no longer sits behind the openings.
+- Pitched roofs use two UV-mapped continuous panels instead of 50 individual shingle boxes per house. This removes 50 roof MeshInstance nodes and about 596 roof triangles per pitched house before static batching.
+- House gable ends use explicitly wound front/rear triangles. House wall and roof materials explicitly use back-face culling.
+- Runtime smoke checks enforce per-house shell and roof triangle budgets and verify that no legacy shingle boxes are requested.
+- The static geometry batcher and LOD policy are unchanged; final visual confirmation still requires an Android device using the Mobile renderer.
+
 # Izorpia quality audit — 1.12.0
 
 - Streetlamp floor glow uses an explicit city-wide MultiMesh custom AABB covering all 224 instances and their 12 m footprints. The runtime audit confirms every instance lies within those visibility bounds.

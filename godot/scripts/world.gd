@@ -1,7 +1,7 @@
 class_name WorldController
 extends Node3D
 
-const HouseMeshFactory = preload("res://scripts/house_mesh_factory.gd")
+const HOUSE_MESH_FACTORY = preload("res://scripts/house_mesh_factory.gd")
 const CITY_LIMIT := 148.0
 const DEFAULT_VISIBILITY_DISTANCE := 160.0
 const MIN_VISIBILITY_DISTANCE := 80.0
@@ -1484,9 +1484,9 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         if height > 3.10:
             front_openings.append(Rect2(Vector2(wx - 0.37, height * 0.29 - 0.29), Vector2(0.74, 0.58)))
             rear_openings.append(Rect2(Vector2(wx - 0.34, height * 0.29 - 0.27), Vector2(0.68, 0.54)))
-    var masonry_mesh: ArrayMesh = HouseMeshFactory.create_house_shell(width, height, depth, front_openings, rear_openings)
+    var masonry_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth, front_openings, rear_openings)
     _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
-    var shell_triangles: int = HouseMeshFactory.get_triangle_count(masonry_mesh)
+    var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
     root.set_meta("house_shell_triangle_count", shell_triangles)
     root.set_meta("house_roof_shingle_mesh_count", 0)
     _box(root, Vector3(0, 0.11, 0), Vector3(width + 0.22, 0.22, depth + 0.22), dark_stone, "StoneFoundation")
@@ -1548,12 +1548,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     else:
         var panel_w: float = width * (0.61 if index % 3 == 0 else 0.68)
         var slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
-        var roof_panel_mesh: ArrayMesh = HouseMeshFactory.create_roof_panel(panel_w, depth + 0.72)
+        var roof_panel_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_roof_panel(panel_w, depth + 0.72)
         var left := _mesh(root, roof_panel_mesh, Vector3(-width * 0.235, roof_y, 0), roof, "RoofLeft")
         left.rotation.z = slope
         var right := _mesh(root, roof_panel_mesh, Vector3(width * 0.235, roof_y, 0), roof, "RoofRight")
         right.rotation.z = -slope
-        roof_triangle_count = HouseMeshFactory.get_triangle_count(roof_panel_mesh) * 2
+        roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(roof_panel_mesh) * 2
         var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
         _box(root, Vector3(0, ridge_y + 0.08, 0),
             Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
@@ -1778,7 +1778,7 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
 
 func _add_gable_end(parent: Node3D, width: float, base_y: float,
         peak_y: float, depth: float, material: Material) -> void:
-    var mesh: ArrayMesh = HouseMeshFactory.create_gable_end(width, base_y, peak_y, depth)
+    var mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_gable_end(width, base_y, peak_y, depth)
     _mesh(parent, mesh, Vector3.ZERO, material, "ClosedGableEnd")
 
 func _add_detailed_window(parent: Node3D, center: Vector3, width: float, height: float,

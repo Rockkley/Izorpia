@@ -172,6 +172,15 @@ func _build_ui() -> void:
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
+        var map_touch := event as InputEventScreenTouch
+        if is_instance_valid(map_overlay) and map_overlay.visible:
+            var map_close_button := map_overlay.find_child("MapCloseButton", true, false) as Button
+            if map_touch.pressed and _button_hit(map_close_button, map_touch.position):
+                _close_map_overlay()
+                get_viewport().set_input_as_handled()
+                return
+            get_viewport().set_input_as_handled()
+            return
         var touch := event as InputEventScreenTouch
         if touch.pressed:
             if camera_settings_overlay != null and camera_settings_overlay.visible:

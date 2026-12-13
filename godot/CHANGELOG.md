@@ -1,3 +1,8 @@
+## 2026-12-13 — Android area-map close input
+
+- Routed screen-touch events to the area-map close button before blocking input to the underlying HUD; the map now consumes touches while open.
+- Replaced the direct close-signal smoke assertion with an Android-style InputEventScreenTouch at the close button's actual global rectangle.
+
 ## 2026-12-13 — Sprint, area map and progressive rain
 
 - Added a separate hold-to-sprint control that temporarily triples normal running speed and restores it on release.

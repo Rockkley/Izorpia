@@ -404,6 +404,12 @@ func _on_time_advance_pressed() -> void:
 
 
 func _toggle_camera_settings() -> void:
+    if camera_settings_overlay == null:
+        return
+    camera_settings_overlay.visible = not camera_settings_overlay.visible
+    camera_slider_touch_index = -1
+    active_camera_slider = null
+
 
 func _make_sprint_button() -> void:
     var sprint_button := _make_button("sprint", "СУПЕР")
@@ -455,13 +461,6 @@ func _close_map_overlay() -> void:
     if is_instance_valid(map_overlay):
         map_overlay.queue_free()
     map_overlay = null
-
-
-    if camera_settings_overlay == null:
-        return
-    camera_settings_overlay.visible = not camera_settings_overlay.visible
-    camera_slider_touch_index = -1
-    active_camera_slider = null
 
 
 func _close_camera_settings() -> void:

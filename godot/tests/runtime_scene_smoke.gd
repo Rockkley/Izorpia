@@ -907,7 +907,12 @@ func _run() -> void:
         push_error("The rain puddle field has no interaction positions.")
         quit(1)
         return
-    var old_player_position: Vector3 = player.global_position
+    var weather_test_player := world.get_node("Player") as CharacterBody3D
+    if weather_test_player == null:
+        push_error("Player body is unavailable for the puddle interaction test.")
+        quit(1)
+        return
+    var old_player_position: Vector3 = weather_test_player.global_position
     var nearest_puddle: Vector3 = puddle_positions[0]
     var nearest_puddle_distance := INF
     for puddle_candidate in puddle_positions:
@@ -919,15 +924,15 @@ func _run() -> void:
         if candidate_distance < nearest_puddle_distance:
             nearest_puddle_distance = candidate_distance
             nearest_puddle = candidate_position
-    player.global_position = Vector3(nearest_puddle.x, old_player_position.y, nearest_puddle.z)
-    player.velocity = Vector3(1.0, 0.0, 0.0)
+    weather_test_player.global_position = Vector3(nearest_puddle.x, old_player_position.y, nearest_puddle.z)
+    weather_test_player.velocity = Vector3(1.0, 0.0, 0.0)
     weather_controller.call("tick", 0.016)
     if int(weather_controller.call("get_active_ripple_count")) <= 0:
         push_error("Walking through a puddle did not create a visible ripple response.")
         quit(1)
         return
-    player.global_position = old_player_position
-    player.velocity = Vector3.ZERO
+    weather_test_player.global_position = old_player_position
+    weather_test_player.velocity = Vector3.ZERO
 
     hud.call("_on_weather_mode_selected", 3)
     var storm_snapshot: Dictionary = world.call("_get_weather_snapshot")

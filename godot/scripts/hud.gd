@@ -4,6 +4,97 @@ const COMPASS_DIRECTIONS: Array[String] = ["СЗ", "С", "СВ", "В", "ЮВ", "
 const BUTTON_RADIUS_FACTOR: float = 55.0
 const BUTTON_SPACING_FACTOR: float = 126.0
 
+class LocalMapCanvas extends Control:
+    const WORLD_LIMIT := 148.0
+    const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
+    const STREET_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
+
+    var player_position := Vector3(18.0, 1.15, 18.0)
+    var player_direction := Vector2(0.0, -1.0)
+
+    func set_player_state(position: Vector3, direction: Vector2) -> void:
+        player_position = position
+        if direction.length_squared() > 0.0001:
+            player_direction = direction.normalized()
+        queue_redraw()
+
+    func _draw() -> void:
+        var map_rect := Rect2(Vector2(7.0, 7.0), size - Vector2(14.0, 14.0))
+        draw_rect(map_rect, Color("#26382f"), true)
+
+        # Building blocks between the city's 36 m street grid.
+        for x_index in range(LOT_CENTERS.size()):
+            for z_index in range(LOT_CENTERS.size()):
+                if x_index >= 4 and x_index <= 5 and z_index >= 4 and z_index <= 5:
+                    continue
+                var center_x: float = LOT_CENTERS[x_index]
+                var center_z: float = LOT_CENTERS[z_index]
+                var block := Rect2(
+                    Vector2(center_x - 14.2, center_z - 14.2),
+                    Vector2(28.4, 28.4)
+                )
+                var shade := 0.035 if (x_index + z_index) % 2 == 0 else -0.025
+                var block_color := Color("#59645a").lightened(shade) if (x_index + z_index) % 2 == 0 else Color("#505e54").darkened(-shade)
+                draw_rect(_world_rect_to_canvas(block, map_rect), block_color, true)
+                draw_rect(_world_rect_to_canvas(block, map_rect), Color(0.82, 0.84, 0.73, 0.24), false, 1.0)
+
+        # The real park occupies a 60 x 60 m square centered at (54, 54).
+        var park_world := Rect2(Vector2(24.0, 24.0), Vector2(60.0, 60.0))
+        var park_rect := _world_rect_to_canvas(park_world, map_rect)
+        draw_rect(park_rect, Color("#66834d"), true)
+        draw_rect(park_rect, Color("#b3c18a"), false, 1.5)
+        var park_path := Color("#c8bea3")
+        var path_width := maxf(1.0, map_rect.size.x / (WORLD_LIMIT * 2.0) * 2.8)
+        draw_line(_world_to_canvas(Vector2(54.0, 27.0), map_rect), _world_to_canvas(Vector2(54.0, 81.0), map_rect), park_path, path_width, true)
+        draw_line(_world_to_canvas(Vector2(27.0, 54.0), map_rect), _world_to_canvas(Vector2(81.0, 54.0), map_rect), park_path, path_width, true)
+        draw_line(_world_to_canvas(Vector2(27.0, 27.0), map_rect), _world_to_canvas(Vector2(81.0, 27.0), map_rect), park_path, path_width * 0.72, true)
+        draw_line(_world_to_canvas(Vector2(27.0, 81.0), map_rect), _world_to_canvas(Vector2(81.0, 81.0), map_rect), park_path, path_width * 0.72, true)
+        draw_circle(_world_to_canvas(Vector2(54.0, 54.0), map_rect), maxf(3.0, path_width * 1.9), Color("#d5c9a8"))
+        draw_circle(_world_to_canvas(Vector2(54.0, 54.0), map_rect), maxf(1.5, path_width * 0.8), Color("#4e9baf"))
+
+        # Major streets are shown over the blocks so junctions remain legible.
+        var road_color := Color("#333e3b")
+        for lane in STREET_LANES:
+            draw_rect(_world_rect_to_canvas(
+                Rect2(Vector2(lane - 3.4, -WORLD_LIMIT), Vector2(6.8, WORLD_LIMIT * 2.0)),
+                map_rect
+            ), road_color, true)
+            draw_rect(_world_rect_to_canvas(
+                Rect2(Vector2(-WORLD_LIMIT, lane - 3.4), Vector2(WORLD_LIMIT * 2.0, 6.8)),
+                map_rect
+            ), road_color, true)
+
+        # A few recognizable landmarks make orientation easier.
+        var church_point := _world_to_canvas(Vector2(0.0, 0.0), map_rect)
+        draw_rect(Rect2(church_point - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("#dfc99a"), true)
+        var hospital_point := _world_to_canvas(Vector2(-36.0, -36.0), map_rect)
+        draw_rect(Rect2(hospital_point - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("#d7e0db"), true)
+        var market_point := _world_to_canvas(Vector2(-72.0, 36.0), map_rect)
+        draw_rect(Rect2(market_point - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color("#d6a36e"), true)
+
+        # Fixed north-up orientation. The arrow shows the player's current heading.
+        var marker := _world_to_canvas(Vector2(player_position.x, player_position.z), map_rect)
+        var direction := player_direction.normalized()
+        var tip := marker + direction * 12.0
+        var rear := marker - direction * 6.5
+        var side := Vector2(-direction.y, direction.x) * 5.2
+        draw_colored_polygon(
+            PackedVector2Array([tip, rear + side, rear - side]),
+            Color("#fff2a8")
+        )
+        draw_circle(marker, 7.0, Color("#17221e"))
+        draw_circle(marker, 4.5, Color("#ffffff"))
+        draw_rect(map_rect, Color(0.78, 0.84, 0.76, 0.72), false, 1.5)
+
+    func _world_to_canvas(world_position: Vector2, map_rect: Rect2) -> Vector2:
+        var normalized := (world_position + Vector2.ONE * WORLD_LIMIT) / (WORLD_LIMIT * 2.0)
+        return map_rect.position + normalized * map_rect.size
+
+    func _world_rect_to_canvas(world_rect: Rect2, map_rect: Rect2) -> Rect2:
+        var top_left := _world_to_canvas(world_rect.position, map_rect)
+        var bottom_right := _world_to_canvas(world_rect.position + world_rect.size, map_rect)
+        return Rect2(top_left, bottom_right - top_left)
+
 var player: PlayerController
 var world: WorldController
 var root: Control
@@ -22,6 +113,10 @@ var fps_label: Label
 var diagnostics_button: Button
 var time_advance_button: Button
 var camera_settings_button: Button
+var world_map_button: Button
+var map_overlay: Control
+var map_close_button: Button
+var map_canvas: LocalMapCanvas
 var camera_settings_overlay: Control
 var camera_settings_close_button: Button
 var weather_selector: OptionButton
@@ -47,6 +142,10 @@ func _process(delta: float) -> void:
     if compass != null and player != null:
         var facing_step: int = roundi(player.heading_steps) + (4 if player.facing_backward else 0)
         compass.text = COMPASS_DIRECTIONS[posmod(facing_step, 8)] + "\n↑"
+    if map_overlay != null and map_overlay.visible and map_canvas != null and player != null:
+        var map_angle := (player.heading_steps + (4.0 if player.facing_backward else 0.0) - 1.0) * PI / 4.0
+        var map_heading := Vector3(sin(map_angle), 0.0, -cos(map_angle))
+        map_canvas.set_player_state(player.global_position, Vector2(map_heading.x, map_heading.z))
     if fps_label != null:
         var instant_fps: float = 1.0 / maxf(delta, 0.0001)
         smoothed_fps = lerpf(smoothed_fps, instant_fps, 1.0 - exp(-delta * 4.0))
@@ -97,7 +196,7 @@ func _build_ui() -> void:
     add_child(root)
 
     _make_hold_button("walk", "ШАГ")
-    _make_hold_button("run", "БЕГ")
+    _make_hold_button("run", "БЕГ ×3")
     _make_button("left", "↶\n45°", func(): world.rotate_view(-1))
     _make_button("right", "↷\n45°", func(): world.rotate_view(1))
     _make_button("back", "НАЗАД", func(): world.toggle_facing_direction())
@@ -146,8 +245,10 @@ func _build_ui() -> void:
     _build_fps_counter()
     _build_diagnostics_button()
     _build_time_advance_button()
+    _build_world_map_button()
     _build_camera_settings_button()
     _build_camera_pitch_control()
+    _build_world_map_overlay()
     root.resized.connect(_layout_controls)
     _layout_controls()
     _build_loading_overlay()
@@ -155,6 +256,11 @@ func _build_ui() -> void:
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         var touch := event as InputEventScreenTouch
+        if map_overlay != null and map_overlay.visible:
+            if touch.pressed and _button_hit(map_close_button, touch.position):
+                _close_world_map()
+            get_viewport().set_input_as_handled()
+            return
         if touch.pressed:
             if camera_settings_overlay != null and camera_settings_overlay.visible:
                 if _button_hit(camera_settings_close_button, touch.position):
@@ -185,6 +291,10 @@ func _input(event: InputEvent) -> void:
                 _on_time_advance_pressed()
                 get_viewport().set_input_as_handled()
                 return
+            if _button_hit(world_map_button, touch.position):
+                _toggle_world_map()
+                get_viewport().set_input_as_handled()
+                return
             if _button_hit(camera_settings_button, touch.position):
                 _toggle_camera_settings()
                 get_viewport().set_input_as_handled()
@@ -203,6 +313,9 @@ func _input(event: InputEvent) -> void:
             get_viewport().set_input_as_handled()
 
     elif event is InputEventScreenDrag:
+        if map_overlay != null and map_overlay.visible:
+            get_viewport().set_input_as_handled()
+            return
         var drag := event as InputEventScreenDrag
         if drag.index == camera_slider_touch_index and active_camera_slider != null:
             _set_camera_slider_from_touch(active_camera_slider, drag.position.x)
@@ -367,6 +480,106 @@ func _build_time_advance_button() -> void:
 func _build_camera_settings_button() -> void:
     camera_settings_button = _make_utility_button("OpenCameraSettings", "НАСТРОЙКИ КАМЕРЫ", 138.0)
     camera_settings_button.pressed.connect(_toggle_camera_settings)
+
+
+func _build_world_map_button() -> void:
+    world_map_button = _make_utility_button("OpenWorldMap", "КАРТА", 88.0)
+    world_map_button.pressed.connect(_toggle_world_map)
+
+
+func _build_world_map_overlay() -> void:
+    map_overlay = Control.new()
+    map_overlay.name = "WorldMapOverlay"
+    map_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    map_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+    map_overlay.visible = false
+    root.add_child(map_overlay)
+
+    var shade := ColorRect.new()
+    shade.name = "WorldMapDimmer"
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.color = Color(0.012, 0.022, 0.020, 0.84)
+    shade.mouse_filter = Control.MOUSE_FILTER_STOP
+    map_overlay.add_child(shade)
+
+    var center := CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    center.mouse_filter = Control.MOUSE_FILTER_PASS
+    map_overlay.add_child(center)
+
+    var map_panel := PanelContainer.new()
+    map_panel.name = "WorldMapPanel"
+    map_panel.custom_minimum_size = Vector2(326.0, 346.0)
+    map_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+    var panel_style := StyleBoxFlat.new()
+    panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.99)
+    panel_style.border_color = Color(0.72, 0.78, 0.66, 0.88)
+    panel_style.set_border_width_all(1)
+    panel_style.set_corner_radius_all(12)
+    panel_style.content_margin_left = 10.0
+    panel_style.content_margin_right = 10.0
+    panel_style.content_margin_top = 9.0
+    panel_style.content_margin_bottom = 9.0
+    map_panel.add_theme_stylebox_override("panel", panel_style)
+    center.add_child(map_panel)
+
+    var stack := VBoxContainer.new()
+    stack.add_theme_constant_override("separation", 7)
+    map_panel.add_child(stack)
+
+    var header := HBoxContainer.new()
+    header.add_theme_constant_override("separation", 8)
+    stack.add_child(header)
+
+    var heading := Label.new()
+    heading.name = "WorldMapTitle"
+    heading.text = "КАРТА · СЕВЕР ↑"
+    heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    heading.add_theme_color_override("font_color", Color("#f4eed7"))
+    heading.add_theme_font_size_override("font_size", 14)
+    header.add_child(heading)
+
+    map_close_button = Button.new()
+    map_close_button.name = "CloseWorldMap"
+    map_close_button.text = "×"
+    map_close_button.custom_minimum_size = Vector2(34.0, 30.0)
+    map_close_button.focus_mode = Control.FOCUS_NONE
+    map_close_button.add_theme_font_size_override("font_size", 22)
+    map_close_button.add_theme_color_override("font_color", Color("#f4eed7"))
+    map_close_button.pressed.connect(_close_world_map)
+    header.add_child(map_close_button)
+
+    map_canvas = LocalMapCanvas.new()
+    map_canvas.name = "WorldMapCanvas"
+    map_canvas.custom_minimum_size = Vector2(292.0, 292.0)
+    map_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    map_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    stack.add_child(map_canvas)
+
+
+func _toggle_world_map() -> void:
+    if map_overlay == null:
+        return
+    map_overlay.visible = not map_overlay.visible
+    if map_overlay.visible:
+        if player != null:
+            player.set_action("walk", false)
+            player.set_action("run", false)
+        _update_world_map()
+
+
+func _close_world_map() -> void:
+    if map_overlay != null:
+        map_overlay.visible = false
+
+
+func _update_world_map() -> void:
+    if map_canvas == null or player == null:
+        return
+    var map_angle := (player.heading_steps + (4.0 if player.facing_backward else 0.0) - 1.0) * PI / 4.0
+    var map_heading := Vector3(sin(map_angle), 0.0, -cos(map_angle))
+    map_canvas.set_player_state(player.global_position, Vector2(map_heading.x, map_heading.z))
 
 
 func _on_time_advance_pressed() -> void:
@@ -714,6 +927,10 @@ func _layout_controls() -> void:
         time_advance_button.position = Vector2(w - margin - 126.0,
             margin + light_diameter + 8.0)
         time_advance_button.size = Vector2(126.0, 32.0)
+    if world_map_button != null:
+        world_map_button.position = Vector2(w - margin - 88.0,
+            margin + light_diameter + 43.0)
+        world_map_button.size = Vector2(88.0, 32.0)
 
     if pitch_panel != null:
         var panel_width: float = minf(360.0, maxf(250.0, w - margin * 2.0))

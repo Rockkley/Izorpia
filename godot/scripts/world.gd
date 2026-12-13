@@ -1,6 +1,7 @@
 class_name WorldController
 extends Node3D
 
+const HouseMeshFactory = preload("res://scripts/house_mesh_factory.gd")
 const CITY_LIMIT := 148.0
 const DEFAULT_VISIBILITY_DISTANCE := 160.0
 const MIN_VISIBILITY_DISTANCE := 80.0
@@ -1461,6 +1462,9 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var wall := _surface_mat(wall_color, 0.92, wall_texture)
     var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
     var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
+    wall.cull_mode = BaseMaterial3D.CULL_BACK
+    roof.cull_mode = BaseMaterial3D.CULL_BACK
+    roof_alt.cull_mode = BaseMaterial3D.CULL_BACK
 
     var trim := _mat(Color("#594b3d"), 0.92)
     var stone := _mat(Color("#c9b99a"), 0.94)
@@ -1469,7 +1473,22 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var shutter := _mat(Color("#496254") if index % 2 == 0 else Color("#6b503c"), 0.9)
     var metal := _mat(Color("#343c3a"), 0.5, 0.45)
 
-    _box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, depth), wall, "MasonryBody")
+    var garage_side: float = -1.0 if index % 2 == 0 else 1.0
+    var front_openings: Array[Rect2] = [Rect2(Vector2(-0.5, 0.09), Vector2(1.0, 2.02))]
+    var rear_openings: Array[Rect2] = []
+    for side in [-1.0, 1.0]:
+        var wx: float = side * width * 0.27
+        if side != garage_side:
+            front_openings.append(Rect2(Vector2(wx - 0.48, height * 0.66 - 0.44), Vector2(0.96, 0.88)))
+        rear_openings.append(Rect2(Vector2(wx - 0.41, height * 0.66 - 0.33), Vector2(0.82, 0.66)))
+        if height > 3.10:
+            front_openings.append(Rect2(Vector2(wx - 0.37, height * 0.29 - 0.29), Vector2(0.74, 0.58)))
+            rear_openings.append(Rect2(Vector2(wx - 0.34, height * 0.29 - 0.27), Vector2(0.68, 0.54)))
+    var masonry_mesh: ArrayMesh = HouseMeshFactory.create_house_shell(width, height, depth, front_openings, rear_openings)
+    _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
+    var shell_triangles: int = HouseMeshFactory.get_triangle_count(masonry_mesh)
+    root.set_meta("house_shell_triangle_count", shell_triangles)
+    root.set_meta("house_roof_shingle_mesh_count", 0)
     _box(root, Vector3(0, 0.11, 0), Vector3(width + 0.22, 0.22, depth + 0.22), dark_stone, "StoneFoundation")
     _box(root, Vector3(0, 0.25, 0), Vector3(width + 0.12, 0.08, depth + 0.12), stone, "FoundationCap")
 
@@ -1507,6 +1526,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
 
     var roof_y: float = height + width * 0.14
     var roof_style: int = index % 5
+    var roof_triangle_count := 0
     if roof_style == 1:
         _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
             roof, "FlatRoofDeck")
@@ -1528,13 +1548,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     else:
         var panel_w: float = width * (0.61 if index % 3 == 0 else 0.68)
         var slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
-        var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
-            Vector3(panel_w, 0.18, depth + 0.72), roof, "RoofLeft")
+        var roof_panel_mesh: ArrayMesh = HouseMeshFactory.create_roof_panel(panel_w, depth + 0.72)
+        var left := _mesh(root, roof_panel_mesh, Vector3(-width * 0.235, roof_y, 0), roof, "RoofLeft")
         left.rotation.z = slope
-        var right := _box(root, Vector3(width * 0.235, roof_y, 0),
-            Vector3(panel_w, 0.18, depth + 0.72), roof, "RoofRight")
+        var right := _mesh(root, roof_panel_mesh, Vector3(width * 0.235, roof_y, 0), roof, "RoofRight")
         right.rotation.z = -slope
-        _add_roof_shingles(root, width, depth, panel_w, roof_y, slope, roof, roof_alt, index)
+        roof_triangle_count = HouseMeshFactory.get_triangle_count(roof_panel_mesh) * 2
         var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
         _box(root, Vector3(0, ridge_y + 0.08, 0),
             Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
@@ -1544,8 +1563,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
         1.00, 2.02, wood, stone, metal)
 
-    var garage_side: float = -1.0 if index % 2 == 0 else 1.0
     root.set_meta("garage_side", garage_side)
+    root.set_meta("house_roof_triangle_count", roof_triangle_count)
     var garage_root := Node3D.new()
     garage_root.name = "AttachedGarage_%02d" % index
     garage_root.position.x = garage_side * width * 0.23
@@ -1759,48 +1778,8 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
 
 func _add_gable_end(parent: Node3D, width: float, base_y: float,
         peak_y: float, depth: float, material: Material) -> void:
-    var half_w: float = width * 0.5
-    var half_d: float = depth * 0.5
-    var lf := Vector3(-half_w, base_y, -half_d)
-    var rf := Vector3(half_w, base_y, -half_d)
-    var pf := Vector3(0.0, peak_y, -half_d)
-    var lb := Vector3(-half_w, base_y, half_d)
-    var rb := Vector3(half_w, base_y, half_d)
-    var pb := Vector3(0.0, peak_y, half_d)
-    var vertices: Array[Vector3] = [
-        lf, rf, pf, rb, lb, pb,
-        lb, lf, pf, lb, pf, pb,
-        rf, rb, pb, rf, pb, pf,
-        lf, lb, rb, lf, rb, rf
-    ]
-    var surface := SurfaceTool.new()
-    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for vertex in vertices:
-        surface.add_vertex(vertex)
-    surface.generate_normals()
-    var mesh: ArrayMesh = surface.commit()
+    var mesh: ArrayMesh = HouseMeshFactory.create_gable_end(width, base_y, peak_y, depth)
     _mesh(parent, mesh, Vector3.ZERO, material, "ClosedGableEnd")
-
-func _add_roof_shingles(parent: Node3D, width: float, depth: float,
-        panel_width: float, roof_y: float, slope: float, tile_material: Material,
-        alternate_material: Material, variant: int) -> void:
-    var columns: int = 5
-    var rows: int = 5
-    var tile_width: float = panel_width / float(columns)
-    var tile_depth: float = (depth + 0.55) / float(rows)
-    for side in [-1.0, 1.0]:
-        var angle: float = slope if side < 0.0 else -slope
-        var panel_center_x: float = side * width * 0.235
-        for column in range(columns):
-            var local_x: float = -panel_width * 0.5 + (float(column) + 0.5) * tile_width
-            for row in range(rows):
-                var local_z: float = -(depth + 0.55) * 0.5 + (float(row) + 0.5) * tile_depth
-                var material: Material = alternate_material if (column + row + variant) % 4 == 0 else tile_material
-                var tile := _box(parent,
-                    Vector3(panel_center_x + local_x, roof_y + sin(angle) * local_x + 0.13, local_z),
-                    Vector3(tile_width - 0.045, 0.045, tile_depth - 0.045),
-                    material, "RoofShingle")
-                tile.rotation.z = angle
 
 func _add_detailed_window(parent: Node3D, center: Vector3, width: float, height: float,
         frame: Material, glass: Material, shutter: Material, outward: float,

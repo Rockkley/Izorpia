@@ -158,7 +158,18 @@ func _run() -> void:
         push_error("The generated city is missing its expected house population.")
         quit(1)
         return
+    var total_house_shell_triangles := 0
+    var total_house_roof_triangles := 0
     for house in city_houses:
+        var shell_triangles := int(house.get_meta("house_shell_triangle_count", 0))
+        var roof_triangles := int(house.get_meta("house_roof_triangle_count", 999))
+        var legacy_shingle_meshes := int(house.get_meta("house_roof_shingle_mesh_count", -1))
+        if shell_triangles < 40 or shell_triangles > 240 or roof_triangles > 12 or legacy_shingle_meshes != 0:
+            push_error("House geometry budget failed: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
+            quit(1)
+            return
+        total_house_shell_triangles += shell_triangles
+        total_house_roof_triangles += roof_triangles
         # House meshes are intentionally consumed by StaticGeometryBatcher;
         # their architectural details are validated on the merged batches below.
         var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))
@@ -168,6 +179,12 @@ func _run() -> void:
             push_error("House chimney geometry is disconnected: %s roof_error=%.3f cap_gap=%.3f" % [house.name, roof_error, cap_gap])
             quit(1)
             return
+
+    if total_house_shell_triangles <= 0 or total_house_roof_triangles <= 0:
+        push_error("Optimized house shell/roof triangle metrics were not collected.")
+        quit(1)
+        return
+    print("HOUSE_GEOMETRY_BUDGET_OK houses=%d shell_triangles=%d roof_triangles=%d old_roof_tile_boxes_per_house=50" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles])
 
     var world_lamps: Array = world.get("lamps")
     if world_lamps.size() != 224 or int(world.get("lamp_bulb_count")) != world_lamps.size():

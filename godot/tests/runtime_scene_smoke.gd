@@ -964,9 +964,11 @@ func _run() -> void:
     var same_rain_resource := controller_rain_multimesh == rain_field.multimesh
     var rain_mesh_valid := controller_rain_multimesh.mesh != null
     weather_controller.call("_set_rain_probe_position", 0, Vector3(0.0, 10.0, 0.0))
-    var rain_first_y := float((weather_controller.call("_get_rain_probe_position", 0) as Vector3).y)
+    var rain_first_position: Vector3 = weather_controller.call("_get_rain_probe_position", 0)
+    var rain_first_y := rain_first_position.y
     weather_controller.call("tick", 0.016)
-    var rain_second_y := float((weather_controller.call("_get_rain_probe_position", 0) as Vector3).y)
+    var rain_second_position: Vector3 = weather_controller.call("_get_rain_probe_position", 0)
+    var rain_second_y := rain_second_position.y
     print("RAIN_MOTION_PROBE same_resource=%s mesh_valid=%s first_y=%.4f second_y=%.4f format=%d instances=%d visible=%d" % [
         str(same_rain_resource), str(rain_mesh_valid), rain_first_y, rain_second_y,
         controller_rain_multimesh.transform_format, controller_rain_multimesh.instance_count,

@@ -10,11 +10,11 @@ func configure(generation_context: WorldGenerationContext) -> void:
     context = generation_context
 
 
-func street_segments(crossing_half_width: float) -> Array[Vector2]:
+func _street_segments(crossing_half_width: float) -> Array[Vector2]:
     return WorldGenerationPlan.street_segments(crossing_half_width)
 
 
-func is_park_internal_street_segment(lane: float, segment: Vector2) -> bool:
+func _is_park_internal_street_segment(lane: float, segment: Vector2) -> bool:
     return WorldGenerationPlan.is_park_internal_street_segment(lane, segment)
 
 
@@ -84,7 +84,7 @@ func build() -> void:
             var z1: float = ground_edges[z_index + 1]
             var tile_name := "Ground" if x_index == 3 and z_index == 3 else "GroundTile_%d_%d" % [x_index, z_index]
             var ground_tile := _box(
-                self,
+                context.world_root,
                 Vector3((x0 + x1) * 0.5, -0.22, (z0 + z1) * 0.5),
                 Vector3(x1 - x0, 0.4, z1 - z0),
                 grass,

@@ -427,7 +427,7 @@ func _add_detailed_window(parent: Node3D, center: Vector3, width: float, height:
         _box(parent, center + Vector3(0, -height * 0.62, outward * 0.22),
             Vector3(width + 0.22, 0.12, 0.42), frame, "WindowFlowerShelf")
 
-func add_detailed_door(parent: Node3D, center: Vector3, width: float, height: float,
+func _add_detailed_door(parent: Node3D, center: Vector3, width: float, height: float,
         wood: Material, frame: Material, metal: Material) -> void:
     _box(parent, center, Vector3(width, height, 0.12), wood, "DoorLeaf")
     for sx in [-1.0, 1.0]:

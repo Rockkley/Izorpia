@@ -1269,7 +1269,7 @@ func _add_detailed_window(parent: Node3D, center: Vector3, width: float, height:
     building_factory._add_detailed_window(parent, center, width, height, frame, glass, shutter, outward, variant)
 
 func _add_detailed_door(parent: Node3D, center: Vector3, width: float, height: float, door_material: Material, frame_material: Material, handle_material: Material) -> void:
-    building_factory.add_detailed_door(parent, center, width, height, door_material, frame_material, handle_material)
+    building_factory._add_detailed_door(parent, center, width, height, door_material, frame_material, handle_material)
 
 func _add_house_balcony(parent: Node3D, width: float, depth: float, height: float, stone: Material, metal: Material) -> void:
     building_factory._add_house_balcony(parent, width, depth, height, stone, metal)

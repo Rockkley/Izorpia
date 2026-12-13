@@ -476,8 +476,8 @@ func _run() -> void:
             quit(1)
             return
     var real_mesh_counts: Dictionary = surface_lighting_report.get("mesh_counts", {})
-    if int(real_mesh_counts.get("road", 0)) < 20 or int(real_mesh_counts.get("sidewalk", 0)) < 20:
-        push_error("Real road and sidewalk mesh instances are not registered for lighting checks.")
+    if int(real_mesh_counts.get("road", 0)) <= 0 or int(real_mesh_counts.get("sidewalk", 0)) <= 0:
+        push_error("Merged road and sidewalk geometry batches are not registered for lighting checks.")
         quit(1)
         return
     for surface_name in ["road", "sidewalk", "curb", "marking", "crosswalk"]:

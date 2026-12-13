@@ -437,7 +437,6 @@ func _apply_weather_state() -> void:
         surface_library.call("_set_weather_wetness", _puddle_wetness)
     if rain_screen_overlay != null:
         rain_screen_overlay.call("set_weather_mode", weather_mode)
-        rain_screen_overlay.set_meta("wind_vector", rain_wind)
     if is_instance_valid(weather_tint):
         weather_tint.color = tint_color
     if not rain_active:

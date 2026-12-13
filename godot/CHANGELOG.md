@@ -1,3 +1,12 @@
+## 2026-12-13 — Camera-frustum chunk streaming and restored light registries
+
+- Added a 72 m chunk builder/streamer for merged static geometry and gameplay roots. Each compressed scene is saved and verified by a reload before the original world is released.
+- Only chunks whose expanded bounds intersect the camera frustum or fall within the close gameplay safety radius remain instantiated. Off-screen chunks unload with a 14 m hysteresis margin; no more than two chunks are instantiated per 0.2 s update.
+- Restore interaction target references, collision shapes, persistent node groups, lamp lights, accent lights, traffic-signal phases and current wet-surface state when a chunk loads again.
+- Retain the existing camera-screen light scoring for streetlamps, and apply the same viewport ranking to accent lights and traffic-signal point lights. The Mobile light budget remains unchanged.
+- Release temporary source-mesh and generated-LOD caches after chunk scene serialization; shared surface textures/material-library resources remain available.
+- Expanded runtime checks for successful chunk serialization, off-screen unload, reload after camera return and camera-visible light selection.
+
 ## 2026-12-13 — camera-directed streetlights and thinner rain
 
 - Select the existing Mobile-budget streetlights from the active camera viewport and forward direction, with a player-distance bias. Lamps outside the camera view are disabled.

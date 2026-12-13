@@ -1,0 +1,79 @@
+extends RefCounted
+class_name WorldChunkBuilder
+
+const CACHE_DIRECTORY := "user://world_chunks"
+const CHUNK_SIZE := 72.0
+const CHUNK_BOUNDS_MARGIN := 18.0
+
+
+static func chunk_coordinates(position: Vector3) -> Vector2i:
+    return Vector2i(floori(position.x / CHUNK_SIZE), floori(position.z / CHUNK_SIZE))
+
+
+static func chunk_key(coordinates: Vector2i) -> String:
+    return "%d_%d" % [coordinates.x, coordinates.y]
+
+
+static func chunk_path(coordinates: Vector2i) -> String:
+    return "%s/chunk_%s.scn" % [CACHE_DIRECTORY, chunk_key(coordinates)]
+
+
+static func chunk_bounds(coordinates: Vector2i) -> AABB:
+    var extent := CHUNK_SIZE + CHUNK_BOUNDS_MARGIN * 2.0
+    return AABB(
+        Vector3(
+            float(coordinates.x) * CHUNK_SIZE - CHUNK_BOUNDS_MARGIN,
+            -4.0,
+            float(coordinates.y) * CHUNK_SIZE - CHUNK_BOUNDS_MARGIN
+        ),
+        Vector3(extent, 48.0, extent)
+    )
+
+
+static func save_chunk(root: Node3D, path: String) -> Error:
+    if root == null or not is_instance_valid(root):
+        return ERR_INVALID_PARAMETER
+    var absolute_directory := ProjectSettings.globalize_path(CACHE_DIRECTORY)
+    var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
+    if directory_error != OK and directory_error != ERR_ALREADY_EXISTS:
+        return directory_error
+    _prepare_scene_recursive(root, root)
+    var packed := PackedScene.new()
+    var pack_error := packed.pack(root)
+    if pack_error != OK:
+        return pack_error
+    return ResourceSaver.save(packed, path, ResourceSaver.FLAG_COMPRESS)
+
+
+static func instantiate_chunk(path: String) -> Node3D:
+    if path.is_empty() or not FileAccess.file_exists(path):
+        return null
+    var packed := ResourceLoader.load(
+        path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE
+    ) as PackedScene
+    if packed == null:
+        return null
+    return packed.instantiate() as Node3D
+
+
+static func _prepare_scene_recursive(node: Node, scene_root: Node) -> void:
+    if node != scene_root:
+        node.owner = scene_root
+    # Code-created groups are not persistent by default. Persist gameplay and
+    # diagnostics groups so they survive PackedScene serialization/reloading.
+    for group_name in node.get_groups():
+        if String(group_name).begins_with("_"):
+            continue
+        node.remove_from_group(group_name)
+        node.add_to_group(group_name, true)
+
+    # Node references cannot be serialized in metadata. Store a relative path
+    # and resolve it after the complete chunk hierarchy has been instantiated.
+    if node.has_meta("target"):
+        var target = node.get_meta("target")
+        if target is Node and is_instance_valid(target):
+            node.set_meta("stream_target_path", node.get_path_to(target))
+            node.remove_meta("target")
+
+    for child in node.get_children():
+        _prepare_scene_recursive(child, scene_root)

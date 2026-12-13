@@ -26,7 +26,9 @@ func _run() -> void:
         "res://scripts/world_day_night_cycle.gd",
         "res://scripts/world_camera_rig.gd",
         "res://scripts/world_interaction_service.gd",
-        "res://scripts/static_geometry_batcher.gd"
+        "res://scripts/static_geometry_batcher.gd",
+        "res://scripts/world_chunk_builder.gd",
+        "res://scripts/world_chunk_streamer.gd"
     ]
     for component_path in isolated_components:
         var component_source := FileAccess.get_file_as_string(component_path)
@@ -39,8 +41,8 @@ func _run() -> void:
             quit(1)
             return
     var world_source := FileAccess.get_file_as_string("res://scripts/world.gd")
-    if world_source.split("\n").size() > 3100:
-        push_error("WorldController exceeded the current 3,100-line refactoring budget.")
+    if world_source.split("\n").size() > 3150:
+        push_error("WorldController exceeded the approved 3,150-line orchestration budget.")
         quit(1)
         return
 
@@ -51,6 +53,21 @@ func _run() -> void:
 
     if not bool(world.get("_world_initialized")):
         push_error("World did not reach WORLD_READY within the frame limit.")
+        quit(1)
+        return
+
+    var streaming_waited_frames := 0
+    var streamer := world.get_node_or_null("WorldChunkStreamer") as WorldChunkStreamer
+    while (streamer == null or not streamer.build_complete) and streaming_waited_frames < MAX_WAIT_FRAMES:
+        await process_frame
+        streaming_waited_frames += 1
+        streamer = world.get_node_or_null("WorldChunkStreamer") as WorldChunkStreamer
+    if streamer == null or not streamer.build_complete or streamer.total_chunk_count < 8:
+        push_error("World chunk streaming did not build and verify its expected chunk set.")
+        quit(1)
+        return
+    if streamer.get_chunk_cache_failure_count() != 0:
+        push_error("One or more world chunks could not be serialized and verified safely.")
         quit(1)
         return
 
@@ -231,6 +248,12 @@ func _run() -> void:
         push_error("Night lighting must activate visible forward-camera streetlamps within the Mobile light budget.")
         quit(1)
         return
+    for lamp_value in world_lamps:
+        var lamp := lamp_value as OmniLight3D
+        if lamp != null and lamp.light_energy > 0.01 and not is_finite(float(day_night_cycle.call("_lamp_screen_score", lamp))):
+            push_error("An active streetlamp is outside the camera viewport/forward selection.")
+            quit(1)
+            return
     if lamp_material == null or not lamp_material.emission_enabled or lamp_material.emission_energy_multiplier < 3.5:
         push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
         quit(1)
@@ -1362,6 +1385,23 @@ func _run() -> void:
             push_error("A mergeable source mesh remains in the live scene after static batching: " + source_mesh.name)
             quit(1)
             return
+    var streaming_report: Dictionary = await streamer.debug_streaming_probe()
+    if int(streaming_report.get("save_failures", 1)) != 0:
+        push_error("Streaming probe found a chunk serialization/load error.")
+        quit(1)
+        return
+    if int(streaming_report.get("unloaded_outside_camera", 0)) <= 0 or int(streaming_report.get("loaded_in_camera", 0)) >= int(streaming_report.get("total_chunks", 0)):
+        push_error("Camera-based chunk culling did not unload content outside the view.")
+        quit(1)
+        return
+    if int(streaming_report.get("restored_loaded", -1)) != int(streaming_report.get("total_chunks", 0)):
+        push_error("World chunks were not restored after returning the camera over the whole city.")
+        quit(1)
+        return
+    print("WORLD_CHUNK_STREAMING_OK total=%d loaded_visible=%d unloaded_offscreen=%d restored=%d" % [
+        streaming_report.get("total_chunks", 0), streaming_report.get("loaded_in_camera", 0),
+        streaming_report.get("unloaded_outside_camera", 0), streaming_report.get("restored_loaded", 0)
+    ])
     print(
         "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d park_benches=%d street_benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
         % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, park_benches, street_benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]

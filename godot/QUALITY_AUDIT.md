@@ -256,3 +256,19 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 - Residential facades retain two-sided opaque culling; windows are opaque, and no interior room surfaces are authored.
 - The anti-aliased layered rain shader is retained; world-space streak width and contrast are reduced.
 - The static geometry batcher still merges the city into persistent batches. True off-screen chunk unload/reload is not implemented in this change.
+
+
+# Camera-frustum chunk streaming and light lifecycle — 2026-12-13
+
+- Added WorldChunkBuilder and WorldChunkStreamer as separate modules. Static batches and top-level gameplay roots are grouped into 72 m cells, serialized as compressed PackedScenes, and reloaded once as a validation before the original live world can be released.
+- Chunk activation uses the expanded cell AABB against the current camera frustum and view-distance limit, with a 24 m player safety radius and 14 m unload hysteresis. Streaming updates run every 0.2 s and load at most two chunks per update to cap frame-time spikes.
+- The world-to-chunk hand-off is two-phase: source chunks stay visible while all chunk files are saved/verified; only after successful verification are original nodes queued for deletion and currently visible chunks instantiated.
+- Code-created node groups are persisted in packed scenes. Interactable target Node references are converted to relative NodePaths and restored after the chunk hierarchy is instantiated. Collision shapes, house geometry/detail groups, street props and traffic signal assemblies remain part of their owning chunk.
+- Day/night registries are cleared before the original roots are released, then rebuilt from currently loaded chunk roots. This includes streetlamp point lights, accent lights, opaque window/sign/lamp glow materials and traffic-signal phase state. On unload these references are unregistered before nodes are freed.
+- Newly loaded asphalt/paving batches receive the current wetness roughness/specular response. The shared weather/material library remains active; rain, puddles and ripples are not recreated per chunk.
+- Existing camera-screen scoring for lamps is retained. Accent and traffic-signal point lights use the same camera-visible scoring and are limited by the existing Mobile light budgets.
+- Source geometry/LOD caches are cleared after successful chunk serialization to release unused memory. Shared imported textures, surface-library resources, terrain and distant panorama remain global low-cost scene resources.
+- Headless CI forces a complete initial loaded world for the legacy full-map gameplay assertions, then runs a separate culling/reload probe. Device-side GPU memory, FPS, lighting appearance during rapid turns and initial startup peak memory still require handset profiling.
+
+## Important limitation
+The procedural city is still generated and statically batched in full once at startup before it is partitioned and serialized. This implementation unloads off-screen chunks after that one-time build and restores them on demand; it does not yet remove the initial full-world generation memory peak. Eliminating that peak requires converting each city/prop generator to build deterministic chunk scenes directly from spatial seeds, a separate larger refactor.

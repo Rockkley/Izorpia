@@ -284,3 +284,15 @@ The procedural city is still generated and statically batched in full once at st
 - Runtime smoke tests exercise partial AABB intersection, full outside rejection, phase metadata distribution, indicator links after reload, dry streamed surface restoration and clock progression without registered signal roots.
 
 - Flashlight regression assertions and diagnostics resolve asphalt through the preserved `surface_road` group. This verifies the actual merged/chunked mesh and its world-light layer, rather than relying on a source segment name removed during batching.
+
+
+## 2026-12-13 — World-generation extraction
+
+- Extracted deterministic spatial plans for city blocks, contiguous house indices, tree positions, streetlamp placements, road segments and coordinate-based seeds.
+- Moved mesh registration, primitive reuse and receiver-material metrics into a typed generation context.
+- Extracted terrain, city-block orchestration, residential building/facade construction, vegetation, street furniture/layout audit, streetlamps and traffic signals into dedicated modules.
+- Preserved the original generation order, house indices, object names, node groups, material parameters, collision shapes, interaction messages and loading-progress stages.
+- Kept the existing scene/HUD compatibility surface. No public API, dependency, renderer, package identity or technology change is intended.
+- Added deterministic-plan smoke tests to CI. Full runtime scene smoke and Android export remain mandatory.
+- Initial whole-map generation is unchanged; on-demand chunk generation remains the separately scoped PR17.
+

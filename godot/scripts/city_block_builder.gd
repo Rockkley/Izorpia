@@ -1,0 +1,47 @@
+class_name CityBlockBuilder
+extends RefCounted
+
+var context: WorldGenerationContext
+var building_factory: WorldBuildingFactory
+var landmark_builders: Dictionary = {}
+
+
+func configure(generation_context: WorldGenerationContext, factory: WorldBuildingFactory, builders: Dictionary) -> void:
+    context = generation_context
+    building_factory = factory
+    landmark_builders = builders
+
+
+func build() -> void:
+    var blocks := WorldGenerationPlan.city_block_specs(WorldGenerationPlan.LOT_CENTERS)
+    var block_count := blocks.size()
+    for block in blocks:
+        var center: Vector2 = block["center"]
+        match String(block["special"]):
+            "church":
+                _build_landmark("church", center)
+            "market":
+                _build_landmark("market", center)
+            "hospital":
+                _build_landmark("hospital", center)
+            "parking":
+                _build_landmark("parking", center)
+            "park_exclusion":
+                pass
+            _:
+                for house_spec in block["houses"]:
+                    var house_position: Vector2 = house_spec["position"]
+                    var house_index: int = int(house_spec["index"])
+                    building_factory.add_city_house(house_position, house_index)
+        context.set_loading_progress(
+            "Застройка города и общественных зон...",
+            0.16 + 0.34 * float(int(block["block_index"]) + 1) / float(block_count)
+        )
+        await context.world_root.get_tree().process_frame
+    _build_landmark("park", Vector2(54.0, 54.0))
+
+
+func _build_landmark(builder_name: String, center: Vector2) -> void:
+    var builder: Callable = landmark_builders.get(builder_name, Callable())
+    if builder.is_valid():
+        builder.call(center)

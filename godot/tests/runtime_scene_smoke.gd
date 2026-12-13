@@ -28,7 +28,15 @@ func _run() -> void:
         "res://scripts/world_interaction_service.gd",
         "res://scripts/static_geometry_batcher.gd",
         "res://scripts/world_chunk_builder.gd",
-        "res://scripts/world_chunk_streamer.gd"
+        "res://scripts/world_chunk_streamer.gd",
+        "res://scripts/world_generation_context.gd",
+        "res://scripts/world_generation_plan.gd",
+        "res://scripts/terrain_builder.gd",
+        "res://scripts/city_block_builder.gd",
+        "res://scripts/building_factory.gd",
+        "res://scripts/vegetation_builder.gd",
+        "res://scripts/street_furniture_builder.gd",
+        "res://scripts/street_lighting_builder.gd"
     ]
     for component_path in isolated_components:
         var component_source := FileAccess.get_file_as_string(component_path)
@@ -41,8 +49,8 @@ func _run() -> void:
             quit(1)
             return
     var world_source := FileAccess.get_file_as_string("res://scripts/world.gd")
-    if world_source.split("\n").size() > 3150:
-        push_error("WorldController exceeded the approved 3,150-line orchestration budget.")
+    if world_source.split("\n").size() > 2500:
+        push_error("WorldController exceeded the approved 2,500-line orchestration budget.")
         quit(1)
         return
 

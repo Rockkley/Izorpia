@@ -226,3 +226,11 @@ Headless CI validates generated coordinates, material settings, layer masks, cle
 
 ## CI
 The Android workflow runs the full Godot import/parse pass, LOD smoke test, full-world runtime scene audit and arm64 debug APK export on pushes to the 1.11.4 audit branch.
+
+
+# House facade integrity correction — 2026-12-13
+
+- The prior shell generator cut window and door openings out of the exterior wall mesh. With the stylized exterior detail meshes and oblique mobile camera, these cuts exposed missing wall regions rather than providing a useful hidden-surface optimization.
+- Restored four continuous exterior wall planes (8 triangles per shell), retained outward-facing normals and back-face culling, and kept windows/doors as separate exterior details. No interior shell surfaces were introduced.
+- The pitched roof remains two continuous UV-mapped panels; no per-shingle box geometry was reintroduced.
+- Runtime smoke now enforces exactly eight shell triangles per house and the existing roof triangle budget. Android visual inspection remains necessary to confirm facade coverage at all camera angles.

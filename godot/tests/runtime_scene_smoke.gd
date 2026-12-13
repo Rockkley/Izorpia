@@ -934,9 +934,12 @@ func _run() -> void:
         push_error("Area map close control is missing.")
         quit(1)
         return
-    map_overlay.call("request_close")
+    var map_close_touch := InputEventScreenTouch.new()
+    map_close_touch.pressed = true
+    map_close_touch.position = map_close_button.get_global_rect().get_center()
+    hud.call("_input", map_close_touch)
     if hud.get("map_overlay") != null:
-        push_error("Closing the map must remove the overlay.")
+        push_error("An Android screen touch on the map close button must remove the overlay.")
         quit(1)
         return
 

@@ -1011,6 +1011,16 @@ func _run() -> void:
         push_error("Rain mode must render visible screen-space drops.")
         quit(1)
         return
+    var rain_shader_material := rain_overlay.material as ShaderMaterial
+    if rain_shader_material == null or rain_shader_material.shader == null:
+        push_error("Rain overlay must use the layered screen-space rain shader.")
+        quit(1)
+        return
+    var rain_shader_code := rain_shader_material.shader.code
+    if not rain_shader_code.contains("far_rain") or not rain_shader_code.contains("mid_rain") or not rain_shader_code.contains("near_rain") or not rain_shader_code.contains("screen_texture"):
+        push_error("Rain shader must combine depth layers and subtle screen refraction.")
+        quit(1)
+        return
     if not bool(rain_snapshot.get("rain_emitting", false)) or not bool(rain_snapshot.get("puddles_visible", false)) or int(rain_snapshot.get("puddle_count", 0)) < 50:
         push_error("Rain mode must emit rain streaks and display the generated puddle field.")
         quit(1)

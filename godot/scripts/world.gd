@@ -1474,9 +1474,17 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var metal := _mat(Color("#343c3a"), 0.5, 0.45)
 
     var garage_side: float = -1.0 if index % 2 == 0 else 1.0
-    # Keep all four exterior wall planes intact. Window and door frames/glass
-    # remain independent meshes on the outside; no wall polygons are removed.
-    var masonry_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth)
+    var front_openings: Array[Rect2] = [Rect2(Vector2(-0.5, 0.09), Vector2(1.0, 2.02))]
+    var rear_openings: Array[Rect2] = []
+    for side in [-1.0, 1.0]:
+        var wx: float = side * width * 0.27
+        if side != garage_side:
+            front_openings.append(Rect2(Vector2(wx - 0.48, height * 0.66 - 0.44), Vector2(0.96, 0.88)))
+        rear_openings.append(Rect2(Vector2(wx - 0.41, height * 0.66 - 0.33), Vector2(0.82, 0.66)))
+        if height > 3.10:
+            front_openings.append(Rect2(Vector2(wx - 0.37, height * 0.29 - 0.29), Vector2(0.74, 0.58)))
+            rear_openings.append(Rect2(Vector2(wx - 0.34, height * 0.29 - 0.27), Vector2(0.68, 0.54)))
+    var masonry_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth, front_openings, rear_openings)
     _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
     var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
     root.set_meta("house_shell_triangle_count", shell_triangles)

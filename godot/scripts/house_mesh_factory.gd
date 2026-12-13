@@ -2,14 +2,12 @@ extends RefCounted
 class_name HouseMeshFactory
 
 
-static func create_house_shell(width: float, height: float, depth: float) -> ArrayMesh:
-    # Keep the complete exterior facade planes. Windows and doors are separate
-    # exterior details; cutting holes here removed visible wall regions when
-    # viewed from oblique camera angles.
+static func create_house_shell(width: float, height: float, depth: float,
+        front_openings: Array[Rect2], rear_openings: Array[Rect2]) -> ArrayMesh:
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-    _add_facade(surface, width, height, -depth * 0.5, true)
-    _add_facade(surface, width, height, depth * 0.5, false)
+    _add_facade(surface, width, height, -depth * 0.5, front_openings, true)
+    _add_facade(surface, width, height, depth * 0.5, rear_openings, false)
 
     var half_width := width * 0.5
     var half_depth := depth * 0.5
@@ -28,16 +26,50 @@ static func create_house_shell(width: float, height: float, depth: float) -> Arr
 
 
 static func _add_facade(surface: SurfaceTool, width: float, height: float,
-        z: float, front: bool) -> void:
+        z: float, openings: Array[Rect2], front: bool) -> void:
     var half_width := width * 0.5
-    var lb := Vector3(-half_width, 0.0, z)
-    var lt := Vector3(-half_width, height, z)
-    var rt := Vector3(half_width, height, z)
-    var rb := Vector3(half_width, 0.0, z)
-    if front:
-        _add_quad(surface, lb, lt, rt, rb)
-    else:
-        _add_quad(surface, lb, rb, rt, lt)
+    var x_cuts: Array[float] = [-half_width, half_width]
+    var y_cuts: Array[float] = [0.0, height]
+    for opening in openings:
+        var left := clampf(opening.position.x, -half_width, half_width)
+        var right := clampf(opening.end.x, -half_width, half_width)
+        var bottom := clampf(opening.position.y, 0.0, height)
+        var top := clampf(opening.end.y, 0.0, height)
+        if right - left < 0.01 or top - bottom < 0.01:
+            continue
+        x_cuts.append(left)
+        x_cuts.append(right)
+        y_cuts.append(bottom)
+        y_cuts.append(top)
+    x_cuts.sort()
+    y_cuts.sort()
+
+    for xi in range(x_cuts.size() - 1):
+        var x0 := x_cuts[xi]
+        var x1 := x_cuts[xi + 1]
+        if x1 - x0 < 0.001:
+            continue
+        for yi in range(y_cuts.size() - 1):
+            var y0 := y_cuts[yi]
+            var y1 := y_cuts[yi + 1]
+            if y1 - y0 < 0.001:
+                continue
+            var center := Vector2((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+            var inside_opening := false
+            for opening in openings:
+                if opening.has_point(center):
+                    inside_opening = true
+                    break
+            if inside_opening:
+                continue
+            var lb := Vector3(x0, y0, z)
+            var lt := Vector3(x0, y1, z)
+            var rt := Vector3(x1, y1, z)
+            var rb := Vector3(x1, y0, z)
+            if front:
+                _add_quad(surface, lb, lt, rt, rb)
+            else:
+                _add_quad(surface, lb, rb, rt, lt)
 
 
 static func create_roof_panel(width: float, depth: float) -> ArrayMesh:

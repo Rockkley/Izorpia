@@ -333,4 +333,4 @@
 - Decoupled rain streak animation from the optional player-follow reference so the rain field continues to advance during transient player-node unavailability; increased streak size and contrast for mobile visibility.
 - Preserved every traffic-signal housing cap and lens visor from static batching, preventing the signal head from being fragmented across distant merged batches.
 - Corrected the distant skyline scale baseline to the panorama's actual 42 m build radius, so the visibility slider maps to the intended horizon radius.
-- Strengthened runtime smoke coverage to verify both rain simulation coordinates and the live MultiMesh transform buffer.
+- Strengthened runtime smoke coverage to verify rain simulation coordinates and the shared MultiMesh renderer resource. Headless Godot's dummy renderer does not provide a reliable transform-buffer readback, so visual-buffer readback is not used as a smoke-test oracle.

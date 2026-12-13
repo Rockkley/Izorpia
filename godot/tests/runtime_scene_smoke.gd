@@ -71,6 +71,14 @@ func _run() -> void:
         quit(1)
         return
 
+    var test_frustum_planes: Array[Plane] = [Plane(Vector3.RIGHT, 0.0)]
+    var intersecting_test_bounds := AABB(Vector3(-1.0, -0.5, -0.5), Vector3(2.0, 1.0, 1.0))
+    var outside_test_bounds := AABB(Vector3(1.0, -0.5, -0.5), Vector3(1.0, 1.0, 1.0))
+    if not WorldChunkStreamer.aabb_intersects_frustum(intersecting_test_bounds, test_frustum_planes) or WorldChunkStreamer.aabb_intersects_frustum(outside_test_bounds, test_frustum_planes):
+        push_error("Chunk frustum culling must retain partial AABB intersections and reject boxes wholly outside.")
+        quit(1)
+        return
+
     var geometry_batcher := world.get_node_or_null("StaticGeometryBatcher") as StaticGeometryBatcher
     if geometry_batcher == null or geometry_batcher.get_registered_mesh_count() != 0 or geometry_batcher.merge_total_groups <= 0:
         push_error("Static mesh batching is not owned by the dedicated geometry service.")
@@ -142,6 +150,23 @@ func _run() -> void:
     var signal_groups: Array = world.get("traffic_signal_groups")
     if signal_models.size() != 36 or signal_groups.size() != 36:
         push_error("All 36 traffic signal models must be generated at the nine central junctions.")
+        quit(1)
+        return
+    var zero_phase_signal_count := 0
+    var delayed_phase_signal_count := 0
+    for signal_phase_model_value in signal_models:
+        var signal_phase_model := signal_phase_model_value as Node3D
+        var signal_phase_offset := float(signal_phase_model.get_meta("signal_phase_offset", -1.0))
+        if is_equal_approx(signal_phase_offset, 0.0):
+            zero_phase_signal_count += 1
+        elif is_equal_approx(signal_phase_offset, 9.0):
+            delayed_phase_signal_count += 1
+        else:
+            push_error("A traffic signal has a missing or invalid phase offset.")
+            quit(1)
+            return
+    if zero_phase_signal_count != 18 or delayed_phase_signal_count != 18:
+        push_error("The 36 traffic signals must be split into two synchronized groups of 18.")
         quit(1)
         return
     var signal_lit_lenses := 0
@@ -391,7 +416,15 @@ func _run() -> void:
     var flashlight := world.get_node("Player").get_node_or_null("PlayerFlashlight") as SpotLight3D
     var flashlight_fill := world.get_node("Player").get_node_or_null("PlayerFlashlightSoftFill") as SpotLight3D
     var ground := world.get_node_or_null("Ground") as MeshInstance3D
-    var road := world.get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
+    var road: MeshInstance3D
+    for road_candidate_value in world.get_tree().get_nodes_in_group("surface_road"):
+        var road_candidate := road_candidate_value as MeshInstance3D
+        if not is_instance_valid(road_candidate):
+            continue
+        var road_candidate_material := road_candidate.material_override as StandardMaterial3D
+        if road_candidate_material != null and String(road_candidate_material.get_meta("light_receiver_texture", "")) == "asphalt":
+            road = road_candidate
+            break
     if flashlight == null or (flashlight.light_cull_mask & 1) == 0:
         push_error("Flashlight does not illuminate world render layer 1.")
         quit(1)
@@ -443,8 +476,8 @@ func _run() -> void:
             quit(1)
             return
     var real_mesh_counts: Dictionary = surface_lighting_report.get("mesh_counts", {})
-    if int(real_mesh_counts.get("road", 0)) < 20 or int(real_mesh_counts.get("sidewalk", 0)) < 20:
-        push_error("Real road and sidewalk mesh instances are not registered for lighting checks.")
+    if int(real_mesh_counts.get("road", 0)) <= 0 or int(real_mesh_counts.get("sidewalk", 0)) <= 0:
+        push_error("Merged road and sidewalk geometry batches are not registered for lighting checks.")
         quit(1)
         return
     for surface_name in ["road", "sidewalk", "curb", "marking", "crosswalk"]:
@@ -532,6 +565,8 @@ func _run() -> void:
         quit(1)
         return
 
+    var asphalt_texture_image_data := (surface_textures["asphalt"] as Texture2D).get_image().get_data()
+    var paving_texture_image_data := (surface_textures["paving"] as Texture2D).get_image().get_data()
     var merged_road_texture_verified := false
     var merged_sidewalk_texture_verified := false
     var merged_marking_verified := false
@@ -552,14 +587,18 @@ func _run() -> void:
         if batch_material == null:
             continue
         if batch_mesh.is_in_group("surface_road"):
-            if String(batch_material.get_meta("light_receiver_texture", "")) != "asphalt" or batch_material.albedo_texture != surface_textures.get("asphalt"):
-                push_error("A merged road batch does not use the asphalt texture.")
+            var road_batch_texture := batch_material.albedo_texture as Texture2D
+            var road_batch_image := road_batch_texture.get_image() if road_batch_texture != null else null
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "asphalt" or road_batch_image == null or road_batch_image.get_data() != asphalt_texture_image_data:
+                push_error("A merged road batch does not preserve the asphalt texture pixels.")
                 quit(1)
                 return
             merged_road_texture_verified = true
         if batch_mesh.is_in_group("surface_sidewalk"):
-            if String(batch_material.get_meta("light_receiver_texture", "")) != "paving" or batch_material.albedo_texture != surface_textures.get("paving"):
-                push_error("A merged sidewalk batch is using a texture other than paving.")
+            var sidewalk_batch_texture := batch_material.albedo_texture as Texture2D
+            var sidewalk_batch_image := sidewalk_batch_texture.get_image() if sidewalk_batch_texture != null else null
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "paving" or sidewalk_batch_image == null or sidewalk_batch_image.get_data() != paving_texture_image_data:
+                push_error("A merged sidewalk batch does not preserve the paving texture pixels.")
                 quit(1)
                 return
             merged_sidewalk_texture_verified = true
@@ -585,11 +624,16 @@ func _run() -> void:
             quit(1)
             return
 
+    var grass_texture_image_data := (grass_material.albedo_texture as Texture2D).get_image().get_data()
     var grass_batches := 0
     for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch as MeshInstance3D
         var batch_material := batch_mesh.material_override as StandardMaterial3D
-        if batch_material != null and batch_material.albedo_texture == grass_material.albedo_texture:
+        if batch_material == null or String(batch_material.get_meta("light_receiver_texture", "")) != "grass":
+            continue
+        var grass_batch_texture := batch_material.albedo_texture as Texture2D
+        var grass_batch_image := grass_batch_texture.get_image() if grass_batch_texture != null else null
+        if grass_batch_image != null and grass_batch_image.get_data() == grass_texture_image_data:
             if batch_mesh.layers != 1 or batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT:
                 push_error("Merged grass geometry lost the flashlight receiving layer or diffuse response.")
                 quit(1)
@@ -1183,6 +1227,40 @@ func _run() -> void:
         quit(1)
         return
 
+    var streamed_weather_probe_root: Node3D
+    var streamed_weather_probe_material: StandardMaterial3D
+    var streamed_chunk_records: Dictionary = streamer.get("_chunks")
+    for streamed_record_value in streamed_chunk_records.values():
+        var streamed_record: Dictionary = streamed_record_value
+        var streamed_root := streamed_record.get("loaded_root") as Node3D
+        if not is_instance_valid(streamed_root):
+            continue
+        for streamed_mesh_value in streamed_root.find_children("*", "MeshInstance3D", true, false):
+            var streamed_mesh := streamed_mesh_value as MeshInstance3D
+            var streamed_material := streamed_mesh.material_override as StandardMaterial3D
+            if streamed_material != null and String(streamed_material.get_meta("light_receiver_texture", "")) in ["asphalt", "paving"]:
+                streamed_weather_probe_root = streamed_root
+                streamed_weather_probe_material = streamed_material
+                break
+        if is_instance_valid(streamed_weather_probe_material):
+            break
+    if not is_instance_valid(streamed_weather_probe_root) or not is_instance_valid(streamed_weather_probe_material):
+        push_error("A streamed asphalt/paving material was not available for the dry-weather restoration probe.")
+        quit(1)
+        return
+    var streamed_dry_roughness := streamed_weather_probe_material.roughness
+    var streamed_dry_specular := streamed_weather_probe_material.metallic_specular
+    streamer.call("_set_streamed_surface_wetness", streamed_weather_probe_material, 0.8)
+    if streamed_weather_probe_material.roughness >= streamed_dry_roughness - 0.05:
+        push_error("The streamed weather probe did not apply wet roughness.")
+        quit(1)
+        return
+    streamer.call("_apply_weather_to_root", streamed_weather_probe_root)
+    if absf(streamed_weather_probe_material.roughness - streamed_dry_roughness) > 0.001 or absf(streamed_weather_probe_material.metallic_specular - streamed_dry_specular) > 0.001:
+        push_error("Streamed chunk materials did not restore base roughness/specular values when wetness reached zero.")
+        quit(1)
+        return
+
     var logger := world.get_node_or_null("DiagnosticsLogger")
     if logger == null or String(logger.call("get_log_path")).is_empty():
         push_error("Runtime diagnostics log was not created.")
@@ -1402,6 +1480,33 @@ func _run() -> void:
         streaming_report.get("total_chunks", 0), streaming_report.get("loaded_in_camera", 0),
         streaming_report.get("unloaded_outside_camera", 0), streaming_report.get("restored_loaded", 0)
     ])
+
+    var restored_interactables := world.get_tree().get_nodes_in_group("world_interactable")
+    if restored_interactables.size() != interactables:
+        push_error("Interactable markers were not all restored after the chunk reload probe.")
+        quit(1)
+        return
+    for restored_marker_value in restored_interactables:
+        var restored_marker := restored_marker_value as Node3D
+        var restored_indicator := restored_marker.get_meta("indicator", null) as MeshInstance3D
+        if not is_instance_valid(restored_indicator) or restored_indicator.get_parent() != restored_marker.get_parent():
+            push_error("An interactable marker lost its sibling highlight indicator after chunk reload.")
+            quit(1)
+            return
+
+    var signal_cycle_for_streaming := world.get("day_night_cycle") as WorldDayNightCycle
+    var registered_signal_groups_for_probe: Array = signal_cycle_for_streaming.get("_traffic_signal_groups")
+    var saved_signal_groups_for_probe: Array = registered_signal_groups_for_probe.duplicate()
+    registered_signal_groups_for_probe.clear()
+    var signal_clock_before_unloaded_probe := float(signal_cycle_for_streaming.get("_traffic_signal_clock"))
+    signal_cycle_for_streaming.call("_update_traffic_signals", 2.0, 1.0)
+    var signal_clock_after_unloaded_probe := float(signal_cycle_for_streaming.get("_traffic_signal_clock"))
+    registered_signal_groups_for_probe.append_array(saved_signal_groups_for_probe)
+    if absf(fposmod(signal_clock_after_unloaded_probe - signal_clock_before_unloaded_probe, 18.0) - 2.0) > 0.001:
+        push_error("Traffic signal phases must continue advancing while all signal chunks are unloaded.")
+        quit(1)
+        return
+
     print(
         "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d park_benches=%d street_benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
         % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, park_benches, street_benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]

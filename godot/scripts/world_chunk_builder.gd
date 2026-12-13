@@ -74,6 +74,11 @@ static func _prepare_scene_recursive(node: Node, scene_root: Node) -> void:
         if target is Node and is_instance_valid(target):
             node.set_meta("stream_target_path", node.get_path_to(target))
             node.remove_meta("target")
+    if node.has_meta("indicator"):
+        var indicator = node.get_meta("indicator")
+        if indicator is Node and is_instance_valid(indicator):
+            node.set_meta("stream_indicator_path", node.get_path_to(indicator))
+            node.remove_meta("indicator")
 
     for child in node.get_children():
         _prepare_scene_recursive(child, scene_root)

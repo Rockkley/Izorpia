@@ -250,26 +250,27 @@ func _horizontal_distance_to_bounds(point: Vector3, bounds: AABB) -> float:
     return Vector2(dx, dz).length()
 
 
+static func aabb_intersects_frustum(bounds: AABB, frustum_planes: Array[Plane]) -> bool:
+    # Camera3D frustum planes face outwards: positive signed distance is outside.
+    # Reject a box only when its nearest vertex is outside a frustum plane.
+    for plane in frustum_planes:
+        var minimum_distance_vertex := bounds.position
+        if plane.normal.x < 0.0:
+            minimum_distance_vertex.x += bounds.size.x
+        if plane.normal.y < 0.0:
+            minimum_distance_vertex.y += bounds.size.y
+        if plane.normal.z < 0.0:
+            minimum_distance_vertex.z += bounds.size.z
+        if plane.distance_to(minimum_distance_vertex) > 0.0:
+            return false
+    return true
+
+
 func _chunk_intersects_camera(record: Dictionary) -> bool:
     if not is_instance_valid(camera):
         return _chunk_distance_to_player(record) <= visibility_distance
     var bounds: AABB = record["bounds"]
-    var x_values: Array[float] = [
-        bounds.position.x,
-        bounds.position.x + bounds.size.x * 0.5,
-        bounds.position.x + bounds.size.x
-    ]
-    var z_values: Array[float] = [
-        bounds.position.z,
-        bounds.position.z + bounds.size.z * 0.5,
-        bounds.position.z + bounds.size.z
-    ]
-    for y in [1.0, 12.0, 28.0, 40.0]:
-        for x in x_values:
-            for z in z_values:
-                if camera.is_position_in_frustum(Vector3(x, y, z)):
-                    return true
-    return false
+    return aabb_intersects_frustum(bounds, camera.get_frustum())
 
 
 func _should_load_chunk(record: Dictionary, already_loaded: bool) -> bool:
@@ -310,12 +311,19 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
 
 
 func _restore_chunk_runtime_links(node: Node) -> void:
-    if node.is_in_group("world_interactable") and node.has_meta("stream_target_path"):
-        var relative_path := NodePath(str(node.get_meta("stream_target_path")))
-        var target := node.get_node_or_null(relative_path)
-        if target != null:
-            node.set_meta("target", target)
-        node.remove_meta("stream_target_path")
+    if node.is_in_group("world_interactable"):
+        if node.has_meta("stream_target_path"):
+            var target_path := NodePath(str(node.get_meta("stream_target_path")))
+            var target := node.get_node_or_null(target_path)
+            if target != null:
+                node.set_meta("target", target)
+            node.remove_meta("stream_target_path")
+        if node.has_meta("stream_indicator_path"):
+            var indicator_path := NodePath(str(node.get_meta("stream_indicator_path")))
+            var indicator := node.get_node_or_null(indicator_path)
+            if indicator != null:
+                node.set_meta("indicator", indicator)
+            node.remove_meta("stream_indicator_path")
     for child in node.get_children():
         _restore_chunk_runtime_links(child)
 
@@ -384,8 +392,6 @@ func _apply_weather_to_root(root: Node3D) -> void:
     if not is_instance_valid(root):
         return
     var wetness := _get_current_wetness()
-    if is_zero_approx(wetness):
-        return
     var nodes: Array[Node] = [root]
     nodes.append_array(root.find_children("*", "MeshInstance3D", true, false))
     for node in nodes:

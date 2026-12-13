@@ -1,3 +1,13 @@
+## 2026-12-13 — Streamed-world lifecycle and visibility corrections
+
+- Fixed traffic-signal phase metadata initialization so offsets are assigned before serialization; both 18-signal phase groups are now explicitly verified.
+- Persist and restore interaction highlight indicators alongside interaction targets when chunks unload and reload.
+- Apply weather updates at zero wetness so streamed asphalt/paving restore their original roughness and specular response after rain ends.
+- Advance the traffic-signal clock independently of the loaded signal registry, preserving phase continuity while signal chunks are unloaded.
+- Replaced sparse point sampling with conservative AABB-versus-camera-frustum plane testing to prevent partially visible chunks from being unloaded.
+- Expanded runtime smoke coverage for frustum edge intersections, marker indicator restoration, dry streamed materials and unloaded traffic-signal clock progression.
+- Updated flashlight/road diagnostics to inspect persisted asphalt receiver batches after source road segments are merged and streamed.
+
 ## 2026-12-13 — Camera-frustum chunk streaming and restored light registries
 
 - Added a 72 m chunk builder/streamer for merged static geometry and gameplay roots. Each compressed scene is saved and verified by a reload before the original world is released.

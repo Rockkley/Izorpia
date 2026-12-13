@@ -384,9 +384,9 @@ func _update_player_local_light() -> void:
 
 
 func _update_traffic_signals(delta: float, night: float) -> void:
+    _traffic_signal_clock = fposmod(_traffic_signal_clock + maxf(delta, 0.0), 18.0)
     if _traffic_signal_groups.is_empty():
         return
-    _traffic_signal_clock = fposmod(_traffic_signal_clock + maxf(delta, 0.0), 18.0)
 
     var ranked_signals: Array[Dictionary] = []
     for group in _traffic_signal_groups:

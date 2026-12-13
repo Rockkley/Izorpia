@@ -416,7 +416,15 @@ func _run() -> void:
     var flashlight := world.get_node("Player").get_node_or_null("PlayerFlashlight") as SpotLight3D
     var flashlight_fill := world.get_node("Player").get_node_or_null("PlayerFlashlightSoftFill") as SpotLight3D
     var ground := world.get_node_or_null("Ground") as MeshInstance3D
-    var road := world.get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
+    var road: MeshInstance3D
+    for road_candidate_value in world.get_tree().get_nodes_in_group("surface_road"):
+        var road_candidate := road_candidate_value as MeshInstance3D
+        if not is_instance_valid(road_candidate):
+            continue
+        var road_candidate_material := road_candidate.material_override as StandardMaterial3D
+        if road_candidate_material != null and String(road_candidate_material.get_meta("light_receiver_texture", "")) == "asphalt":
+            road = road_candidate
+            break
     if flashlight == null or (flashlight.light_cull_mask & 1) == 0:
         push_error("Flashlight does not illuminate world render layer 1.")
         quit(1)

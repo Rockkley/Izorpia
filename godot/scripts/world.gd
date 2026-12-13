@@ -309,7 +309,15 @@ func get_diagnostics_snapshot() -> Dictionary:
     var ground_diffuse := -1
     var road_diffuse := -1
     var ground := get_node_or_null("Ground") as MeshInstance3D
-    var road := get_node_or_null("NorthSouthRoadSegment") as MeshInstance3D
+    var road: MeshInstance3D
+    for road_candidate_value in get_tree().get_nodes_in_group("surface_road"):
+        var road_candidate := road_candidate_value as MeshInstance3D
+        if not is_instance_valid(road_candidate):
+            continue
+        var road_candidate_material := road_candidate.material_override as StandardMaterial3D
+        if road_candidate_material != null and String(road_candidate_material.get_meta("light_receiver_texture", "")) == "asphalt":
+            road = road_candidate
+            break
     if is_instance_valid(ground):
         ground_layers = ground.layers
         var ground_material := ground.material_override as StandardMaterial3D

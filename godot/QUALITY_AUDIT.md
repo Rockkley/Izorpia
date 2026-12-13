@@ -282,3 +282,5 @@ The procedural city is still generated and statically batched in full once at st
 - The traffic-signal simulation clock advances even when no signal chunk is registered; reloaded signals join the current phase instead of a stale one.
 - Chunk visibility uses conservative AABB/frustum plane intersection. Camera frustum planes face outwards, so a chunk is rejected only when its nearest AABB vertex is outside at least one plane.
 - Runtime smoke tests exercise partial AABB intersection, full outside rejection, phase metadata distribution, indicator links after reload, dry streamed surface restoration and clock progression without registered signal roots.
+
+- Flashlight regression assertions and diagnostics resolve asphalt through the preserved `surface_road` group. This verifies the actual merged/chunked mesh and its world-light layer, rather than relying on a source segment name removed during batching.

@@ -6,6 +6,7 @@
 - Advance the traffic-signal clock independently of the loaded signal registry, preserving phase continuity while signal chunks are unloaded.
 - Replaced sparse point sampling with conservative AABB-versus-camera-frustum plane testing to prevent partially visible chunks from being unloaded.
 - Expanded runtime smoke coverage for frustum edge intersections, marker indicator restoration, dry streamed materials and unloaded traffic-signal clock progression.
+- Updated flashlight/road diagnostics to inspect persisted asphalt receiver batches after source road segments are merged and streamed.
 
 ## 2026-12-13 — Camera-frustum chunk streaming and restored light registries
 

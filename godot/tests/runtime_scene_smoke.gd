@@ -535,8 +535,8 @@ func _run() -> void:
         return
 
     var camera := world.get("camera") as Camera3D
-    if camera == null or camera.far < 79.5 or camera.far > 82.0:
-        push_error("Mobile camera far plane must be extended to 80 m within the streaming budget.")
+    if camera == null or absf(camera.far - 120.0) > 0.01:
+        push_error("Default mobile camera far plane must match the 120 m visibility setting.")
         quit(1)
         return
     if absf(float(world.get("camera_pitch_degrees")) - 25.0) > 0.001:
@@ -814,8 +814,8 @@ func _run() -> void:
         push_error("House roofs must use dedicated UV tiling; facade walls must retain world triplanar mapping.")
         quit(1)
         return
-    if camera.far > 82.0:
-        push_error("The real 3D skyline must remain inside the extended mobile camera far-plane budget.")
+    if camera.far > 160.0:
+        push_error("The real 3D skyline must remain inside the 160 m maximum visibility budget.")
         quit(1)
         return
 

@@ -7,6 +7,7 @@ const MIN_VISIBILITY_DISTANCE := 80.0
 const MAX_VISIBILITY_DISTANCE := 240.0
 const VISIBILITY_DISTANCE_STEP := 10.0
 const DISTANT_SKYLINE_RADIUS_FACTOR := 0.95
+const DISTANT_SKYLINE_BASE_RADIUS := 42.0
 const FLASHLIGHT_UPWARD_ADJUSTMENT := deg_to_rad(6.0)
 const PLAYER_SPAWN_POSITION := Vector3(18.0, 1.15, 18.0)
 const CITY_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
@@ -2029,7 +2030,7 @@ func _update_distant_skyline_visibility() -> void:
         return
     var target_radius := visibility_distance * DISTANT_SKYLINE_RADIUS_FACTOR
     var current_scale := float(distant_skyline_root.get_meta("visibility_scale", 1.0))
-    var target_scale := target_radius / 45.0
+    var target_scale := target_radius / DISTANT_SKYLINE_BASE_RADIUS
     var scale_delta := target_scale / maxf(current_scale, 0.001)
     var maximum_extent := 0.0
     for child in distant_skyline_root.get_children():
@@ -2303,10 +2304,16 @@ func _make_traffic_lights() -> void:
                             housing_material, "ThreeAspectSignalHousing"),
                         "traffic_light_support"
                     )
-                    _box(root, Vector3(0, 3.36, -0.02), Vector3(0.60, 0.10, 0.48),
-                        pole_material, "SignalTopCap")
-                    _box(root, Vector3(0, 2.08, -0.02), Vector3(0.60, 0.10, 0.48),
-                        pole_material, "SignalBottomCap")
+                    _preserve_lod_critical_mesh(
+                        _box(root, Vector3(0, 3.36, -0.02), Vector3(0.60, 0.10, 0.48),
+                            pole_material, "SignalTopCap"),
+                        "traffic_light_support"
+                    )
+                    _preserve_lod_critical_mesh(
+                        _box(root, Vector3(0, 2.08, -0.02), Vector3(0.60, 0.10, 0.48),
+                            pole_material, "SignalBottomCap"),
+                        "traffic_light_support"
+                    )
 
                     var signal_materials: Array = signal_material_sets[phase_offset]
                     var red_material: StandardMaterial3D = signal_materials[0]
@@ -2317,8 +2324,11 @@ func _make_traffic_lights() -> void:
                     var green_bulb := _make_signal_bulb(root, Vector3(0, 2.32, -0.235), green_material, "GreenSignalLens")
 
                     for hood_y in [3.12, 2.72, 2.32]:
-                        _box(root, Vector3(0, hood_y + 0.14, -0.27),
-                            Vector3(0.39, 0.045, 0.16), housing_material, "SignalLensVisor")
+                        _preserve_lod_critical_mesh(
+                            _box(root, Vector3(0, hood_y + 0.14, -0.27),
+                                Vector3(0.39, 0.045, 0.16), housing_material, "SignalLensVisor"),
+                            "traffic_light_support"
+                        )
 
                     var point_light := OmniLight3D.new()
                     point_light.position = Vector3(0, 2.72, -0.42)

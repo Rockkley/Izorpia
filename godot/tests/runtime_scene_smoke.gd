@@ -950,12 +950,21 @@ func _run() -> void:
         push_error("The Mobile rain field must render at least 500 visible animated streaks in rain mode.")
         quit(1)
         return
-    var rain_first_transform := rain_field.multimesh.get_instance_transform(0)
-    var rain_first_y := rain_first_transform.origin.y
+    # Pin one instance to a known in-field height so the movement assertion
+    # cannot be affected by the seeded random starting height or an edge recycle.
+    var rain_probe_transform := rain_field.multimesh.get_instance_transform(0)
+    rain_probe_transform.origin = Vector3(0.0, 10.0, 0.0)
+    rain_field.multimesh.set_instance_transform(0, rain_probe_transform)
+    var rain_first_y := rain_field.multimesh.get_instance_transform(0).origin.y
     weather_controller.call("tick", 0.016)
     var rain_second_y := rain_field.multimesh.get_instance_transform(0).origin.y
-    if rain_second_y >= rain_first_y:
-        push_error("Rain streaks are not visibly advancing downward each frame.")
+    print("RAIN_MOTION_PROBE first_y=%.4f second_y=%.4f visible=%d" % [
+        rain_first_y, rain_second_y, rain_field.multimesh.visible_instance_count
+    ])
+    if not is_finite(rain_second_y) or rain_second_y >= rain_first_y - 0.05:
+        push_error("Rain streaks are not visibly advancing downward each frame. first=%.4f second=%.4f" % [
+            rain_first_y, rain_second_y
+        ])
         quit(1)
         return
     var puddle_renderer := weather_controller.get_node_or_null("RainPuddles") as MultiMeshInstance3D

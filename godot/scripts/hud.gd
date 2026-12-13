@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const WorldMapOverlayScript = preload("res://scripts/world_map_overlay.gd")
+
 const COMPASS_DIRECTIONS: Array[String] = ["СЗ", "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З"]
 const BUTTON_RADIUS_FACTOR: float = 55.0
 const BUTTON_SPACING_FACTOR: float = 126.0
@@ -33,11 +35,25 @@ var loading_bar: ProgressBar
 var smoothed_fps: float = 60.0
 var fps_refresh_accumulator: float = 0.0
 var interaction_available := false
+var sprint_active := false
+var sprint_previous_run_state := false
+var base_run_speed := 4.25
+var map_button: Button
+var map_overlay: Control
 
 func setup(target_player: PlayerController, target_world: WorldController) -> void:
     player = target_player
     world = target_world
+    if player != null:
+        base_run_speed = player.run_speed
     _build_ui()
+
+
+func _exit_tree() -> void:
+    if sprint_active and is_instance_valid(player):
+        player.run_speed = base_run_speed
+        player.set_action("run", sprint_previous_run_state)
+    sprint_active = false
 
 func _process(delta: float) -> void:
     if interaction_message != null and interaction_message.visible:
@@ -98,6 +114,7 @@ func _build_ui() -> void:
 
     _make_hold_button("walk", "ШАГ")
     _make_hold_button("run", "БЕГ")
+    _make_sprint_button()
     _make_button("left", "↶\n45°", func(): world.rotate_view(-1))
     _make_button("right", "↷\n45°", func(): world.rotate_view(1))
     _make_button("back", "НАЗАД", func(): world.toggle_facing_direction())
@@ -146,6 +163,7 @@ func _build_ui() -> void:
     _build_fps_counter()
     _build_diagnostics_button()
     _build_time_advance_button()
+    _build_map_button()
     _build_camera_settings_button()
     _build_camera_pitch_control()
     root.resized.connect(_layout_controls)
@@ -183,6 +201,10 @@ func _input(event: InputEvent) -> void:
                 return
             if _button_hit(time_advance_button, touch.position):
                 _on_time_advance_pressed()
+                get_viewport().set_input_as_handled()
+                return
+            if _button_hit(map_button, touch.position):
+                _toggle_map_overlay()
                 get_viewport().set_input_as_handled()
                 return
             if _button_hit(camera_settings_button, touch.position):
@@ -369,6 +391,11 @@ func _build_camera_settings_button() -> void:
     camera_settings_button.pressed.connect(_toggle_camera_settings)
 
 
+func _build_map_button() -> void:
+    map_button = _make_utility_button("OpenAreaMap", "КАРТА РАЙОНА", 126.0)
+    map_button.pressed.connect(_toggle_map_overlay)
+
+
 func _on_time_advance_pressed() -> void:
     if world == null:
         return
@@ -377,6 +404,59 @@ func _on_time_advance_pressed() -> void:
 
 
 func _toggle_camera_settings() -> void:
+
+func _make_sprint_button() -> void:
+    var sprint_button := _make_button("sprint", "СУПЕР")
+    sprint_button.button_down.connect(_on_sprint_pressed)
+    sprint_button.button_up.connect(_on_sprint_released)
+    var sprint_touch := touch_buttons["sprint"] as TouchScreenButton
+    sprint_touch.pressed.connect(_on_sprint_pressed)
+    sprint_touch.released.connect(_on_sprint_released)
+
+
+func _on_sprint_pressed() -> void:
+    if player == null or sprint_active:
+        return
+    sprint_previous_run_state = bool(player.actions.get("run", false))
+    player.run_speed = base_run_speed * 3.0
+    player.set_action("run", true)
+    sprint_active = true
+
+
+func _on_sprint_released() -> void:
+    if player == null or not sprint_active:
+        return
+    player.run_speed = base_run_speed
+    var regular_run_held := sprint_previous_run_state
+    var run_button := buttons.get("run") as Button
+    var run_touch := touch_buttons.get("run") as TouchScreenButton
+    if run_button != null and run_button.button_pressed:
+        regular_run_held = true
+    if run_touch != null and run_touch.is_pressed():
+        regular_run_held = true
+    player.set_action("run", regular_run_held)
+    sprint_active = false
+
+
+func _toggle_map_overlay() -> void:
+    if is_instance_valid(map_overlay):
+        _close_map_overlay()
+        return
+    if root == null:
+        return
+    map_overlay = WorldMapOverlayScript.new()
+    map_overlay.name = "WorldMapOverlay"
+    root.add_child(map_overlay)
+    map_overlay.close_requested.connect(_close_map_overlay)
+    map_overlay.configure(player)
+
+
+func _close_map_overlay() -> void:
+    if is_instance_valid(map_overlay):
+        map_overlay.queue_free()
+    map_overlay = null
+
+
     if camera_settings_overlay == null:
         return
     camera_settings_overlay.visible = not camera_settings_overlay.visible
@@ -690,6 +770,7 @@ func _layout_controls() -> void:
     var around_diameter: float = diameter * 0.88
     var around_y: float = row_y - radius - around_diameter * 0.5 - gap
     _place("around", Vector2(right_run_x, around_y), around_diameter)
+    _place("sprint", Vector2(right_walk_x, around_y), diameter * 0.78)
     _place("interact", Vector2(w * 0.5, h * 0.42), diameter * 0.64)
     if interaction_message != null:
         interaction_message.position = Vector2(margin, h * 0.34)
@@ -714,6 +795,10 @@ func _layout_controls() -> void:
         time_advance_button.position = Vector2(w - margin - 126.0,
             margin + light_diameter + 8.0)
         time_advance_button.size = Vector2(126.0, 32.0)
+    if map_button != null:
+        map_button.position = Vector2(w - margin - 126.0,
+            margin + light_diameter + 45.0)
+        map_button.size = Vector2(126.0, 32.0)
 
     if pitch_panel != null:
         var panel_width: float = minf(360.0, maxf(250.0, w - margin * 2.0))

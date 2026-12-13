@@ -71,6 +71,14 @@ func _run() -> void:
         quit(1)
         return
 
+    var test_frustum_planes: Array[Plane] = [Plane(Vector3.RIGHT, 0.0)]
+    var intersecting_test_bounds := AABB(Vector3(-1.0, -0.5, -0.5), Vector3(2.0, 1.0, 1.0))
+    var outside_test_bounds := AABB(Vector3(1.0, -0.5, -0.5), Vector3(1.0, 1.0, 1.0))
+    if not WorldChunkStreamer.aabb_intersects_frustum(intersecting_test_bounds, test_frustum_planes) or WorldChunkStreamer.aabb_intersects_frustum(outside_test_bounds, test_frustum_planes):
+        push_error("Chunk frustum culling must retain partial AABB intersections and reject boxes wholly outside.")
+        quit(1)
+        return
+
     var geometry_batcher := world.get_node_or_null("StaticGeometryBatcher") as StaticGeometryBatcher
     if geometry_batcher == null or geometry_batcher.get_registered_mesh_count() != 0 or geometry_batcher.merge_total_groups <= 0:
         push_error("Static mesh batching is not owned by the dedicated geometry service.")
@@ -142,6 +150,23 @@ func _run() -> void:
     var signal_groups: Array = world.get("traffic_signal_groups")
     if signal_models.size() != 36 or signal_groups.size() != 36:
         push_error("All 36 traffic signal models must be generated at the nine central junctions.")
+        quit(1)
+        return
+    var zero_phase_signal_count := 0
+    var delayed_phase_signal_count := 0
+    for signal_phase_model_value in signal_models:
+        var signal_phase_model := signal_phase_model_value as Node3D
+        var signal_phase_offset := float(signal_phase_model.get_meta("signal_phase_offset", -1.0))
+        if is_equal_approx(signal_phase_offset, 0.0):
+            zero_phase_signal_count += 1
+        elif is_equal_approx(signal_phase_offset, 9.0):
+            delayed_phase_signal_count += 1
+        else:
+            push_error("A traffic signal has a missing or invalid phase offset.")
+            quit(1)
+            return
+    if zero_phase_signal_count != 18 or delayed_phase_signal_count != 18:
+        push_error("The 36 traffic signals must be split into two synchronized groups of 18.")
         quit(1)
         return
     var signal_lit_lenses := 0
@@ -1183,6 +1208,40 @@ func _run() -> void:
         quit(1)
         return
 
+    var streamed_weather_probe_root: Node3D
+    var streamed_weather_probe_material: StandardMaterial3D
+    var streamed_chunk_records: Dictionary = streamer.get("_chunks")
+    for streamed_record_value in streamed_chunk_records.values():
+        var streamed_record: Dictionary = streamed_record_value
+        var streamed_root := streamed_record.get("loaded_root") as Node3D
+        if not is_instance_valid(streamed_root):
+            continue
+        for streamed_mesh_value in streamed_root.find_children("*", "MeshInstance3D", true, false):
+            var streamed_mesh := streamed_mesh_value as MeshInstance3D
+            var streamed_material := streamed_mesh.material_override as StandardMaterial3D
+            if streamed_material != null and String(streamed_material.get_meta("light_receiver_texture", "")) in ["asphalt", "paving"]:
+                streamed_weather_probe_root = streamed_root
+                streamed_weather_probe_material = streamed_material
+                break
+        if is_instance_valid(streamed_weather_probe_material):
+            break
+    if not is_instance_valid(streamed_weather_probe_root) or not is_instance_valid(streamed_weather_probe_material):
+        push_error("A streamed asphalt/paving material was not available for the dry-weather restoration probe.")
+        quit(1)
+        return
+    var streamed_dry_roughness := streamed_weather_probe_material.roughness
+    var streamed_dry_specular := streamed_weather_probe_material.metallic_specular
+    streamer.call("_set_streamed_surface_wetness", streamed_weather_probe_material, 0.8)
+    if streamed_weather_probe_material.roughness >= streamed_dry_roughness - 0.05:
+        push_error("The streamed weather probe did not apply wet roughness.")
+        quit(1)
+        return
+    streamer.call("_apply_weather_to_root", streamed_weather_probe_root)
+    if absf(streamed_weather_probe_material.roughness - streamed_dry_roughness) > 0.001 or absf(streamed_weather_probe_material.metallic_specular - streamed_dry_specular) > 0.001:
+        push_error("Streamed chunk materials did not restore base roughness/specular values when wetness reached zero.")
+        quit(1)
+        return
+
     var logger := world.get_node_or_null("DiagnosticsLogger")
     if logger == null or String(logger.call("get_log_path")).is_empty():
         push_error("Runtime diagnostics log was not created.")
@@ -1402,6 +1461,33 @@ func _run() -> void:
         streaming_report.get("total_chunks", 0), streaming_report.get("loaded_in_camera", 0),
         streaming_report.get("unloaded_outside_camera", 0), streaming_report.get("restored_loaded", 0)
     ])
+
+    var restored_interactables := world.get_tree().get_nodes_in_group("world_interactable")
+    if restored_interactables.size() != interactables:
+        push_error("Interactable markers were not all restored after the chunk reload probe.")
+        quit(1)
+        return
+    for restored_marker_value in restored_interactables:
+        var restored_marker := restored_marker_value as Node3D
+        var restored_indicator := restored_marker.get_meta("indicator", null) as MeshInstance3D
+        if not is_instance_valid(restored_indicator) or restored_indicator.get_parent() != restored_marker.get_parent():
+            push_error("An interactable marker lost its sibling highlight indicator after chunk reload.")
+            quit(1)
+            return
+
+    var signal_cycle_for_streaming := world.get("day_night_cycle") as WorldDayNightCycle
+    var registered_signal_groups_for_probe: Array = signal_cycle_for_streaming.get("_traffic_signal_groups")
+    var saved_signal_groups_for_probe: Array = registered_signal_groups_for_probe.duplicate()
+    registered_signal_groups_for_probe.clear()
+    var signal_clock_before_unloaded_probe := float(signal_cycle_for_streaming.get("_traffic_signal_clock"))
+    signal_cycle_for_streaming.call("_update_traffic_signals", 2.0, 1.0)
+    var signal_clock_after_unloaded_probe := float(signal_cycle_for_streaming.get("_traffic_signal_clock"))
+    registered_signal_groups_for_probe.append_array(saved_signal_groups_for_probe)
+    if absf(fposmod(signal_clock_after_unloaded_probe - signal_clock_before_unloaded_probe, 18.0) - 2.0) > 0.001:
+        push_error("Traffic signal phases must continue advancing while all signal chunks are unloaded.")
+        quit(1)
+        return
+
     print(
         "WORLD_LOD_GLASSES_RUNTIME_OK frames=%d merge_frames=%d lod_meshes=%d lod_levels=%d merged_batches=%d shadow_batches=%d initial_batches=%d interactables=%d park_benches=%d street_benches=%d bins=%d mailboxes=%d hydrants=%d newspapers=%d bike_racks=%d lamp_supports=%d signal_supports=%d blur_off=%.2f blur_on=%.2f"
         % [waited_frames, merge_waited, final_lod_meshes, final_lod_levels, final_batch_count, shadow_batch_count, int(world.get("_static_initial_batch_count")), interactables, park_benches, street_benches, bins, mailboxes, hydrants, newspapers, bike_racks, light_supports, signal_supports, blur_off, blur_on]

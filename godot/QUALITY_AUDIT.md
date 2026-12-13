@@ -272,3 +272,13 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 
 ## Important limitation
 The procedural city is still generated and statically batched in full once at startup before it is partitioned and serialized. This implementation unloads off-screen chunks after that one-time build and restores them on demand; it does not yet remove the initial full-world generation memory peak. Eliminating that peak requires converting each city/prop generator to build deterministic chunk scenes directly from spatial seeds, a separate larger refactor.
+
+ 
+# Streamed-world regression corrections — 2026-12-13
+
+- Traffic signal phase offsets are assigned after the lane/orientation branch computes them. Runtime smoke verifies 18 roots at phase 0 and 18 roots at phase 9.
+- Interactable marker metadata stores relative NodePaths for both action targets and sibling highlight indicators. Reload restores both references before the chunk enters the live scene.
+- Streamed surface material updates run for all wetness values, including zero, restoring cached base roughness/specular on drying.
+- The traffic-signal simulation clock advances even when no signal chunk is registered; reloaded signals join the current phase instead of a stale one.
+- Chunk visibility uses conservative AABB/frustum plane intersection. Camera frustum planes face outwards, so a chunk is rejected only when its nearest AABB vertex is outside at least one plane.
+- Runtime smoke tests exercise partial AABB intersection, full outside rejection, phase metadata distribution, indicator links after reload, dry streamed surface restoration and clock progression without registered signal roots.

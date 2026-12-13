@@ -2277,7 +2277,6 @@ func _make_traffic_lights() -> void:
                     ]
                     root.add_to_group("traffic_signal_model")
                     root.add_to_group("world_streamable_root")
-                    root.set_meta("signal_phase_offset", phase_offset)
                     root.position = Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
 
                     var face_yaw: float
@@ -2288,6 +2287,7 @@ func _make_traffic_lights() -> void:
                     else:
                         face_yaw = 0.0 if sz < 0.0 else PI
                         phase_offset = 9.0
+                    root.set_meta("signal_phase_offset", phase_offset)
                     root.rotation.y = face_yaw
                     add_child(root)
 

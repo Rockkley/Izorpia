@@ -952,14 +952,21 @@ func _run() -> void:
         return
     # Pin one instance to a known in-field height so the movement assertion
     # cannot be affected by the seeded random starting height or an edge recycle.
-    var rain_probe_transform := rain_field.multimesh.get_instance_transform(0)
-    rain_probe_transform.origin = Vector3(0.0, 10.0, 0.0)
-    rain_field.multimesh.set_instance_transform(0, rain_probe_transform)
-    var rain_first_y := rain_field.multimesh.get_instance_transform(0).origin.y
+    if rain_field.multimesh.transform_format != MultiMesh.TRANSFORM_3D:
+        push_error("Rain MultiMesh must use 3D transforms.")
+        quit(1)
+        return
+    rain_field.multimesh.set_instance_transform(
+        0, Transform3D(Basis.IDENTITY, Vector3(0.0, 10.0, 0.0))
+    )
+    var rain_probe_before := rain_field.multimesh.get_instance_transform(0)
+    var rain_first_y := rain_probe_before.origin.y
     weather_controller.call("tick", 0.016)
-    var rain_second_y := rain_field.multimesh.get_instance_transform(0).origin.y
-    print("RAIN_MOTION_PROBE first_y=%.4f second_y=%.4f visible=%d" % [
-        rain_first_y, rain_second_y, rain_field.multimesh.visible_instance_count
+    var rain_probe_after := rain_field.multimesh.get_instance_transform(0)
+    var rain_second_y := rain_probe_after.origin.y
+    print("RAIN_MOTION_PROBE before=%s after=%s first_y=%.4f second_y=%.4f format=%d visible=%d" % [
+        str(rain_probe_before), str(rain_probe_after), rain_first_y, rain_second_y,
+        rain_field.multimesh.transform_format, rain_field.multimesh.visible_instance_count
     ])
     if not is_finite(rain_second_y) or rain_second_y >= rain_first_y - 0.05:
         push_error("Rain streaks are not visibly advancing downward each frame. first=%.4f second=%.4f" % [

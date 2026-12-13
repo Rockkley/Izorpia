@@ -139,7 +139,8 @@ func _create_rain_field() -> void:
     rain_multimesh.transform_format = MultiMesh.TRANSFORM_3D
     rain_multimesh.mesh = rain_mesh
     rain_multimesh.instance_count = RAIN_MAX_COUNT
-    rain_multimesh.visible_instance_count = 0
+    # Populate the transform buffer before hiding the field. On Mobile the
+    # zero-visible state can leave freshly allocated instance transforms unset.
     for index in range(RAIN_MAX_COUNT):
         var scale_value := rain_rng.randf_range(0.78, 1.24)
         var streak_basis := Basis.IDENTITY.scaled(Vector3(scale_value, scale_value, 1.0))
@@ -149,6 +150,7 @@ func _create_rain_field() -> void:
             rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
         )
         rain_multimesh.set_instance_transform(index, Transform3D(streak_basis, streak_position))
+    rain_multimesh.visible_instance_count = 0
     rain_multimesh.custom_aabb = AABB(
         Vector3(-RAIN_FIELD_RADIUS - 2.0, -3.0, -RAIN_FIELD_RADIUS - 2.0),
         Vector3((RAIN_FIELD_RADIUS + 2.0) * 2.0, RAIN_FIELD_TOP + 8.0, (RAIN_FIELD_RADIUS + 2.0) * 2.0)

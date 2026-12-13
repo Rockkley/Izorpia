@@ -1462,7 +1462,10 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var wall := _surface_mat(wall_color, 0.92, wall_texture)
     var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
     var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
-    wall.cull_mode = BaseMaterial3D.CULL_BACK
+    # Structural facade planes are single opaque walls. Disable back-face
+    # removal here because mesh batching and mobile winding conventions must
+    # never make an exterior wall disappear from an oblique camera angle.
+    wall.cull_mode = BaseMaterial3D.CULL_DISABLED
     roof.cull_mode = BaseMaterial3D.CULL_BACK
     roof_alt.cull_mode = BaseMaterial3D.CULL_BACK
 
@@ -1480,6 +1483,9 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
     var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
     root.set_meta("house_shell_triangle_count", shell_triangles)
+    root.set_meta("house_wall_cull_mode", wall.cull_mode)
+    root.set_meta("house_window_transparency", BaseMaterial3D.TRANSPARENCY_DISABLED)
+    root.set_meta("house_interior_mesh_count", 0)
     root.set_meta("house_roof_shingle_mesh_count", 0)
     _box(root, Vector3(0, 0.11, 0), Vector3(width + 0.22, 0.22, depth + 0.22), dark_stone, "StoneFoundation")
     _box(root, Vector3(0, 0.25, 0), Vector3(width + 0.12, 0.08, depth + 0.12), stone, "FoundationCap")
@@ -1719,6 +1725,14 @@ func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
     if _window_material_cache.has(key):
         return _window_material_cache[key] as StandardMaterial3D
     var material := (_mat(Color("#7fa6a5"), 0.18, 0.22) as StandardMaterial3D).duplicate() as StandardMaterial3D
+    # Windows are opaque stylized glass panels. The buildings are sealed
+    # scenery; no interior objects or surfaces may be visible through them.
+    material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+    material.albedo_color = Color("#719fa4", 1.0)
+    material.roughness = 0.82
+    material.metallic = 0.04
+    material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    material.set_meta("house_window_opaque", true)
     material.emission_enabled = true
     material.emission = glow_color
     material.emission_energy_multiplier = 0.95

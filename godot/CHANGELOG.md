@@ -1,3 +1,9 @@
+## 2026-12-13 — Restore complete house facades
+
+- Removed window/door cutouts from the structural exterior shell. All four exterior wall planes remain continuous; glass, frames and doors remain separate exterior details.
+- Kept back-face culling and the existing low-triangle roof panels, without adding interior wall, ceiling or floor geometry.
+- Updated runtime geometry assertions to require the complete four-wall shell (8 triangles) and retain the roof/detail budgets.
+
 ## 2026-12-13 — Android area-map close input
 
 - Routed screen-touch events to the area-map close button before blocking input to the underlying HUD; the map now consumes touches while open.

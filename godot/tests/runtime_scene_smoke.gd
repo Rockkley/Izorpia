@@ -1039,14 +1039,10 @@ func _run() -> void:
         push_error("Rain mode must draw the full puddle MultiMesh instead of only toggling its state.")
         quit(1)
         return
-    if not puddle_renderer.multimesh.use_custom_data:
-        push_error("Puddles must use per-instance reveal data.")
-        quit(1)
-        return
-    var first_puddle_threshold := puddle_renderer.multimesh.get_instance_custom_data(0).r
-    var second_puddle_threshold := puddle_renderer.multimesh.get_instance_custom_data(1).r
+    var first_puddle_threshold := float(weather_controller.call("get_puddle_reveal_threshold", 0))
+    var second_puddle_threshold := float(weather_controller.call("get_puddle_reveal_threshold", 1))
     if is_equal_approx(first_puddle_threshold, second_puddle_threshold):
-        push_error("Puddle reveal must be staggered per instance.")
+        push_error("Puddle reveal must be staggered per MultiMesh instance.")
         quit(1)
         return
     if road_weather_material.roughness >= dry_road_roughness - 0.10:

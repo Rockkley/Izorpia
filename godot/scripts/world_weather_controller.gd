@@ -93,6 +93,12 @@ func get_puddle_positions() -> Array[Vector3]:
     return puddle_positions.duplicate()
 
 
+func get_puddle_reveal_threshold(index: int) -> float:
+    var seed := sin(float(index) * 12.9898) * 43758.5453
+    var random_fraction := seed - floor(seed)
+    return lerpf(0.02, 0.48, random_fraction)
+
+
 func get_active_ripple_count() -> int:
     var active_count := 0
     for state in _ripple_states:
@@ -233,7 +239,6 @@ func _create_puddles() -> void:
 
     var multimesh := MultiMesh.new()
     multimesh.transform_format = MultiMesh.TRANSFORM_3D
-    multimesh.use_custom_data = true
     multimesh.mesh = puddle_mesh
     multimesh.instance_count = puddle_positions.size()
     multimesh.visible_instance_count = puddle_positions.size()
@@ -248,7 +253,6 @@ func _create_puddles() -> void:
             rng.randf_range(0.78, 1.22)
         ))
         multimesh.set_instance_transform(index, Transform3D(basis, puddle_positions[index]))
-        multimesh.set_instance_custom_data(index, Color(rng.randf_range(0.02, 0.48), 0.0, 0.0, 1.0))
 
     multimesh.custom_aabb = AABB(
         Vector3(-CITY_LIMIT, -0.05, -CITY_LIMIT),
@@ -337,6 +341,14 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform float animation_time = 0.0;
 uniform float wetness = 0.0;
 
+varying float puddle_reveal_threshold;
+
+void vertex() {
+    float seed = sin(float(INSTANCE_ID) * 12.9898) * 43758.5453;
+    float random_fraction = fract(seed);
+    puddle_reveal_threshold = mix(0.02, 0.48, random_fraction);
+}
+
 void fragment() {
     vec2 wave = vec2(
         sin(UV.x * 22.0 + animation_time * 1.45) + cos(UV.y * 17.0 - animation_time * 1.2),
@@ -346,8 +358,7 @@ void fragment() {
     vec3 reflected_scene = texture(screen_texture, reflection_uv).rgb;
     vec3 water_tint = vec3(0.055, 0.105, 0.13);
     ALBEDO = mix(water_tint, reflected_scene, 0.78);
-    float reveal_threshold = INSTANCE_CUSTOM.r;
-    float puddle_reveal = smoothstep(reveal_threshold, reveal_threshold + 0.14, wetness);
+    float puddle_reveal = smoothstep(puddle_reveal_threshold, puddle_reveal_threshold + 0.14, wetness);
     ALPHA = 0.90 * wetness * puddle_reveal;
 }
 """

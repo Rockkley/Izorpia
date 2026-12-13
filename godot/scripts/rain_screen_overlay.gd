@@ -21,12 +21,12 @@ func _ready() -> void:
 func set_weather_mode(mode: int) -> void:
     if mode == WEATHER_RAIN:
         streak_count = 165
-        _shader_material.set_shader_parameter("rain_strength", 0.54)
+        _shader_material.set_shader_parameter("rain_strength", 0.34)
         _shader_material.set_shader_parameter("wind_angle", -0.18)
         _shader_material.set_shader_parameter("wind_strength", 0.12)
     elif mode == WEATHER_STORM:
         streak_count = 285
-        _shader_material.set_shader_parameter("rain_strength", 0.86)
+        _shader_material.set_shader_parameter("rain_strength", 0.58)
         _shader_material.set_shader_parameter("wind_angle", -0.34)
         _shader_material.set_shader_parameter("wind_strength", 0.28)
     else:

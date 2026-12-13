@@ -241,3 +241,10 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 - Replaced uniform 2D line drawing with a screen-space shader containing three distinct rainfall depth layers, per-cell variation, wind drift and restrained screen refraction/highlights.
 - Preserved the world-space MultiMesh precipitation field and all existing puddle/wetness/ripple behavior.
 - Headless CI validates shader resource assignment and required shader layers. It cannot assess visual realism, mobile GPU cost or screen-space appearance on the target device.
+
+
+# Opaque residential shells and smooth rain — 2026-12-13
+
+- Exterior house walls use two-sided opaque material culling so incorrect face winding or mobile view-angle differences cannot expose a missing facade. Window panes are explicitly opaque and no room/interior meshes are authored.
+- Rain shader now uses derivative-based antialiasing and softer streak widths across three depth layers. Screen distortion/highlight strength is reduced so rain remains visible without the pixel-grid look.
+- Headless CI validates material policy and shader source structure; final facade visibility and rain appearance still need handset inspection.

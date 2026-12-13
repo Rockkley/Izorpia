@@ -168,6 +168,14 @@ func _run() -> void:
             push_error("House shell must retain all four complete exterior walls with no redundant interior faces: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
             quit(1)
             return
+        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_DISABLED:
+            push_error("House exterior walls must remain opaque and visible from all exterior camera angles: " + house.name)
+            quit(1)
+            return
+        if int(house.get_meta("house_window_transparency", -1)) != BaseMaterial3D.TRANSPARENCY_DISABLED or int(house.get_meta("house_interior_mesh_count", -1)) != 0:
+            push_error("Sealed houses must not render transparent windows or interior geometry: " + house.name)
+            quit(1)
+            return
         total_house_shell_triangles += shell_triangles
         total_house_roof_triangles += roof_triangles
         # House meshes are intentionally consumed by StaticGeometryBatcher;

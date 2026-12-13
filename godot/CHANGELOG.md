@@ -1,3 +1,9 @@
+## 2026-12-13 — Opaque house facades and anti-aliased rain
+
+- Made structural house walls two-sided opaque surfaces so mobile winding/oblique views cannot cull an exterior wall. Windows are explicitly opaque, with no interior geometry or transparent view into the house.
+- Replaced the hard-edged cell rain pattern with derivative-smoothed streaks, softer depth layers and restrained screen refraction/highlights. The 3D MultiMesh rainfall, puddles and wet-surface simulation are unchanged.
+- Added regression assertions for wall visibility policy, opaque windows and zero interior geometry.
+
 ## 2026-12-13 — Layered rain rendering
 
 - Replaced identical hand-drawn screen streaks with a full-screen shader combining distant, middle and foreground rainfall layers, varied droplet lengths, wind drift and subtle screen-space refraction/highlights.

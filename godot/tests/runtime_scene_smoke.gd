@@ -956,17 +956,24 @@ func _run() -> void:
         push_error("Rain MultiMesh must use 3D transforms.")
         quit(1)
         return
-    rain_field.multimesh.set_instance_transform(
+    var controller_rain_multimesh := weather_controller.get("rain_multimesh") as MultiMesh
+    if controller_rain_multimesh == null:
+        push_error("The weather controller lost its rain MultiMesh resource.")
+        quit(1)
+        return
+    var same_rain_resource := controller_rain_multimesh == rain_field.multimesh
+    controller_rain_multimesh.set_instance_transform(
         0, Transform3D(Basis.IDENTITY, Vector3(0.0, 10.0, 0.0))
     )
-    var rain_probe_before := rain_field.multimesh.get_instance_transform(0)
+    var rain_probe_before := controller_rain_multimesh.get_instance_transform(0)
     var rain_first_y := rain_probe_before.origin.y
     weather_controller.call("tick", 0.016)
-    var rain_probe_after := rain_field.multimesh.get_instance_transform(0)
+    var rain_probe_after := controller_rain_multimesh.get_instance_transform(0)
     var rain_second_y := rain_probe_after.origin.y
-    print("RAIN_MOTION_PROBE before=%s after=%s first_y=%.4f second_y=%.4f format=%d visible=%d" % [
-        str(rain_probe_before), str(rain_probe_after), rain_first_y, rain_second_y,
-        rain_field.multimesh.transform_format, rain_field.multimesh.visible_instance_count
+    print("RAIN_MOTION_PROBE same_resource=%s before=%s after=%s first_y=%.4f second_y=%.4f format=%d instances=%d visible=%d" % [
+        str(same_rain_resource), str(rain_probe_before), str(rain_probe_after),
+        rain_first_y, rain_second_y, controller_rain_multimesh.transform_format,
+        controller_rain_multimesh.instance_count, controller_rain_multimesh.visible_instance_count
     ])
     if not is_finite(rain_second_y) or rain_second_y >= rain_first_y - 0.05:
         push_error("Rain streaks are not visibly advancing downward each frame. first=%.4f second=%.4f" % [

@@ -1,3 +1,9 @@
+## 2026-12-13 — Layered rain rendering
+
+- Replaced identical hand-drawn screen streaks with a full-screen shader combining distant, middle and foreground rainfall layers, varied droplet lengths, wind drift and subtle screen-space refraction/highlights.
+- Preserved the existing 3D Mobile MultiMesh rain field, progressive puddles, wet-surface response and footstep ripples.
+- Runtime smoke verifies the rain overlay is backed by the layered shader; visual realism and GPU cost still require handset inspection.
+
 ## 2026-12-13 — Restore complete house facades
 
 - Removed window/door cutouts from the structural exterior shell. All four exterior wall planes remain continuous; glass, frames and doors remain separate exterior details.

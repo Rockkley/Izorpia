@@ -234,3 +234,10 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 - Restored four continuous exterior wall planes (8 triangles per shell), retained outward-facing normals and back-face culling, and kept windows/doors as separate exterior details. No interior shell surfaces were introduced.
 - The pitched roof remains two continuous UV-mapped panels; no per-shingle box geometry was reintroduced.
 - Runtime smoke now enforces exactly eight shell triangles per house and the existing roof triangle budget. Android visual inspection remains necessary to confirm facade coverage at all camera angles.
+
+
+# Layered rain rendering — 2026-12-13
+
+- Replaced uniform 2D line drawing with a screen-space shader containing three distinct rainfall depth layers, per-cell variation, wind drift and restrained screen refraction/highlights.
+- Preserved the world-space MultiMesh precipitation field and all existing puddle/wetness/ripple behavior.
+- Headless CI validates shader resource assignment and required shader layers. It cannot assess visual realism, mobile GPU cost or screen-space appearance on the target device.

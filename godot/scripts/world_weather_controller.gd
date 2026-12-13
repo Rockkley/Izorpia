@@ -21,6 +21,7 @@ var weather_mode := WEATHER_CLEAR
 
 var rain_instance: MultiMeshInstance3D
 var rain_multimesh: MultiMesh
+var _rain_positions: Array[Vector3] = []
 var rain_rng := RandomNumberGenerator.new()
 var rain_fall_speed := 17.0
 var rain_wind := Vector3(-1.4, 0.0, -0.8)
@@ -141,6 +142,7 @@ func _create_rain_field() -> void:
     rain_multimesh.instance_count = RAIN_MAX_COUNT
     # Populate the transform buffer before hiding the field. On Mobile the
     # zero-visible state can leave freshly allocated instance transforms unset.
+    _rain_positions.clear()
     for index in range(RAIN_MAX_COUNT):
         var scale_value := rain_rng.randf_range(0.78, 1.24)
         var streak_basis := Basis.IDENTITY.scaled(Vector3(scale_value, scale_value, 1.0))
@@ -149,6 +151,7 @@ func _create_rain_field() -> void:
             rain_rng.randf_range(2.0, RAIN_FIELD_TOP),
             rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
         )
+        _rain_positions.append(streak_position)
         rain_multimesh.set_instance_transform(index, Transform3D(streak_basis, streak_position))
     # Keep a non-zero visible count even while the parent node is hidden in dry weather.
     # A zero count prevents the Mobile MultiMesh buffer from being read back reliably.
@@ -172,6 +175,20 @@ func _create_rain_field() -> void:
     rain_multimesh = rain_instance.multimesh
 
 
+func _set_rain_probe_position(index: int, position: Vector3) -> void:
+    if index < 0 or index >= _rain_positions.size():
+        return
+    _rain_positions[index] = position
+    if is_instance_valid(rain_multimesh):
+        rain_multimesh.set_instance_transform(index, Transform3D(Basis.IDENTITY, position))
+
+
+func _get_rain_probe_position(index: int) -> Vector3:
+    if index < 0 or index >= _rain_positions.size():
+        return Vector3.ZERO
+    return _rain_positions[index]
+
+
 func _advance_rain_field(delta: float) -> void:
     if not is_instance_valid(rain_instance) or not rain_instance.visible:
         return
@@ -181,8 +198,7 @@ func _advance_rain_field(delta: float) -> void:
     var frame_delta := clampf(delta, 0.0, 0.05)
     var visible_count := rain_multimesh.visible_instance_count
     for index in range(visible_count):
-        var instance_transform := rain_multimesh.get_instance_transform(index)
-        var streak_position := instance_transform.origin
+        var streak_position: Vector3 = _rain_positions[index]
         streak_position.x += rain_wind.x * frame_delta
         streak_position.z += rain_wind.z * frame_delta
         streak_position.y -= rain_fall_speed * frame_delta
@@ -190,8 +206,10 @@ func _advance_rain_field(delta: float) -> void:
             streak_position.x = rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
             streak_position.z = rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
             streak_position.y = rain_rng.randf_range(9.0, RAIN_FIELD_TOP)
-        instance_transform.origin = streak_position
-        rain_multimesh.set_instance_transform(index, instance_transform)
+        _rain_positions[index] = streak_position
+        rain_multimesh.set_instance_transform(
+            index, Transform3D(Basis.IDENTITY, streak_position)
+        )
 
 
 func _create_puddles() -> void:

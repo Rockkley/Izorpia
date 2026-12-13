@@ -633,7 +633,7 @@ func _run() -> void:
         push_error("The settings visibility slider must expose 80–240 m in 10 m steps and default to 160 m.")
         quit(1)
         return
-    var skyline_root := world.get("distant_skyline_root") as DistantCityPanorama
+    var visibility_skyline_root := world.get("distant_skyline_root") as DistantCityPanorama
     var initial_skyline_radius := float(world.get("distant_skyline_radius"))
     visibility_slider.value = 240.0
     if absf(visibility_camera.far - 240.0) > 0.01 or absf(float(world.get("visibility_distance")) - 240.0) > 0.01:
@@ -644,11 +644,11 @@ func _run() -> void:
         push_error("The distant city panorama did not move outward when view distance increased.")
         quit(1)
         return
-    if skyline_root == null or absf(skyline_root.horizon_radius - 228.0) > 0.1:
+    if visibility_skyline_root == null or absf(visibility_skyline_root.horizon_radius - 228.0) > 0.1:
         push_error("The distant skyline ring is not synchronized with the 240 m visibility limit.")
         quit(1)
         return
-    for skyline_child in skyline_root.get_children():
+    for skyline_child in visibility_skyline_root.get_children():
         var skyline_multi := skyline_child as MultiMeshInstance3D
         if skyline_multi == null or skyline_multi.multimesh == null:
             continue
@@ -758,8 +758,8 @@ func _run() -> void:
         push_error("The actual 3D 360-degree low-rise skyline was not instantiated.")
         quit(1)
         return
-    if absf(float(world.get("distant_skyline_radius")) - 45.0) > 0.01 or absf(float(skyline_root.get_meta("horizon_radius")) - 45.0) > 0.01:
-        push_error("The 3D city panorama has not been moved closer to the player.")
+    if absf(float(world.get("distant_skyline_radius")) - 152.0) > 0.01 or absf(float(skyline_root.get_meta("horizon_radius")) - 152.0) > 0.01:
+        push_error("The 3D city panorama does not follow the default visibility distance.")
         quit(1)
         return
     var skyline_bodies := skyline_root.get_node_or_null("BuildingBodies") as MultiMeshInstance3D

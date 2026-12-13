@@ -17,6 +17,7 @@ var daylight_level := 1.0
 
 var _player: PlayerController
 var _sun: DirectionalLight3D
+var _camera: Camera3D
 var _world_environment: Environment
 var _sky_material: ShaderMaterial
 var _panorama: DistantCityPanorama
@@ -62,6 +63,52 @@ func configure(
     clock_hours = fposmod(initial_time_hours, 24.0)
     update_sun_shadow_transform()
     update_visual_state(1.0)
+
+
+func set_camera(target_camera: Camera3D) -> void:
+    _camera = target_camera
+    _update_local_lights()
+
+
+func _lamp_screen_score(lamp: OmniLight3D) -> float:
+    if not is_instance_valid(_camera):
+        return lamp.global_position.distance_to(_player.global_position) + 20.0
+    var to_lamp := lamp.global_position - _camera.global_position
+    var distance := to_lamp.length()
+    if distance <= 0.001 or _camera.is_position_behind(lamp.global_position):
+        return INF
+    var screen_position := _camera.unproject_position(lamp.global_position)
+    if not _camera.get_viewport().get_visible_rect().grow(48.0).has_point(screen_position):
+        return INF
+    var forward := -_camera.global_transform.basis.z.normalized()
+    var facing := clampf(forward.dot(to_lamp / distance), -1.0, 1.0)
+    var player_distance := lamp.global_position.distance_to(_player.global_position)
+    return distance + (1.0 - facing) * 18.0 + player_distance * 0.08
+
+
+func _update_local_lights() -> void:
+    if _player == null:
+        return
+    var ranked: Array[Dictionary] = []
+    for lamp in _lamps:
+        if not is_instance_valid(lamp):
+            continue
+        var score := _lamp_screen_score(lamp)
+        if is_finite(score):
+            ranked.append({"light": lamp, "score": score})
+    ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        return float(a["score"]) < float(b["score"])
+    )
+    var selected: Dictionary = {}
+    for index in range(mini(LAMP_LOCAL_LIGHT_BUDGET, ranked.size())):
+        selected[(ranked[index]["light"] as OmniLight3D).get_instance_id()] = true
+    var night := 1.0 - daylight_level
+    for lamp in _lamps:
+        if not is_instance_valid(lamp):
+            continue
+        var active := selected.has(lamp.get_instance_id()) and night > 0.01
+        lamp.visible = active
+        lamp.light_energy = 2.35 * night if active else 0.0
 
 
 func tick(delta: float) -> void:
@@ -150,23 +197,7 @@ func update_visual_state(delta: float) -> void:
     _sun.light_energy = 1.35 * daylight
     _sun.shadow_enabled = daylight > 0.035
 
-    var ranked_lamps: Array[Dictionary] = []
-    for lamp in _lamps:
-        if is_instance_valid(lamp):
-            ranked_lamps.append({
-                "light": lamp,
-                "distance": lamp.global_position.distance_to(_player.global_position)
-            })
-    ranked_lamps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
-    )
-    for lamp_index in range(ranked_lamps.size()):
-        var lamp := ranked_lamps[lamp_index]["light"] as OmniLight3D
-        # Hidden lights are removed from Mobile's per-mesh light candidate list.
-        # Zero energy alone leaves hundreds of visible Light3D nodes in the scene.
-        var lamp_is_active: bool = lamp_index < LAMP_LOCAL_LIGHT_BUDGET and night > 0.01
-        lamp.visible = lamp_is_active
-        lamp.light_energy = 2.35 * night if lamp_is_active else 0.0
+    _update_local_lights()
 
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:

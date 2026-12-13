@@ -227,6 +227,8 @@ func _ready() -> void:
     var remaining_static_groups: Dictionary = await _combine_static_geometry()
 
     _make_camera()
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.set_camera(camera)
     _create_post_processing()
 
     var weather_script := load("res://scripts/world_weather_controller.gd") as Script

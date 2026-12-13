@@ -200,6 +200,13 @@ func _run() -> void:
         quit(1)
         return
     var saved_lighting_time: float = float(world.get("world_time"))
+    var day_night_cycle := world.get("day_night_cycle") as WorldDayNightCycle
+    var test_camera := world.get("camera") as Camera3D
+    if day_night_cycle == null or test_camera == null:
+        push_error("Camera-aware local lighting lost its camera or day/night controller.")
+        quit(1)
+        return
+    day_night_cycle.set_camera(test_camera)
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     var lamp_material := world.get("lamp_glow_material") as StandardMaterial3D
@@ -220,6 +227,10 @@ func _run() -> void:
             push_error("An inactive streetlamp remains visible and can consume a Mobile light slot.")
             quit(1)
             return
+    if active_lamp_points <= 0 or active_lamp_points > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("Night lighting must activate visible forward-camera streetlamps within the Mobile light budget.")
+        quit(1)
+        return
     if lamp_material == null or not lamp_material.emission_enabled or lamp_material.emission_energy_multiplier < 3.5:
         push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
         quit(1)
@@ -1025,6 +1036,11 @@ func _run() -> void:
         quit(1)
         return
     var rain_shader_code := rain_shader_material.shader.code
+    var rain_field_mesh := (weather_controller.get_node("RainStreaks") as MultiMeshInstance3D).multimesh.mesh as QuadMesh
+    if rain_field_mesh == null or rain_field_mesh.size.x > 0.03 or not rain_shader_code.contains("fwidth"):
+        push_error("Rain rendering must use thin 3D streaks and derivative-smoothed screen-space drops.")
+        quit(1)
+        return
     if not rain_shader_code.contains("far_rain") or not rain_shader_code.contains("mid_rain") or not rain_shader_code.contains("near_rain") or not rain_shader_code.contains("screen_texture"):
         push_error("Rain shader must combine depth layers and subtle screen refraction.")
         quit(1)

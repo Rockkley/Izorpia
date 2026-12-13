@@ -248,3 +248,11 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 - Exterior house walls use two-sided opaque material culling so incorrect face winding or mobile view-angle differences cannot expose a missing facade. Window panes are explicitly opaque and no room/interior meshes are authored.
 - Rain shader now uses derivative-based antialiasing and softer streak widths across three depth layers. Screen distortion/highlight strength is reduced so rain remains visible without the pixel-grid look.
 - Headless CI validates material policy and shader source structure; final facade visibility and rain appearance still need handset inspection.
+
+
+## 2026-12-13 — camera-directed lighting and rain refinement
+
+- Active street OmniLights are selected from the current camera viewport with a forward-facing score and player-distance bias, within the existing Mobile light budget.
+- Residential facades retain two-sided opaque culling; windows are opaque, and no interior room surfaces are authored.
+- The anti-aliased layered rain shader is retained; world-space streak width and contrast are reduced.
+- The static geometry batcher still merges the city into persistent batches. True off-screen chunk unload/reload is not implemented in this change.

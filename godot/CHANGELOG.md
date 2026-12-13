@@ -1,3 +1,10 @@
+## 2026-12-13 — camera-directed streetlights and thinner rain
+
+- Select the existing Mobile-budget streetlights from the active camera viewport and forward direction, with a player-distance bias. Lamps outside the camera view are disabled.
+- Preserve the opaque, two-sided exterior house shells and opaque window panes; no room/interior meshes are created.
+- Retain the anti-aliased layered rain shader and make world-space rain streaks thinner and less visually dominant.
+- Actual off-screen chunk unloading/reloading is still pending approval to change the static geometry batcher; no memory-reclamation claim is made here.
+
 ## 2026-12-13 — Opaque house facades and anti-aliased rain
 
 - Made structural house walls two-sided opaque surfaces so mobile winding/oblique views cannot cull an exterior wall. Windows are explicitly opaque, with no interior geometry or transparent view into the house.

@@ -1,5 +1,7 @@
 extends Node3D
 
+const RainScreenOverlayScript = preload("res://scripts/rain_screen_overlay.gd")
+
 const WEATHER_CLEAR := 0
 const WEATHER_CLOUDY := 1
 const WEATHER_RAIN := 2
@@ -12,6 +14,8 @@ const RIPPLE_POOL_SIZE := 8
 const RAIN_MAX_COUNT := 760
 const RAIN_FIELD_RADIUS := 16.0
 const RAIN_FIELD_TOP := 18.0
+const PUDDLE_WETNESS_RISE_PER_SECOND := 0.035
+const PUDDLE_WETNESS_DRY_PER_SECOND := 0.10
 
 var player: CharacterBody3D
 var sun: DirectionalLight3D
@@ -29,6 +33,9 @@ var puddle_instance: MultiMeshInstance3D
 var puddle_material: ShaderMaterial
 var puddle_positions: Array[Vector3] = []
 var weather_tint: ColorRect
+var rain_screen_overlay: Control
+var _puddle_wetness := 0.0
+var _target_puddle_wetness := 0.0
 var _ripple_states: Array[Dictionary] = []
 var _ripple_cursor := 0
 var _footstep_cooldown := 0.0
@@ -70,11 +77,7 @@ func get_snapshot() -> Dictionary:
     var rain_active := is_instance_valid(rain_instance) and rain_instance.visible
     var puddles_visible := is_instance_valid(puddle_instance) and puddle_instance.visible
     var active_ripples := get_active_ripple_count()
-    var wetness := 0.0
-    if weather_mode == WEATHER_RAIN:
-        wetness = 0.72
-    elif weather_mode == WEATHER_STORM:
-        wetness = 1.0
+    var wetness := _puddle_wetness
     return {
         "mode": weather_mode,
         "rain_emitting": rain_active,
@@ -105,6 +108,7 @@ func tick(delta: float) -> void:
     _footstep_cooldown = maxf(0.0, _footstep_cooldown - delta)
     if puddle_material != null:
         puddle_material.set_shader_parameter("animation_time", _animation_time)
+    _advance_puddle_wetness(delta)
     _advance_rain_field(delta)
     _advance_ripples(delta)
     _check_for_puddle_footsteps()
@@ -122,6 +126,12 @@ func _create_weather_tint() -> void:
     weather_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
     weather_tint.color = Color(0.0, 0.0, 0.0, 0.0)
     tint_layer.add_child(weather_tint)
+
+    rain_screen_overlay = RainScreenOverlayScript.new()
+    rain_screen_overlay.name = "RainScreenOverlay"
+    rain_screen_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    rain_screen_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    tint_layer.add_child(rain_screen_overlay)
 
 
 func _create_rain_field() -> void:
@@ -223,6 +233,7 @@ func _create_puddles() -> void:
 
     var multimesh := MultiMesh.new()
     multimesh.transform_format = MultiMesh.TRANSFORM_3D
+    multimesh.use_custom_data = true
     multimesh.mesh = puddle_mesh
     multimesh.instance_count = puddle_positions.size()
     multimesh.visible_instance_count = puddle_positions.size()
@@ -237,6 +248,7 @@ func _create_puddles() -> void:
             rng.randf_range(0.78, 1.22)
         ))
         multimesh.set_instance_transform(index, Transform3D(basis, puddle_positions[index]))
+        multimesh.set_instance_custom_data(index, Color(rng.randf_range(0.02, 0.48), 0.0, 0.0, 1.0))
 
     multimesh.custom_aabb = AABB(
         Vector3(-CITY_LIMIT, -0.05, -CITY_LIMIT),
@@ -334,7 +346,9 @@ void fragment() {
     vec3 reflected_scene = texture(screen_texture, reflection_uv).rgb;
     vec3 water_tint = vec3(0.055, 0.105, 0.13);
     ALBEDO = mix(water_tint, reflected_scene, 0.78);
-    ALPHA = 0.90 * wetness;
+    float reveal_threshold = INSTANCE_CUSTOM.r;
+    float puddle_reveal = smoothstep(reveal_threshold, reveal_threshold + 0.14, wetness);
+    ALPHA = 0.90 * wetness * puddle_reveal;
 }
 """
     var material := ShaderMaterial.new()
@@ -398,17 +412,20 @@ func _apply_weather_state() -> void:
             wetness = 1.0
             tint_color = Color(0.035, 0.055, 0.085, 0.20)
 
+    _target_puddle_wetness = wetness
     if is_instance_valid(rain_instance) and rain_multimesh != null:
         rain_multimesh.visible_instance_count = RAIN_MAX_COUNT if weather_mode == WEATHER_STORM else 520
         rain_instance.visible = rain_active
     rain_fall_speed = 23.0 if weather_mode == WEATHER_STORM else 17.0
     rain_wind = Vector3(-4.0, 0.0, -2.2) if weather_mode == WEATHER_STORM else Vector3(-1.4, 0.0, -0.8)
     if is_instance_valid(puddle_instance):
-        puddle_instance.visible = rain_active
+        puddle_instance.visible = rain_active or _puddle_wetness > 0.005
     if puddle_material != null:
-        puddle_material.set_shader_parameter("wetness", wetness)
+        puddle_material.set_shader_parameter("wetness", _puddle_wetness)
     if surface_library != null and is_instance_valid(surface_library):
-        surface_library.call("_set_weather_wetness", wetness)
+        surface_library.call("_set_weather_wetness", _puddle_wetness)
+    if rain_screen_overlay != null:
+        rain_screen_overlay.call("set_weather_mode", weather_mode)
     if is_instance_valid(weather_tint):
         weather_tint.color = tint_color
     if not rain_active:
@@ -416,6 +433,23 @@ func _apply_weather_state() -> void:
 
 
 func _check_for_puddle_footsteps() -> void:
+
+func _advance_puddle_wetness(delta: float) -> void:
+    var frame_delta := maxf(delta, 0.0)
+    var rising := _target_puddle_wetness > _puddle_wetness
+    var rate := PUDDLE_WETNESS_RISE_PER_SECOND if rising else PUDDLE_WETNESS_DRY_PER_SECOND
+    var old_wetness := _puddle_wetness
+    _puddle_wetness = move_toward(_puddle_wetness, _target_puddle_wetness, rate * frame_delta)
+    if is_instance_valid(puddle_instance):
+        puddle_instance.visible = _target_puddle_wetness > 0.0 or _puddle_wetness > 0.005
+    if absf(_puddle_wetness - old_wetness) >= 0.0005:
+        if puddle_material != null:
+            puddle_material.set_shader_parameter("wetness", _puddle_wetness)
+        if surface_library != null and is_instance_valid(surface_library):
+            surface_library.call("_set_weather_wetness", _puddle_wetness)
+
+
+
     if weather_mode != WEATHER_RAIN and weather_mode != WEATHER_STORM:
         return
     if not is_instance_valid(player):

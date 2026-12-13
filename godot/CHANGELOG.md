@@ -1,3 +1,11 @@
+## 2026-12-13 — Sprint, area map and progressive rain
+
+- Added a separate hold-to-sprint control that temporarily triples normal running speed and restores it on release.
+- Added a live schematic map of the playable area with the player's current position and facing direction.
+- Added screen-space rain streaks to keep drops visible on mobile.
+- Puddles now reveal at staggered rates as rain accumulates and gradually fade as the ground dries.
+- Added smoke checks for sprint, map tracking, visible rain, progressive puddle reveal and drying.
+
 ## 1.13.1 — visible rain, repaired horizon scaling and traffic signals
 
 - Replaced the cull-prone low-density GPU particle rain with a deterministic, animated Mobile MultiMesh rain field: 520 streaks in rain and 760 in storms.

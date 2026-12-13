@@ -878,7 +878,9 @@ func _run() -> void:
     var settings_overlay := hud.find_child("CameraSettingsOverlay", true, false) as Control
     var weather_selector := hud.find_child("WeatherModeSelector", true, false) as OptionButton
     var weather_controller := world.get_node_or_null("WorldWeatherController") as Node3D
-    if copy_button == null or time_button == null or settings_button == null or close_settings_button == null or settings_overlay == null or weather_selector == null or weather_controller == null:
+    var sprint_button := hud.find_child("sprint", true, false) as Button
+    var map_button := hud.find_child("OpenAreaMap", true, false) as Button
+    if copy_button == null or time_button == null or settings_button == null or close_settings_button == null or settings_overlay == null or weather_selector == null or weather_controller == null or sprint_button == null or map_button == null:
         push_error("One or more new HUD controls are missing.")
         quit(1)
         return
@@ -890,6 +892,37 @@ func _run() -> void:
         push_error("Weather selector must expose four modes and default to clear weather.")
         quit(1)
         return
+
+    var sprint_test_player := world.get_node("Player") as PlayerController
+    var normal_run_speed := sprint_test_player.run_speed
+    hud.call("_on_sprint_pressed")
+    if absf(sprint_test_player.run_speed - normal_run_speed * 3.0) > 0.01 or not bool(sprint_test_player.actions.get("run", false)):
+        push_error("Sprint must triple the normal run speed while held.")
+        quit(1)
+        return
+    hud.call("_on_sprint_released")
+    if absf(sprint_test_player.run_speed - normal_run_speed) > 0.01 or bool(sprint_test_player.actions.get("run", false)):
+        push_error("Releasing sprint must restore speed and run state.")
+        quit(1)
+        return
+
+    hud.call("_toggle_map_overlay")
+    var map_overlay := hud.get("map_overlay") as Control
+    if map_overlay == null or not map_overlay.visible or map_overlay.get("tracked_player") != sprint_test_player:
+        push_error("Area map must open and track the current player.")
+        quit(1)
+        return
+    var map_close_button := map_overlay.find_child("MapCloseButton", true, false) as Button
+    if map_close_button == null:
+        push_error("Area map close control is missing.")
+        quit(1)
+        return
+    map_overlay.call("request_close")
+    if hud.get("map_overlay") != null:
+        push_error("Closing the map must remove the overlay.")
+        quit(1)
+        return
+
 
     # Exercise the actual screen-touch route used by Android, not only the
     # world method behind the button.
@@ -940,7 +973,24 @@ func _run() -> void:
         return
     var dry_road_roughness := road_weather_material.roughness
     hud.call("_on_weather_mode_selected", 2)
+    var rain_start_snapshot: Dictionary = world.call("_get_weather_snapshot")
+    if float(rain_start_snapshot.get("wetness", 1.0)) > 0.01:
+        push_error("Puddles must begin dry and accumulate gradually after rain starts.")
+        quit(1)
+        return
+    weather_controller.call("tick", 5.0)
+    var partial_rain_snapshot: Dictionary = world.call("_get_weather_snapshot")
+    if float(partial_rain_snapshot.get("wetness", 0.0)) <= 0.05 or float(partial_rain_snapshot.get("wetness", 1.0)) >= 0.50:
+        push_error("Puddle coverage must increase progressively rather than appear immediately.")
+        quit(1)
+        return
+    weather_controller.call("tick", 30.0)
     var rain_snapshot: Dictionary = world.call("_get_weather_snapshot")
+    var rain_overlay := weather_controller.get_node_or_null("WeatherTintLayer/RainScreenOverlay") as Control
+    if rain_overlay == null or not rain_overlay.visible or int(rain_overlay.get("streak_count")) < 150:
+        push_error("Rain mode must render visible screen-space drops.")
+        quit(1)
+        return
     if not bool(rain_snapshot.get("rain_emitting", false)) or not bool(rain_snapshot.get("puddles_visible", false)) or int(rain_snapshot.get("puddle_count", 0)) < 50:
         push_error("Rain mode must emit rain streaks and display the generated puddle field.")
         quit(1)
@@ -989,6 +1039,16 @@ func _run() -> void:
         push_error("Rain mode must draw the full puddle MultiMesh instead of only toggling its state.")
         quit(1)
         return
+    if not puddle_renderer.multimesh.use_custom_data:
+        push_error("Puddles must use per-instance reveal data.")
+        quit(1)
+        return
+    var first_puddle_threshold := puddle_renderer.multimesh.get_instance_custom_data(0).r
+    var second_puddle_threshold := puddle_renderer.multimesh.get_instance_custom_data(1).r
+    if is_equal_approx(first_puddle_threshold, second_puddle_threshold):
+        push_error("Puddle reveal must be staggered per instance.")
+        quit(1)
+        return
     if road_weather_material.roughness >= dry_road_roughness - 0.10:
         push_error("Rain mode did not make asphalt visibly smoother/wetter.")
         quit(1)
@@ -1030,14 +1090,17 @@ func _run() -> void:
     weather_test_player.velocity = Vector3.ZERO
 
     hud.call("_on_weather_mode_selected", 3)
+    weather_controller.call("tick", 10.0)
     var storm_snapshot: Dictionary = world.call("_get_weather_snapshot")
     if not bool(storm_snapshot.get("rain_emitting", false)) or float(storm_snapshot.get("wetness", 0.0)) < 0.99 or int(storm_snapshot.get("rain_amount", 0)) < 200:
         push_error("Storm mode must use heavier rain and maximum surface wetness.")
         quit(1)
         return
     hud.call("_on_weather_mode_selected", 1)
+    weather_controller.call("tick", 16.0)
     var cloudy_snapshot: Dictionary = world.call("_get_weather_snapshot")
-    if bool(cloudy_snapshot.get("rain_emitting", true)) or bool(cloudy_snapshot.get("puddles_visible", true)) or float(cloudy_snapshot.get("wetness", 1.0)) > 0.01:
+    var dry_rain_overlay := weather_controller.get_node_or_null("WeatherTintLayer/RainScreenOverlay") as Control
+    if bool(cloudy_snapshot.get("rain_emitting", true)) or bool(cloudy_snapshot.get("puddles_visible", true)) or float(cloudy_snapshot.get("wetness", 1.0)) > 0.01 or (dry_rain_overlay != null and dry_rain_overlay.visible):
         push_error("Cloudy mode must stop rain and restore dry surface material values.")
         quit(1)
         return

@@ -326,3 +326,11 @@
 - Android prototype version 1.0.0 (version code 21).
 - Validation: script parsing, headless startup and APK export; confirm on device that the character appears on the open crossing and remains grounded.
 
+
+
+## 2026-12-13 — Rain, traffic signals and visibility corrections
+
+- Decoupled rain streak animation from the optional player-follow reference so the rain field continues to advance during transient player-node unavailability; increased streak size and contrast for mobile visibility.
+- Preserved every traffic-signal housing cap and lens visor from static batching, preventing the signal head from being fragmented across distant merged batches.
+- Corrected the distant skyline scale baseline to the panorama's actual 42 m build radius, so the visibility slider maps to the intended horizon radius.
+- Strengthened runtime smoke coverage to verify both rain simulation coordinates and the live MultiMesh transform buffer.

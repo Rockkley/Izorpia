@@ -624,11 +624,16 @@ func _run() -> void:
             quit(1)
             return
 
+    var grass_texture_image_data := (grass_material.albedo_texture as Texture2D).get_image().get_data()
     var grass_batches := 0
     for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch as MeshInstance3D
         var batch_material := batch_mesh.material_override as StandardMaterial3D
-        if batch_material != null and batch_material.albedo_texture == grass_material.albedo_texture:
+        if batch_material == null or String(batch_material.get_meta("light_receiver_texture", "")) != "grass":
+            continue
+        var grass_batch_texture := batch_material.albedo_texture as Texture2D
+        var grass_batch_image := grass_batch_texture.get_image() if grass_batch_texture != null else null
+        if grass_batch_image != null and grass_batch_image.get_data() == grass_texture_image_data:
             if batch_mesh.layers != 1 or batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT:
                 push_error("Merged grass geometry lost the flashlight receiving layer or diffuse response.")
                 quit(1)

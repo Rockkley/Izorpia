@@ -432,8 +432,6 @@ func _apply_weather_state() -> void:
         _hide_all_ripples()
 
 
-func _check_for_puddle_footsteps() -> void:
-
 func _advance_puddle_wetness(delta: float) -> void:
     var frame_delta := maxf(delta, 0.0)
     var rising := _target_puddle_wetness > _puddle_wetness
@@ -449,7 +447,7 @@ func _advance_puddle_wetness(delta: float) -> void:
             surface_library.call("_set_weather_wetness", _puddle_wetness)
 
 
-
+func _check_for_puddle_footsteps() -> void:
     if weather_mode != WEATHER_RAIN and weather_mode != WEATHER_STORM:
         return
     if not is_instance_valid(player):

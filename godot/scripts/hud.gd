@@ -174,12 +174,6 @@ func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         var touch := event as InputEventScreenTouch
         if touch.pressed:
-            if is_instance_valid(map_overlay) and map_overlay.visible:
-                var map_close := map_overlay.find_child("MapCloseButton", true, false) as Button
-                if _button_hit(map_close, touch.position):
-                    _close_map_overlay()
-                get_viewport().set_input_as_handled()
-                return
             if camera_settings_overlay != null and camera_settings_overlay.visible:
                 if _button_hit(camera_settings_close_button, touch.position):
                     _close_camera_settings()
@@ -410,12 +404,6 @@ func _on_time_advance_pressed() -> void:
 
 
 func _toggle_camera_settings() -> void:
-    if camera_settings_overlay == null:
-        return
-    camera_settings_overlay.visible = not camera_settings_overlay.visible
-    camera_slider_touch_index = -1
-    active_camera_slider = null
-
 
 func _make_sprint_button() -> void:
     var sprint_button := _make_button("sprint", "СУПЕР")
@@ -442,7 +430,7 @@ func _on_sprint_released() -> void:
     var regular_run_held := sprint_previous_run_state
     var run_button := buttons.get("run") as Button
     var run_touch := touch_buttons.get("run") as TouchScreenButton
-    if run_button != null and run_button.is_pressed():
+    if run_button != null and run_button.button_pressed:
         regular_run_held = true
     if run_touch != null and run_touch.is_pressed():
         regular_run_held = true
@@ -467,6 +455,13 @@ func _close_map_overlay() -> void:
     if is_instance_valid(map_overlay):
         map_overlay.queue_free()
     map_overlay = null
+
+
+    if camera_settings_overlay == null:
+        return
+    camera_settings_overlay.visible = not camera_settings_overlay.visible
+    camera_slider_touch_index = -1
+    active_camera_slider = null
 
 
 func _close_camera_settings() -> void:

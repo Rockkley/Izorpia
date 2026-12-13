@@ -2044,7 +2044,7 @@ func _update_distant_skyline_visibility() -> void:
             instance_position.z *= scale_delta
             instance_transform.origin = instance_position
             multi.set_instance_transform(index, instance_transform)
-            maximum_extent = maxf(maximum_extent, absf(instance_position.x), absf(instance_position.z))
+            maximum_extent = maxf(maximum_extent, maxf(absf(instance_position.x), absf(instance_position.z)))
         var bounds_radius := maximum_extent + 28.0
         multi.custom_aabb = AABB(
             Vector3(-bounds_radius, -2.0, -bounds_radius),

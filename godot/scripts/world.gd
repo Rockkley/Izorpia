@@ -2,10 +2,12 @@ class_name WorldController
 extends Node3D
 
 const CITY_LIMIT := 148.0
-const DEFAULT_VISIBILITY_DISTANCE := 120.0
+const DEFAULT_VISIBILITY_DISTANCE := 160.0
 const MIN_VISIBILITY_DISTANCE := 80.0
-const MAX_VISIBILITY_DISTANCE := 160.0
-const VISIBILITY_DISTANCE_STEP := 5.0
+const MAX_VISIBILITY_DISTANCE := 240.0
+const VISIBILITY_DISTANCE_STEP := 10.0
+const DISTANT_SKYLINE_RADIUS_FACTOR := 0.86
+const FLASHLIGHT_UPWARD_ADJUSTMENT := deg_to_rad(6.0)
 const PLAYER_SPAWN_POSITION := Vector3(18.0, 1.15, 18.0)
 const CITY_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
 const LOT_CENTERS := [-108.0, -72.0, -36.0, 0.0, 36.0, 72.0, 108.0]
@@ -77,6 +79,9 @@ var distant_city_material: ShaderMaterial
 var distant_city_building_count := 0
 var distant_skyline_radius := 0.0
 var distant_skyline_root: DistantCityPanorama
+var _flashlight_pitch_adjustment_ready := false
+var _last_flashlight_pitch_position := Vector3.ZERO
+var _last_flashlight_pitch_basis := Basis.IDENTITY
 var surface_library: WorldSurfaceLibrary
 var weather_controller: Node3D
 var _surface_lighting_materials: Dictionary = {}
@@ -373,6 +378,7 @@ func _process(delta: float) -> void:
         day_night_cycle.tick(delta)
     if is_instance_valid(camera_rig):
         camera_rig.tick(delta)
+    _apply_flashlight_pitch_adjustment()
     _update_distant_skyline()
     if is_instance_valid(interaction_service):
         interaction_service.tick(delta)
@@ -583,12 +589,38 @@ func set_visibility_distance(value: float) -> void:
     visibility_distance = clampf(stepped_value, MIN_VISIBILITY_DISTANCE, MAX_VISIBILITY_DISTANCE)
     if is_instance_valid(camera):
         camera.far = visibility_distance
+    _update_distant_skyline_visibility()
     if is_instance_valid(post_effect_material):
         _update_post_process_parameters(0.016)
 
 
 func get_visibility_distance() -> float:
     return visibility_distance
+
+
+func _apply_flashlight_pitch_adjustment() -> void:
+    if player == null or not is_instance_valid(player.flashlight):
+        _flashlight_pitch_adjustment_ready = false
+        return
+    var beam := player.flashlight
+    var source_transform := beam.global_transform
+    if _flashlight_pitch_adjustment_ready:
+        var same_position := source_transform.origin.distance_squared_to(_last_flashlight_pitch_position) < 0.000001
+        var same_x := source_transform.basis.x.distance_squared_to(_last_flashlight_pitch_basis.x) < 0.000001
+        var same_y := source_transform.basis.y.distance_squared_to(_last_flashlight_pitch_basis.y) < 0.000001
+        var same_z := source_transform.basis.z.distance_squared_to(_last_flashlight_pitch_basis.z) < 0.000001
+        if same_position and same_x and same_y and same_z:
+            return
+    var direction := -source_transform.basis.z.normalized()
+    var right_axis := source_transform.basis.x.normalized()
+    var raised_direction := direction.rotated(right_axis, FLASHLIGHT_UPWARD_ADJUSTMENT).normalized()
+    beam.look_at(source_transform.origin + raised_direction, Vector3.UP)
+    if is_instance_valid(player.flashlight_ground_fill):
+        player.flashlight_ground_fill.global_transform = beam.global_transform
+    var adjusted_transform := beam.global_transform
+    _last_flashlight_pitch_position = adjusted_transform.origin
+    _last_flashlight_pitch_basis = adjusted_transform.basis
+    _flashlight_pitch_adjustment_ready = true
 
 
 func _set_weather_mode(mode: int) -> void:
@@ -1974,6 +2006,7 @@ func _make_distant_skyline() -> void:
     distant_skyline_root = DistantCityPanorama.new()
     distant_skyline_root.build(player.global_position, 45.0)
     add_child(distant_skyline_root)
+    _update_distant_skyline_visibility()
     distant_skyline_root.set_day_night(0.0, 0.0)
     distant_city_material = distant_skyline_root.get_palette_material()
     distant_city_building_count = distant_skyline_root.building_count
@@ -1989,6 +2022,40 @@ func _make_distant_skyline() -> void:
 func _update_distant_skyline() -> void:
     if is_instance_valid(distant_skyline_root) and player != null:
         distant_skyline_root.follow_player(player.global_position)
+
+
+func _update_distant_skyline_visibility() -> void:
+    if not is_instance_valid(distant_skyline_root):
+        return
+    var target_radius := visibility_distance * DISTANT_SKYLINE_RADIUS_FACTOR
+    var current_scale := float(distant_skyline_root.get_meta("visibility_scale", 1.0))
+    var target_scale := target_radius / 45.0
+    var scale_delta := target_scale / maxf(current_scale, 0.001)
+    var maximum_extent := 0.0
+    for child in distant_skyline_root.get_children():
+        var multi_instance := child as MultiMeshInstance3D
+        if multi_instance == null or multi_instance.multimesh == null:
+            continue
+        var multi := multi_instance.multimesh
+        for index in range(multi.instance_count):
+            var instance_transform := multi.get_instance_transform(index)
+            var instance_position := instance_transform.origin
+            instance_position.x *= scale_delta
+            instance_position.z *= scale_delta
+            instance_transform.origin = instance_position
+            multi.set_instance_transform(index, instance_transform)
+            maximum_extent = maxf(maximum_extent, absf(instance_position.x), absf(instance_position.z))
+        var bounds_radius := maximum_extent + 28.0
+        multi.custom_aabb = AABB(
+            Vector3(-bounds_radius, -2.0, -bounds_radius),
+            Vector3(bounds_radius * 2.0, 40.0, bounds_radius * 2.0)
+        )
+        multi_instance.extra_cull_margin = maxf(80.0, bounds_radius * 0.12)
+    distant_skyline_root.set_meta("visibility_scale", target_scale)
+    distant_skyline_root.set_meta("horizon_radius", target_radius)
+    distant_skyline_root.horizon_radius = target_radius
+    distant_skyline_radius = target_radius
+
 
 func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
@@ -2203,6 +2270,7 @@ func _make_traffic_lights() -> void:
                     root.name = "TrafficSignal_%d_%d_%d_%d" % [
                         int(lane_x), int(lane_z), int(sx), int(sz)
                     ]
+                    root.add_to_group("traffic_signal_model")
                     root.position = Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
 
                     var face_yaw: float
@@ -2230,8 +2298,11 @@ func _make_traffic_lights() -> void:
                     pole.radial_segments = 8
                     _preserve_lod_critical_mesh(_mesh(root, pole, Vector3(0, 1.45, 0), pole_material, "SignalPost"), "traffic_light_support")
 
-                    _box(root, Vector3(0, 2.72, 0), Vector3(0.52, 1.24, 0.38),
-                        housing_material, "ThreeAspectSignalHousing")
+                    _preserve_lod_critical_mesh(
+                        _box(root, Vector3(0, 2.72, 0), Vector3(0.52, 1.24, 0.38),
+                            housing_material, "ThreeAspectSignalHousing"),
+                        "traffic_light_support"
+                    )
                     _box(root, Vector3(0, 3.36, -0.02), Vector3(0.60, 0.10, 0.48),
                         pole_material, "SignalTopCap")
                     _box(root, Vector3(0, 2.08, -0.02), Vector3(0.60, 0.10, 0.48),
@@ -2261,6 +2332,7 @@ func _make_traffic_lights() -> void:
                     root.add_child(point_light)
 
                     traffic_signal_groups.append({
+                        "root": root,
                         "red_material": red_material,
                         "amber_material": amber_material,
                         "green_material": green_material,
@@ -2276,7 +2348,7 @@ func _make_traffic_lights() -> void:
 
 func _make_signal_emission_material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
-    material.albedo_color = color.darkened(0.42)
+    material.albedo_color = color.darkened(0.28)
     material.roughness = 0.28
     material.metallic = 0.05
     material.emission_enabled = true

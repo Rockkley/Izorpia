@@ -121,6 +121,33 @@ func _run() -> void:
         return
     var light_supports: int = world.get_tree().get_nodes_in_group("street_light_support").size()
     var signal_supports: int = world.get_tree().get_nodes_in_group("traffic_light_support").size()
+    var signal_models: Array = world.get_tree().get_nodes_in_group("traffic_signal_model")
+    var signal_groups: Array = world.get("traffic_signal_groups")
+    if signal_models.size() != 36 or signal_groups.size() != 36:
+        push_error("All 36 traffic signal models must be generated at the nine central junctions.")
+        quit(1)
+        return
+    var signal_lit_lenses := 0
+    for signal_model_value in signal_models:
+        var signal_model := signal_model_value as Node3D
+        var signal_housing := signal_model.get_node_or_null("ThreeAspectSignalHousing") as MeshInstance3D
+        if signal_housing == null or not signal_housing.is_in_group("traffic_light_support"):
+            push_error("A traffic signal head was consumed by static batching or is missing its housing.")
+            quit(1)
+            return
+        for lens_name in ["RedSignalLens", "AmberSignalLens", "GreenSignalLens"]:
+            var lens := signal_model.get_node_or_null(lens_name) as MeshInstance3D
+            var lens_material := lens.material_override as StandardMaterial3D if lens != null else null
+            if lens == null or lens_material == null or not lens_material.emission_enabled or not lens.visible:
+                push_error("A traffic signal is missing a visible emissive lens: " + lens_name)
+                quit(1)
+                return
+            if lens_material.emission_energy_multiplier > 3.0:
+                signal_lit_lenses += 1
+    if signal_lit_lenses < 36:
+        push_error("The traffic signal cycle has not illuminated at least one lens per signal model.")
+        quit(1)
+        return
     if light_supports < 40 or signal_supports < 20:
         push_error("LOD-critical lamp/signal poles were not preserved. lamps=%d signals=%d" % [light_supports, signal_supports])
         quit(1)
@@ -535,8 +562,8 @@ func _run() -> void:
         return
 
     var camera := world.get("camera") as Camera3D
-    if camera == null or absf(camera.far - 120.0) > 0.01:
-        push_error("Default mobile camera far plane must match the 120 m visibility setting.")
+    if camera == null or absf(camera.far - 160.0) > 0.01:
+        push_error("Default mobile camera far plane must match the 160 m visibility setting.")
         quit(1)
         return
     if absf(float(world.get("camera_pitch_degrees")) - 25.0) > 0.001:
@@ -595,54 +622,74 @@ func _run() -> void:
         return
 
     var visibility_camera := world.get("camera") as Camera3D
-    if visibility_camera == null or absf(visibility_camera.far - 120.0) > 0.01:
-        push_error("Default camera visibility distance must be 120 m.")
+    if visibility_camera == null or absf(visibility_camera.far - 160.0) > 0.01:
+        push_error("Default camera visibility distance must be 160 m.")
         quit(1)
         return
     var settings_hud := world.get_node_or_null("HUD")
     var hud_sliders: Dictionary = settings_hud.get("camera_sliders") if settings_hud != null else {}
     var visibility_slider := hud_sliders.get("visibility") as HSlider
-    if visibility_slider == null or absf(visibility_slider.min_value - 80.0) > 0.01 or absf(visibility_slider.max_value - 160.0) > 0.01 or absf(visibility_slider.step - 5.0) > 0.01 or absf(visibility_slider.value - 120.0) > 0.01:
-        push_error("The settings visibility slider must expose 80–160 m in 5 m steps and default to 120 m.")
+    if visibility_slider == null or absf(visibility_slider.min_value - 80.0) > 0.01 or absf(visibility_slider.max_value - 240.0) > 0.01 or absf(visibility_slider.step - 10.0) > 0.01 or absf(visibility_slider.value - 160.0) > 0.01:
+        push_error("The settings visibility slider must expose 80–240 m in 10 m steps and default to 160 m.")
         quit(1)
         return
-    visibility_slider.value = 160.0
-    if absf(visibility_camera.far - 160.0) > 0.01 or absf(float(world.get("visibility_distance")) - 160.0) > 0.01:
-        push_error("Moving the visibility slider to 160 m did not update the live camera.")
+    var skyline_root := world.get("distant_skyline_root") as DistantCityPanorama
+    var initial_skyline_radius := float(world.get("distant_skyline_radius"))
+    visibility_slider.value = 240.0
+    if absf(visibility_camera.far - 240.0) > 0.01 or absf(float(world.get("visibility_distance")) - 240.0) > 0.01:
+        push_error("Moving the visibility slider to 240 m did not update the live camera.")
         quit(1)
         return
+    if float(world.get("distant_skyline_radius")) < initial_skyline_radius + 60.0:
+        push_error("The distant city panorama did not move outward when view distance increased.")
+        quit(1)
+        return
+    if skyline_root == null or absf(skyline_root.horizon_radius - 206.4) > 0.1:
+        push_error("The distant skyline ring is not synchronized with the 240 m visibility limit.")
+        quit(1)
+        return
+    for skyline_child in skyline_root.get_children():
+        var skyline_multi := skyline_child as MultiMeshInstance3D
+        if skyline_multi == null or skyline_multi.multimesh == null:
+            continue
+        for instance_index in range(skyline_multi.multimesh.instance_count):
+            var instance_position: Vector3 = skyline_multi.multimesh.get_instance_transform(instance_index).origin
+            if not skyline_multi.multimesh.custom_aabb.has_point(instance_position):
+                push_error("The moved skyline instance is outside its updated culling bounds.")
+                quit(1)
+                return
     var visibility_post := world.get("post_effect_material") as ShaderMaterial
-    if absf(float(visibility_post.get_shader_parameter("depth_blur_end")) - 121.6) > 0.05 or absf(float(visibility_post.get_shader_parameter("haze_end_distance")) - 150.4) > 0.05:
+    if absf(float(visibility_post.get_shader_parameter("depth_blur_end")) - 182.4) > 0.05 or absf(float(visibility_post.get_shader_parameter("haze_end_distance")) - 225.6) > 0.05:
         push_error("Depth blur and horizon haze must scale with the selected visibility distance.")
         quit(1)
         return
     world.call("set_visibility_distance", 80.0)
-    if absf(visibility_camera.far - 80.0) > 0.01:
-        push_error("Visibility distance cannot be reduced to its 80 m minimum.")
+    if absf(visibility_camera.far - 80.0) > 0.01 or float(world.get("distant_skyline_radius")) >= initial_skyline_radius:
+        push_error("Visibility distance cannot reduce both camera and distant skyline to the 80 m minimum.")
         quit(1)
         return
-    world.call("set_visibility_distance", 200.0)
-    if absf(visibility_camera.far - 160.0) > 0.01:
-        push_error("Visibility distance must clamp at its 160 m maximum.")
+    world.call("set_visibility_distance", 300.0)
+    if absf(visibility_camera.far - 240.0) > 0.01:
+        push_error("Visibility distance must clamp at its 240 m maximum.")
         quit(1)
         return
-    world.call("set_visibility_distance", 120.0)
-    visibility_slider.set_value_no_signal(120.0)
+    world.call("set_visibility_distance", 160.0)
+    visibility_slider.set_value_no_signal(160.0)
 
     var post_material := world.get("post_effect_material") as ShaderMaterial
     if post_material == null:
         push_error("Post-processing shader material was not created.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 66.0) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 88.0) > 0.01:
         push_error("Progressive distance blur must begin at the configured near depth.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 91.2) > 0.01:
+    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 121.6) > 0.01:
         push_error("Progressive distance blur ends before the culling edge.")
         quit(1)
         return
-    if absf(float(post_material.get_shader_parameter("haze_start_distance")) - 98.4) > 0.05 or absf(float(post_material.get_shader_parameter("haze_end_distance")) - 112.8) > 0.05:
+    if absf(float(post_material.get_shader_parameter("haze_start_distance")) - 131.2) > 0.05 or absf(float(post_material.get_shader_parameter("haze_end_distance")) - 150.4) > 0.05:
         push_error("Horizon haze must follow the selected camera visibility distance.")
         quit(1)
         return
@@ -814,8 +861,8 @@ func _run() -> void:
         push_error("House roofs must use dedicated UV tiling; facade walls must retain world triplanar mapping.")
         quit(1)
         return
-    if camera.far > 160.0:
-        push_error("The real 3D skyline must remain inside the 160 m maximum visibility budget.")
+    if camera.far > 240.0:
+        push_error("The real 3D skyline must remain inside the 240 m maximum visibility budget.")
         quit(1)
         return
 
@@ -895,7 +942,25 @@ func _run() -> void:
     hud.call("_on_weather_mode_selected", 2)
     var rain_snapshot: Dictionary = world.call("_get_weather_snapshot")
     if not bool(rain_snapshot.get("rain_emitting", false)) or not bool(rain_snapshot.get("puddles_visible", false)) or int(rain_snapshot.get("puddle_count", 0)) < 50:
-        push_error("Rain mode must emit rain particles and display the generated puddle field.")
+        push_error("Rain mode must emit rain streaks and display the generated puddle field.")
+        quit(1)
+        return
+    var rain_field := weather_controller.get_node_or_null("RainStreaks") as MultiMeshInstance3D
+    if rain_field == null or rain_field.multimesh == null or not rain_field.visible or rain_field.multimesh.visible_instance_count < 500:
+        push_error("The Mobile rain field must render at least 500 visible animated streaks in rain mode.")
+        quit(1)
+        return
+    var rain_first_transform := rain_field.multimesh.get_instance_transform(0)
+    var rain_first_y := rain_first_transform.origin.y
+    weather_controller.call("tick", 0.016)
+    var rain_second_y := rain_field.multimesh.get_instance_transform(0).origin.y
+    if rain_second_y >= rain_first_y:
+        push_error("Rain streaks are not visibly advancing downward each frame.")
+        quit(1)
+        return
+    var puddle_renderer := weather_controller.get_node_or_null("RainPuddles") as MultiMeshInstance3D
+    if puddle_renderer == null or puddle_renderer.multimesh == null or not puddle_renderer.visible or puddle_renderer.multimesh.visible_instance_count != puddle_renderer.multimesh.instance_count:
+        push_error("Rain mode must draw the full puddle MultiMesh instead of only toggling its state.")
         quit(1)
         return
     if road_weather_material.roughness >= dry_road_roughness - 0.10:
@@ -924,6 +989,10 @@ func _run() -> void:
         if candidate_distance < nearest_puddle_distance:
             nearest_puddle_distance = candidate_distance
             nearest_puddle = candidate_position
+    if nearest_puddle_distance > 5.0:
+        push_error("A visible puddle must be placed close to the initial player spawn.")
+        quit(1)
+        return
     weather_test_player.global_position = Vector3(nearest_puddle.x, old_player_position.y, nearest_puddle.z)
     weather_test_player.velocity = Vector3(1.0, 0.0, 0.0)
     weather_controller.call("tick", 0.016)
@@ -993,6 +1062,13 @@ func _run() -> void:
     player_controller.call("_update_sprite", false)
     player_controller.call("_update_idle_sway", 0.016)
     player_controller.call("_update_flashlight_aim", 0.016, false)
+    var flashlight_before_adjustment := -flashlight.global_transform.basis.z.normalized()
+    world.call("_apply_flashlight_pitch_adjustment")
+    var flashlight_after_adjustment := -flashlight.global_transform.basis.z.normalized()
+    if flashlight_after_adjustment.y <= flashlight_before_adjustment.y + 0.05 or flashlight_after_adjustment.y >= -0.10:
+        push_error("The world flashlight adapter must raise the beam slightly while keeping it aimed at the ground.")
+        quit(1)
+        return
     var hand_side: float = -1.0 if player_sprite.flip_h else 1.0
     var sway_phase: float = float(player_controller.get("flashlight_sway_phase"))
     var sway_strength: float = float(player_controller.get("flashlight_sway_strength"))
@@ -1112,6 +1188,8 @@ func _run() -> void:
         quit(1)
         return
     player_controller_for_light.set_flashlight(true)
+    player_controller_for_light.call("_update_flashlight_aim", 0.016, false)
+    world.call("_apply_flashlight_pitch_adjustment")
     if not flashlight.visible or not flashlight_fill.visible:
         push_error("Enabling the flashlight does not activate both the core beam and soft fill.")
         quit(1)

@@ -9,6 +9,9 @@ const CITY_LIMIT := 148.0
 const STREET_CROSSING_HALF_WIDTH := 3.4
 const STREET_LANES := [-126.0, -90.0, -54.0, -18.0, 18.0, 54.0, 90.0, 126.0]
 const RIPPLE_POOL_SIZE := 8
+const RAIN_MAX_COUNT := 760
+const RAIN_FIELD_RADIUS := 16.0
+const RAIN_FIELD_TOP := 18.0
 
 var player: CharacterBody3D
 var sun: DirectionalLight3D
@@ -16,8 +19,11 @@ var world_environment: Environment
 var surface_library: Object
 var weather_mode := WEATHER_CLEAR
 
-var rain_particles: GPUParticles3D
-var rain_process_material: ParticleProcessMaterial
+var rain_instance: MultiMeshInstance3D
+var rain_multimesh: MultiMesh
+var rain_rng := RandomNumberGenerator.new()
+var rain_fall_speed := 17.0
+var rain_wind := Vector3(-1.4, 0.0, -0.8)
 var puddle_instance: MultiMeshInstance3D
 var puddle_material: ShaderMaterial
 var puddle_positions: Array[Vector3] = []
@@ -40,7 +46,7 @@ func configure(
     world_environment = target_environment
     surface_library = target_surface_library
     _create_weather_tint()
-    _create_rain_particles()
+    _create_rain_field()
     _create_puddles()
     _create_ripple_pool()
     _configured = true
@@ -60,7 +66,7 @@ func get_weather_mode() -> int:
 
 
 func get_snapshot() -> Dictionary:
-    var rain_active := is_instance_valid(rain_particles) and rain_particles.emitting
+    var rain_active := is_instance_valid(rain_instance) and rain_instance.visible
     var puddles_visible := is_instance_valid(puddle_instance) and puddle_instance.visible
     var active_ripples := get_active_ripple_count()
     var wetness := 0.0
@@ -71,7 +77,7 @@ func get_snapshot() -> Dictionary:
     return {
         "mode": weather_mode,
         "rain_emitting": rain_active,
-        "rain_amount": rain_particles.amount if is_instance_valid(rain_particles) else 0,
+        "rain_amount": rain_multimesh.visible_instance_count if is_instance_valid(rain_multimesh) else 0,
         "puddles_visible": puddles_visible,
         "puddle_count": puddle_positions.size(),
         "wetness": wetness,
@@ -98,8 +104,7 @@ func tick(delta: float) -> void:
     _footstep_cooldown = maxf(0.0, _footstep_cooldown - delta)
     if puddle_material != null:
         puddle_material.set_shader_parameter("animation_time", _animation_time)
-    if is_instance_valid(rain_particles) and rain_particles.emitting and is_instance_valid(player):
-        rain_particles.global_position = player.global_position + Vector3(0.0, 7.0, 0.0)
+    _advance_rain_field(delta)
     _advance_ripples(delta)
     _check_for_puddle_footsteps()
 
@@ -118,47 +123,74 @@ func _create_weather_tint() -> void:
     tint_layer.add_child(weather_tint)
 
 
-func _create_rain_particles() -> void:
-    rain_particles = GPUParticles3D.new()
-    rain_particles.name = "RainParticles"
-    rain_particles.amount = 160
-    rain_particles.lifetime = 1.1
-    rain_particles.preprocess = 1.1
-    rain_particles.local_coords = false
-    rain_particles.emitting = false
-    rain_particles.visibility_aabb = AABB(
-        Vector3(-20.0, -9.0, -20.0),
-        Vector3(40.0, 24.0, 40.0)
-    )
-
-    rain_process_material = ParticleProcessMaterial.new()
-    rain_process_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-    rain_process_material.emission_box_extents = Vector3(17.0, 6.0, 17.0)
-    rain_process_material.direction = Vector3(-0.08, -1.0, -0.04)
-    rain_process_material.spread = 3.0
-    rain_process_material.initial_velocity_min = 12.0
-    rain_process_material.initial_velocity_max = 17.0
-    rain_process_material.gravity = Vector3(0.0, -2.0, 0.0)
-    rain_process_material.scale_min = 0.65
-    rain_process_material.scale_max = 1.2
-    rain_particles.process_material = rain_process_material
-
+func _create_rain_field() -> void:
     var rain_mesh := QuadMesh.new()
-    rain_mesh.size = Vector2(0.018, 0.24)
+    rain_mesh.size = Vector2(0.034, 0.62)
     var rain_material := StandardMaterial3D.new()
     rain_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     rain_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     rain_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-    rain_material.albedo_color = Color(0.70, 0.82, 0.96, 0.52)
+    rain_material.albedo_color = Color(0.76, 0.88, 1.0, 0.92)
+    rain_material.no_depth_test = true
     rain_mesh.material = rain_material
-    rain_particles.draw_pass_1 = rain_mesh
-    add_child(rain_particles)
+
+    rain_rng.seed = 20261213
+    rain_multimesh = MultiMesh.new()
+    rain_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+    rain_multimesh.mesh = rain_mesh
+    rain_multimesh.instance_count = RAIN_MAX_COUNT
+    rain_multimesh.visible_instance_count = 0
+    for index in range(RAIN_MAX_COUNT):
+        var scale_value := rain_rng.randf_range(0.78, 1.24)
+        var streak_basis := Basis.IDENTITY.scaled(Vector3(scale_value, scale_value, 1.0))
+        var streak_position := Vector3(
+            rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS),
+            rain_rng.randf_range(2.0, RAIN_FIELD_TOP),
+            rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
+        )
+        rain_multimesh.set_instance_transform(index, Transform3D(streak_basis, streak_position))
+    rain_multimesh.custom_aabb = AABB(
+        Vector3(-RAIN_FIELD_RADIUS - 2.0, -3.0, -RAIN_FIELD_RADIUS - 2.0),
+        Vector3((RAIN_FIELD_RADIUS + 2.0) * 2.0, RAIN_FIELD_TOP + 8.0, (RAIN_FIELD_RADIUS + 2.0) * 2.0)
+    )
+
+    rain_instance = MultiMeshInstance3D.new()
+    rain_instance.name = "RainStreaks"
+    rain_instance.multimesh = rain_multimesh
+    rain_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    rain_instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    rain_instance.layers = 1
+    rain_instance.extra_cull_margin = 32.0
+    rain_instance.visible = false
+    add_child(rain_instance)
+
+
+func _advance_rain_field(delta: float) -> void:
+    if not is_instance_valid(rain_instance) or not rain_instance.visible:
+        return
+    if not is_instance_valid(player) or rain_multimesh == null:
+        return
+    rain_instance.global_position = player.global_position
+    var frame_delta := clampf(delta, 0.0, 0.05)
+    var visible_count := rain_multimesh.visible_instance_count
+    for index in range(visible_count):
+        var instance_transform := rain_multimesh.get_instance_transform(index)
+        var streak_position := instance_transform.origin
+        streak_position.x += rain_wind.x * frame_delta
+        streak_position.z += rain_wind.z * frame_delta
+        streak_position.y -= rain_fall_speed * frame_delta
+        if streak_position.y < -1.0 or absf(streak_position.x) > RAIN_FIELD_RADIUS + 1.0 or absf(streak_position.z) > RAIN_FIELD_RADIUS + 1.0:
+            streak_position.x = rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
+            streak_position.z = rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
+            streak_position.y = rain_rng.randf_range(9.0, RAIN_FIELD_TOP)
+        instance_transform.origin = streak_position
+        rain_multimesh.set_instance_transform(index, instance_transform)
 
 
 func _create_puddles() -> void:
     puddle_positions = _generate_puddle_positions()
     var puddle_mesh := PlaneMesh.new()
-    puddle_mesh.size = Vector2(1.55, 0.86)
+    puddle_mesh.size = Vector2(1.85, 1.12)
     puddle_material = _make_puddle_material()
     puddle_mesh.material = puddle_material
 
@@ -187,6 +219,8 @@ func _create_puddles() -> void:
     puddle_instance.name = "RainPuddles"
     puddle_instance.multimesh = multimesh
     puddle_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    puddle_instance.layers = 1
+    puddle_instance.extra_cull_margin = 8.0
     puddle_instance.visible = false
     add_child(puddle_instance)
 
@@ -202,7 +236,14 @@ func _generate_puddle_positions() -> Array[Vector3]:
     if cursor < CITY_LIMIT:
         segments.append(Vector2(cursor, CITY_LIMIT))
 
-    var positions: Array[Vector3] = []
+    var positions: Array[Vector3] = [
+        Vector3(18.0, 0.036, 20.2),
+        Vector3(16.2, 0.036, 18.8),
+        Vector3(20.2, 0.036, 18.8),
+        Vector3(18.0, 0.036, 15.8),
+        Vector3(15.8, 0.036, 21.0),
+        Vector3(20.8, 0.036, 21.0)
+    ]
     var rng := RandomNumberGenerator.new()
     rng.seed = 20261213
     for lane in STREET_LANES:
@@ -251,7 +292,7 @@ func _make_puddle_material() -> ShaderMaterial:
     var shader := Shader.new()
     shader.code = """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_opaque, cull_disabled;
+render_mode unshaded, blend_mix, depth_prepass_alpha, cull_disabled;
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform float animation_time = 0.0;
@@ -265,12 +306,13 @@ void fragment() {
     vec2 reflection_uv = clamp(SCREEN_UV + wave, vec2(0.002), vec2(0.998));
     vec3 reflected_scene = texture(screen_texture, reflection_uv).rgb;
     vec3 water_tint = vec3(0.055, 0.105, 0.13);
-    ALBEDO = mix(water_tint, reflected_scene, 0.62);
-    ALPHA = 0.78 * wetness;
+    ALBEDO = mix(water_tint, reflected_scene, 0.78);
+    ALPHA = 0.90 * wetness;
 }
 """
     var material := ShaderMaterial.new()
     material.shader = shader
+    material.render_priority = 1
     material.set_shader_parameter("wetness", 0.0)
     return material
 
@@ -329,14 +371,11 @@ func _apply_weather_state() -> void:
             wetness = 1.0
             tint_color = Color(0.035, 0.055, 0.085, 0.20)
 
-    if is_instance_valid(rain_particles):
-        rain_particles.amount = 230 if weather_mode == WEATHER_STORM else 150
-        rain_particles.speed_scale = 1.45 if weather_mode == WEATHER_STORM else 1.0
-        rain_particles.emitting = rain_active
-    if rain_process_material != null:
-        rain_process_material.direction = Vector3(-0.22, -1.0, -0.12) if weather_mode == WEATHER_STORM else Vector3(-0.08, -1.0, -0.04)
-        rain_process_material.initial_velocity_min = 17.0 if weather_mode == WEATHER_STORM else 12.0
-        rain_process_material.initial_velocity_max = 23.0 if weather_mode == WEATHER_STORM else 17.0
+    if is_instance_valid(rain_instance) and rain_multimesh != null:
+        rain_multimesh.visible_instance_count = RAIN_MAX_COUNT if weather_mode == WEATHER_STORM else 520 if weather_mode == WEATHER_RAIN else 0
+        rain_instance.visible = rain_active
+    rain_fall_speed = 23.0 if weather_mode == WEATHER_STORM else 17.0
+    rain_wind = Vector3(-4.0, 0.0, -2.2) if weather_mode == WEATHER_STORM else Vector3(-1.4, 0.0, -0.8)
     if is_instance_valid(puddle_instance):
         puddle_instance.visible = rain_active
     if puddle_material != null:
@@ -366,7 +405,7 @@ func _check_for_puddle_footsteps() -> void:
             player_position.x - puddle_position.x,
             player_position.z - puddle_position.z
         ).length()
-        if distance <= 0.82:
+        if distance <= 1.25:
             _emit_ripple(puddle_position)
             _footstep_cooldown = 0.34
             return

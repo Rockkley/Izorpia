@@ -1,3 +1,12 @@
+## 1.13.1 — visible rain, repaired horizon scaling and traffic signals
+
+- Replaced the cull-prone low-density GPU particle rain with a deterministic, animated Mobile MultiMesh rain field: 520 streaks in rain and 760 in storms.
+- Added guaranteed puddles beside the initial player route, improved their screen-space reflection pass and enlarged the footstep trigger radius.
+- The 80–240 m visibility slider now moves the distant skyline ring and rebuilds its MultiMesh culling bounds as well as changing camera clipping and atmospheric transition distances.
+- Raised the player's flashlight aim by 6 degrees through a WorldController-side adapter; the frozen PlayerController remains unchanged.
+- Preserved all 36 traffic signal models and their heads outside static batching; smoke tests now verify the housings, three lenses and active emission.
+- Extended runtime regression coverage for actual rain transforms, nearby puddles, skyline movement, flashlight aim and visible traffic signal heads.
+
 ## 1.13.0 — adjustable visibility and interactive weather
 
 - Added a 80–160 m view-distance slider with a 120 m default; the camera far plane and distance-boundary post-processing follow the selected value.

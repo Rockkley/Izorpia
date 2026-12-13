@@ -474,7 +474,7 @@ func _build_camera_pitch_control() -> void:
         world.get_camera_height())
     _add_camera_slider(slider_layout, "perspective", "ПЕРСПЕКТ.", 0.0, 100.0, 1.0,
         world.get_camera_perspective())
-    _add_camera_slider(slider_layout, "visibility", "ВИДИМОСТЬ", 80.0, 160.0, 5.0,
+    _add_camera_slider(slider_layout, "visibility", "ВИДИМОСТЬ", 80.0, 240.0, 10.0,
         world.get_visibility_distance())
     _add_weather_selector(stack)
 

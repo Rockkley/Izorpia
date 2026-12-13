@@ -391,3 +391,13 @@
 - Preserved every traffic-signal housing cap and lens visor from static batching, preventing the signal head from being fragmented across distant merged batches.
 - Corrected the distant skyline scale baseline to the panorama's actual 42 m build radius, so the visibility slider maps to the intended horizon radius.
 - Strengthened runtime smoke coverage to verify rain simulation coordinates and the shared MultiMesh renderer resource. Headless Godot's dummy renderer does not provide a reliable transform-buffer readback, so visual-buffer readback is not used as a smoke-test oracle.
+
+
+## 2026-12-13 — Deterministic world-generation builders
+
+- Extracted pure spatial plans for city blocks, house indices, tree positions, road segments, streetlamp placements and per-cell seeds.
+- Moved mesh/material registration and generation metrics into a typed context.
+- Split terrain, city-block orchestration, house/facade construction, vegetation, street furniture/layout validation and local lighting/traffic-signal construction into focused modules.
+- Preserved existing layout, ordering, collision and interaction behavior, visual material parameters and node-group metadata.
+- Added deterministic planning smoke tests and architecture-boundary assertions to Android CI.
+

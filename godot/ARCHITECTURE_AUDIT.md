@@ -16,7 +16,7 @@ A concrete cross-project dependency remains: `.github/workflows/godot-android.ym
 
 | Priority | Area | Finding | Consequence |
 |---|---|---|---|
-| Critical | `world.gd` | Initially 3,465 lines / 104 functions. After extracting six independent subsystems it is 2,596 lines / 87 functions; remaining world generation and bootstrap responsibilities are still large. | A change in one subsystem could affect unrelated gameplay systems. |
+| Critical | `world.gd` | Initially 3,465 lines / 104 functions. After extracting the generation builders it is 1501 lines; generation algorithms now live in focused modules. remaining world generation and bootstrap responsibilities are still large. | A change in one subsystem could affect unrelated gameplay systems. |
 | High | `player.gd` | 661 lines; movement, frame extraction, animation state, sprite presentation, shadow proxy and flashlight aiming live together. | Animation fixes can accidentally alter locomotion or light placement. |
 | High | `hud.gd` | 676 lines; builds every control and calls concrete `WorldController` and `PlayerController` methods directly. | UI and world implementation are coupled; replacing either side becomes expensive. |
 | High | Runtime smoke test | The test reads internal fields and calls private methods by string. | Renaming or moving implementation details requires broad test edits; some checks validate structure rather than rendered output. |
@@ -79,3 +79,13 @@ This is a substantial first refactoring pass, not a claim that every god object 
 Do not split a large script by merely moving functions into another file while passing the entire `WorldController` as an owner. That preserves the same coupling with a different filename. Extracted components should receive the smallest set of typed references or immutable configuration they need, own their own state, and communicate through explicit methods or signals.
 
 Refactor one subsystem at a time. After each extraction, run editor parsing, headless scene smoke tests and Android export. Visual rendering, lighting blend, thermal behaviour and sustained FPS still require a handset check; headless CI cannot certify those properties.
+
+
+## 2026-12-13 — Deterministic world-generation boundaries
+
+- `WorldGenerationPlan` owns pure deterministic road-segment, city-block, house-index, tree, streetlamp and coordinate-seed calculations. It does not reference the scene tree or the world composition root.
+- `WorldGenerationContext` provides typed access only to the scene root, surface library, static batcher, interaction service and loading-progress callback. It owns mesh/material registration, primitive reuse and generation metrics.
+- `TerrainBuilder`, `CityBlockBuilder`, `WorldBuildingFactory`, `VegetationBuilder`, `StreetFurnitureBuilder` and `StreetLightingBuilder` own their corresponding construction responsibilities.
+- Landmark creation remains behind explicit `Callable` ports supplied by the composition root. Builders do not hold a controller reference or use a dynamic world back-channel.
+- The composition root retains forwarding methods for existing scene/HUD contracts while the extracted modules own the spatial algorithms and geometry caches.
+

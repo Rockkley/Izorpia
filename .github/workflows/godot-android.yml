@@ -2,7 +2,7 @@ name: Godot Android prototype
 
 on:
   push:
-    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control]
+    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders]
     paths:
       - 'godot/**'
       - '.github/workflows/godot-android.yml'
@@ -90,6 +90,16 @@ jobs:
             exit 1
           fi
           grep -q 'WORLD_LOD_GLASSES_RUNTIME_OK' /tmp/godot-smoke-test.log
+
+      - name: Deterministic world generation plan smoke test
+        run: |
+          set -o pipefail
+          godot --headless --path godot --script res://tests/world_generation_determinism_smoke.gd 2>&1 | tee /tmp/godot-generation-test.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-generation-test.log; then
+            echo 'Deterministic world generation plan failed.'
+            exit 1
+          fi
+          grep -q 'WORLD_GENERATION_DETERMINISM_OK' /tmp/godot-generation-test.log
 
       - name: Generate Android debug signing key
         run: |

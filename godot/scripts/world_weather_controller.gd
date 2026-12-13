@@ -77,7 +77,7 @@ func get_snapshot() -> Dictionary:
     return {
         "mode": weather_mode,
         "rain_emitting": rain_active,
-        "rain_amount": rain_multimesh.visible_instance_count if is_instance_valid(rain_multimesh) else 0,
+        "rain_amount": rain_multimesh.visible_instance_count if rain_active and is_instance_valid(rain_multimesh) else 0,
         "puddles_visible": puddles_visible,
         "puddle_count": puddle_positions.size(),
         "wetness": wetness,
@@ -150,7 +150,9 @@ func _create_rain_field() -> void:
             rain_rng.randf_range(-RAIN_FIELD_RADIUS, RAIN_FIELD_RADIUS)
         )
         rain_multimesh.set_instance_transform(index, Transform3D(streak_basis, streak_position))
-    rain_multimesh.visible_instance_count = 0
+    # Keep a non-zero visible count even while the parent node is hidden in dry weather.
+    # A zero count prevents the Mobile MultiMesh buffer from being read back reliably.
+    rain_multimesh.visible_instance_count = 520
     rain_multimesh.custom_aabb = AABB(
         Vector3(-RAIN_FIELD_RADIUS - 2.0, -3.0, -RAIN_FIELD_RADIUS - 2.0),
         Vector3((RAIN_FIELD_RADIUS + 2.0) * 2.0, RAIN_FIELD_TOP + 8.0, (RAIN_FIELD_RADIUS + 2.0) * 2.0)
@@ -374,7 +376,7 @@ func _apply_weather_state() -> void:
             tint_color = Color(0.035, 0.055, 0.085, 0.20)
 
     if is_instance_valid(rain_instance) and rain_multimesh != null:
-        rain_multimesh.visible_instance_count = RAIN_MAX_COUNT if weather_mode == WEATHER_STORM else 520 if weather_mode == WEATHER_RAIN else 0
+        rain_multimesh.visible_instance_count = RAIN_MAX_COUNT if weather_mode == WEATHER_STORM else 520
         rain_instance.visible = rain_active
     rain_fall_speed = 23.0 if weather_mode == WEATHER_STORM else 17.0
     rain_wind = Vector3(-4.0, 0.0, -2.2) if weather_mode == WEATHER_STORM else Vector3(-1.4, 0.0, -0.8)

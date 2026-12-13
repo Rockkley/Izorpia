@@ -94,8 +94,8 @@ func get_puddle_positions() -> Array[Vector3]:
 
 
 func get_puddle_reveal_threshold(index: int) -> float:
-    var seed := sin(float(index) * 12.9898) * 43758.5453
-    var random_fraction := seed - floor(seed)
+    var seed_value: float = sin(float(index) * 12.9898) * 43758.5453
+    var random_fraction: float = seed_value - floor(seed_value)
     return lerpf(0.02, 0.48, random_fraction)
 
 

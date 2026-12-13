@@ -248,3 +248,13 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 - Exterior house walls use two-sided opaque material culling so incorrect face winding or mobile view-angle differences cannot expose a missing facade. Window panes are explicitly opaque and no room/interior meshes are authored.
 - Rain shader now uses derivative-based antialiasing and softer streak widths across three depth layers. Screen distortion/highlight strength is reduced so rain remains visible without the pixel-grid look.
 - Headless CI validates material policy and shader source structure; final facade visibility and rain appearance still need handset inspection.
+
+
+# Directional lighting and streamed world — 2026-12-13
+
+- Extracted `WorldChunkBuilder` and `WorldChunkStreamer` from the central controller. World roots and merged geometry batches are packed into 72 m spatial cells, validated by reload, then only camera-intersecting/near-player cells are kept instantiated. A 14 m unload hysteresis avoids chatter; at most two new chunks are instantiated per 0.2 s update to limit frame spikes.
+- The chunk build is two-phase: the complete source world remains visible while all chunk files are saved and verified. Only then are original roots released and visible chunks instantiated, avoiding an intermediate disappearing-city state.
+- Group memberships and interactive target references are explicitly made serializable. On reload, target NodePaths are resolved back to live nodes; collisions, interactions, lamps, signal phases and weather wetness are restored.
+- Day/night lighting now ranks actual streetlamp and traffic-signal point lights by camera visibility, forward alignment and distance. Only sources in the current view/short look-ahead cone can consume the Mobile local-light budget. Bulb emission and pooled ground glow remain, so the full city still reads as lit at night.
+- Temporary mesh and LOD caches are released after chunk scenes have been packed. Textures and the shared surface-library material cache remain available for consistent rendering/weather response.
+- Headless CI forces all chunks to remain loaded for existing gameplay assertions, then explicitly tests camera culling and restoration. Device GPU frame pacing, appearance at fast camera turns and memory reduction still require handset measurements.

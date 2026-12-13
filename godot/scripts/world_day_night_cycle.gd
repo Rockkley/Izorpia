@@ -16,6 +16,7 @@ var clock_hours := 9.0
 var daylight_level := 1.0
 
 var _player: PlayerController
+var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _world_environment: Environment
 var _sky_material: ShaderMaterial
@@ -25,6 +26,7 @@ var _accent_lights: Array[OmniLight3D] = []
 var _window_glow_materials: Array[StandardMaterial3D] = []
 var _sign_glow_materials: Array[StandardMaterial3D] = []
 var _lamp_glow_material: StandardMaterial3D
+var _lamp_glow_materials: Array[StandardMaterial3D] = []
 var _streetlamp_pool_material: ShaderMaterial
 var _traffic_signal_groups: Array[Dictionary] = []
 var _traffic_signal_clock := 0.0
@@ -57,6 +59,9 @@ func configure(
     _window_glow_materials = window_glow_materials
     _sign_glow_materials = sign_glow_materials
     _lamp_glow_material = lamp_glow_material
+    _lamp_glow_materials.clear()
+    if is_instance_valid(lamp_glow_material):
+        _lamp_glow_materials.append(lamp_glow_material)
     _streetlamp_pool_material = streetlamp_pool_material
     _traffic_signal_groups = traffic_signal_groups
     clock_hours = fposmod(initial_time_hours, 24.0)
@@ -97,6 +102,134 @@ func update_sun_shadow_transform() -> void:
     var angle := (clock_hours - 6.0) / 24.0 * TAU
     var elevation := sin(angle)
     _sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0.0)
+
+
+func set_camera_reference(target_camera: Camera3D) -> void:
+    _camera = target_camera
+    update_visual_state(0.0)
+
+
+func clear_streamed_world() -> void:
+    _lamps.clear()
+    _accent_lights.clear()
+    _traffic_signal_groups.clear()
+    _window_glow_materials.clear()
+    _sign_glow_materials.clear()
+    _lamp_glow_materials.clear()
+    if is_instance_valid(_lamp_glow_material):
+        _lamp_glow_materials.append(_lamp_glow_material)
+
+
+func register_streamed_root(chunk_root: Node3D) -> void:
+    if not is_instance_valid(chunk_root):
+        return
+    var nodes: Array[Node] = [chunk_root]
+    nodes.append_array(chunk_root.find_children("*", "", true, false))
+    for node in nodes:
+        if node is OmniLight3D:
+            var light := node as OmniLight3D
+            if light.is_in_group("world_street_lamp_light") and not _lamps.has(light):
+                _lamps.append(light)
+            elif light.is_in_group("world_accent_light") and not _accent_lights.has(light):
+                _accent_lights.append(light)
+        if node is MeshInstance3D:
+            var mesh_node := node as MeshInstance3D
+            var material := mesh_node.material_override as StandardMaterial3D
+            if material != null:
+                if (material.has_meta("world_window_glow_material") or mesh_node.is_in_group("world_window_glow_material")) and not _window_glow_materials.has(material):
+                    _window_glow_materials.append(material)
+                if (material.has_meta("world_sign_glow_material") or mesh_node.is_in_group("world_sign_glow_material")) and not _sign_glow_materials.has(material):
+                    _sign_glow_materials.append(material)
+                if (material.has_meta("world_lamp_glow_material") or mesh_node.is_in_group("world_lamp_glow_material")) and not _lamp_glow_materials.has(material):
+                    _lamp_glow_materials.append(material)
+        if node.is_in_group("traffic_signal_model"):
+            _register_traffic_signal(node as Node3D)
+
+
+func unregister_streamed_root(chunk_root: Node3D) -> void:
+    if not is_instance_valid(chunk_root):
+        return
+    var nodes: Array[Node] = [chunk_root]
+    nodes.append_array(chunk_root.find_children("*", "", true, false))
+    for node in nodes:
+        if node is OmniLight3D:
+            var light := node as OmniLight3D
+            _lamps.erase(light)
+            _accent_lights.erase(light)
+        if node is MeshInstance3D:
+            var material := (node as MeshInstance3D).material_override as StandardMaterial3D
+            if material != null:
+                _window_glow_materials.erase(material)
+                _sign_glow_materials.erase(material)
+                _lamp_glow_materials.erase(material)
+        if node.is_in_group("traffic_signal_model"):
+            _unregister_traffic_signal(node)
+
+
+func get_loaded_lamp_count() -> int:
+    return _lamps.size()
+
+
+func get_active_lamp_count() -> int:
+    var count := 0
+    for lamp in _lamps:
+        if is_instance_valid(lamp) and lamp.visible and lamp.light_energy > 0.01:
+            count += 1
+    return count
+
+
+func get_loaded_signal_count() -> int:
+    return _traffic_signal_groups.size()
+
+
+func _register_traffic_signal(signal_root: Node3D) -> void:
+    if not is_instance_valid(signal_root):
+        return
+    for existing in _traffic_signal_groups:
+        if existing.get("root") == signal_root:
+            return
+    var red_bulb := signal_root.get_node_or_null("RedSignalLens") as MeshInstance3D
+    var amber_bulb := signal_root.get_node_or_null("AmberSignalLens") as MeshInstance3D
+    var green_bulb := signal_root.get_node_or_null("GreenSignalLens") as MeshInstance3D
+    var point_light := signal_root.get_node_or_null("SignalPointLight") as OmniLight3D
+    if red_bulb == null or amber_bulb == null or green_bulb == null or point_light == null:
+        return
+    var red_material := red_bulb.material_override as StandardMaterial3D
+    var amber_material := amber_bulb.material_override as StandardMaterial3D
+    var green_material := green_bulb.material_override as StandardMaterial3D
+    if red_material == null or amber_material == null or green_material == null:
+        return
+    _traffic_signal_groups.append({
+        "root": signal_root,
+        "red_material": red_material,
+        "amber_material": amber_material,
+        "green_material": green_material,
+        "bulbs": [red_bulb, amber_bulb, green_bulb],
+        "point_light": point_light,
+        "position": signal_root.global_position,
+        "phase_offset": float(signal_root.get_meta("signal_phase_offset", 0.0))
+    })
+
+
+func _unregister_traffic_signal(signal_root: Node) -> void:
+    for index in range(_traffic_signal_groups.size() - 1, -1, -1):
+        if _traffic_signal_groups[index].get("root") == signal_root:
+            _traffic_signal_groups.remove_at(index)
+
+
+func _is_in_camera_view(position: Vector3) -> bool:
+    if not is_instance_valid(_camera):
+        return true
+    if _camera.is_position_in_frustum(position):
+        return true
+    # A narrow forward look-ahead cone reduces flicker during a camera turn.
+    var camera_forward := -_camera.global_transform.basis.z
+    camera_forward.y = 0.0
+    var to_light := position - _camera.global_position
+    to_light.y = 0.0
+    if camera_forward.length_squared() < 0.001 or to_light.length_squared() < 0.001:
+        return false
+    return camera_forward.normalized().dot(to_light.normalized()) >= 0.42 and to_light.length() <= 72.0
 
 
 func update_visual_state(delta: float) -> void:
@@ -152,11 +285,23 @@ func update_visual_state(delta: float) -> void:
 
     var ranked_lamps: Array[Dictionary] = []
     for lamp in _lamps:
-        if is_instance_valid(lamp):
-            ranked_lamps.append({
-                "light": lamp,
-                "distance": lamp.global_position.distance_to(_player.global_position)
-            })
+        if not is_instance_valid(lamp) or not _is_in_camera_view(lamp.global_position):
+            continue
+        var distance_to_camera := lamp.global_position.distance_to(
+            _camera.global_position if is_instance_valid(_camera) else _player.global_position
+        )
+        var alignment_penalty := 0.0
+        if is_instance_valid(_camera):
+            var camera_forward := -_camera.global_transform.basis.z
+            var to_light := lamp.global_position - _camera.global_position
+            if camera_forward.length_squared() > 0.001 and to_light.length_squared() > 0.001:
+                alignment_penalty = (1.0 - clampf(
+                    camera_forward.normalized().dot(to_light.normalized()), -1.0, 1.0
+                )) * 22.0
+        ranked_lamps.append({
+            "light": lamp,
+            "distance": distance_to_camera + alignment_penalty
+        })
     ranked_lamps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
         return float(a["distance"]) < float(b["distance"])
     )
@@ -170,10 +315,12 @@ func update_visual_state(delta: float) -> void:
 
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:
-        if is_instance_valid(light):
+        if is_instance_valid(light) and _is_in_camera_view(light.global_position):
             ranked_accents.append({
                 "light": light,
-                "distance": light.global_position.distance_to(_player.global_position)
+                "distance": light.global_position.distance_to(
+                    _camera.global_position if is_instance_valid(_camera) else _player.global_position
+                )
             })
     ranked_accents.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
         return float(a["distance"]) < float(b["distance"])
@@ -185,7 +332,10 @@ func update_visual_state(delta: float) -> void:
         light.visible = accent_is_active
         light.light_energy = source_energy * night if accent_is_active else 0.0
 
-    if _lamp_glow_material != null:
+    for material in _lamp_glow_materials:
+        if is_instance_valid(material):
+            material.emission_energy_multiplier = night * 3.8
+    if is_instance_valid(_lamp_glow_material) and not _lamp_glow_materials.has(_lamp_glow_material):
         _lamp_glow_material.emission_energy_multiplier = night * 3.8
     if _streetlamp_pool_material != null:
         _streetlamp_pool_material.set_shader_parameter("night_amount", night)
@@ -246,9 +396,14 @@ func _update_traffic_signals(delta: float, night: float) -> void:
     var ranked_signals: Array[Dictionary] = []
     for group in _traffic_signal_groups:
         var signal_position: Vector3 = group["position"]
+        var signal_light := group.get("point_light") as OmniLight3D
+        if not is_instance_valid(signal_light) or not _is_in_camera_view(signal_light.global_position):
+            continue
         ranked_signals.append({
             "group": group,
-            "distance": signal_position.distance_to(_player.global_position)
+            "distance": signal_position.distance_to(
+                _camera.global_position if is_instance_valid(_camera) else _player.global_position
+            )
         })
     ranked_signals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
         return float(a["distance"]) < float(b["distance"])

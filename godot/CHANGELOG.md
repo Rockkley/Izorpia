@@ -1,3 +1,11 @@
+## 2026-12-13 — Camera-directed lights and real chunk streaming
+
+- Split the merged world into 72 m cached scene chunks. Chunks are loaded when their conservative bounds intersect the camera view (or the close gameplay safety radius), and unloaded beyond the view/range with a short hysteresis margin.
+- Chunks are save/load verified before the original world is released. Off-screen chunks are re-instantiated from their packed scene when they return to view; interaction target links, collision shapes, node groups, lights and signal phases are restored.
+- Streetlamp and traffic-signal point lights are selected from camera-visible sources, ranked by camera distance/alignment and kept inside the Mobile local-light budget. Lamp bulbs and ground-light pools retain their shared visual response.
+- Clear temporary mesh/LOD caches after chunk serialization. Reapply current rain wetness to newly loaded road/paving batches.
+- Expanded runtime coverage for chunk save/load, off-screen unload/reload, light selection and smooth rain shader antialiasing.
+
 ## 2026-12-13 — Opaque house facades and anti-aliased rain
 
 - Made structural house walls two-sided opaque surfaces so mobile winding/oblique views cannot cull an exterior wall. Windows are explicitly opaque, with no interior geometry or transparent view into the house.

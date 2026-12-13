@@ -2,6 +2,7 @@ class_name WorldController
 extends Node3D
 
 const HOUSE_MESH_FACTORY = preload("res://scripts/house_mesh_factory.gd")
+const WorldChunkStreamerScript = preload("res://scripts/world_chunk_streamer.gd")
 const CITY_LIMIT := 148.0
 const DEFAULT_VISIBILITY_DISTANCE := 160.0
 const MIN_VISIBILITY_DISTANCE := 80.0
@@ -23,6 +24,7 @@ var visibility_distance := DEFAULT_VISIBILITY_DISTANCE
 var camera_rig: WorldCameraRig
 var interaction_service: WorldInteractionService
 var static_geometry_batcher: StaticGeometryBatcher
+var world_chunk_streamer: Node
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
@@ -227,6 +229,8 @@ func _ready() -> void:
     var remaining_static_groups: Dictionary = await _combine_static_geometry()
 
     _make_camera()
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.set_camera_reference(camera)
     _create_post_processing()
 
     var weather_script := load("res://scripts/world_weather_controller.gd") as Script
@@ -265,6 +269,8 @@ func _ready() -> void:
     })
     if not remaining_static_groups.is_empty():
         call_deferred("_finish_remaining_static_geometry", remaining_static_groups)
+    else:
+        call_deferred("_start_world_chunk_streaming")
 
 func _set_loading_progress(message: String, progress: float) -> void:
     if is_instance_valid(loading_hud):
@@ -380,6 +386,8 @@ func _process(delta: float) -> void:
         day_night_cycle.tick(delta)
     if is_instance_valid(camera_rig):
         camera_rig.tick(delta)
+    if is_instance_valid(world_chunk_streamer):
+        world_chunk_streamer.call("tick", delta)
     _apply_flashlight_pitch_adjustment()
     _update_distant_skyline()
     if is_instance_valid(interaction_service):
@@ -591,6 +599,8 @@ func set_visibility_distance(value: float) -> void:
     visibility_distance = clampf(stepped_value, MIN_VISIBILITY_DISTANCE, MAX_VISIBILITY_DISTANCE)
     if is_instance_valid(camera):
         camera.far = visibility_distance
+    if is_instance_valid(world_chunk_streamer):
+        world_chunk_streamer.call("set_visibility_distance", visibility_distance)
     _update_distant_skyline_visibility()
     if is_instance_valid(post_effect_material):
         _update_post_process_parameters(0.016)
@@ -1084,6 +1094,7 @@ func _add_city_house(position_2d: Vector2, index: int) -> void:
 func _build_church(center: Vector2) -> void:
     var root := Node3D.new()
     root.name = "OldChurch"
+    root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
     var stone := _mat(Color("#c1b79f"), 0.9)
@@ -1424,6 +1435,7 @@ func _build_parked_vehicle(parent: Node3D, position: Vector3, body_color: Color,
 func _build_market(center: Vector2) -> void:
     var root := Node3D.new()
     root.name = "MarketSquare"
+    root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
     add_child(root)
     var wall := _surface_mat(Color("#bca27c"), 0.9, "plaster")
@@ -1733,6 +1745,7 @@ func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
     material.metallic = 0.04
     material.cull_mode = BaseMaterial3D.CULL_DISABLED
     material.set_meta("house_window_opaque", true)
+    material.set_meta("world_window_glow_material", true)
     material.emission_enabled = true
     material.emission = glow_color
     material.emission_energy_multiplier = 0.95
@@ -1746,6 +1759,7 @@ func _get_sign_glow_material(glow_color: Color) -> StandardMaterial3D:
     if _sign_material_cache.has(key):
         return _sign_material_cache[key] as StandardMaterial3D
     var material := (_mat(Color("#d8c49a"), 0.82) as StandardMaterial3D).duplicate() as StandardMaterial3D
+    material.set_meta("world_sign_glow_material", true)
     material.emission_enabled = true
     material.emission = glow_color
     material.emission_energy_multiplier = 0.95
@@ -1770,6 +1784,7 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
         night_energy: float, light_range: float) -> void:
     var light := OmniLight3D.new()
     light.name = "WindowOrSignLight"
+    light.add_to_group("world_accent_light")
     light.position = local_position
     light.light_color = color
     light.light_energy = 0.0
@@ -2047,6 +2062,7 @@ func _make_lamps() -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
     var metal_edge := _mat(Color("#66706a"), 0.50, 0.45)
     var glass := _mat(Color("#f1c987"), 0.26)
+    glass.set_meta("world_lamp_glow_material", true)
     glass.emission_enabled = true
     glass.emission = Color("#ffbf70")
     glass.emission_energy_multiplier = 1.35
@@ -2066,6 +2082,7 @@ func _make_lamps() -> void:
         var p: Vector2 = spec["position"]
         var post := Node3D.new()
         post.name = "DetailedStreetLamp_%02d" % i
+        post.add_to_group("world_streamable_root")
         post.position = Vector3(p.x, 0.0, p.y)
         post.rotation.y = float(spec["yaw"])
         add_child(post)
@@ -2150,6 +2167,8 @@ func _make_lamps() -> void:
 
         var light := OmniLight3D.new()
         light.position = Vector3(0.64, 3.02, 0.0)
+        light.name = "StreetLampPointLight"
+        light.add_to_group("world_street_lamp_light")
         light.light_color = Color("#ffd19a")
         light.light_energy = 0.0
         light.visible = false
@@ -2268,6 +2287,7 @@ func _make_traffic_lights() -> void:
                         face_yaw = 0.0 if sz < 0.0 else PI
                         phase_offset = 9.0
                     root.rotation.y = face_yaw
+                    root.set_meta("signal_phase_offset", phase_offset)
                     add_child(root)
 
                     var base := CylinderMesh.new()
@@ -2316,6 +2336,8 @@ func _make_traffic_lights() -> void:
                         )
 
                     var point_light := OmniLight3D.new()
+                    point_light.name = "SignalPointLight"
+                    point_light.add_to_group("world_traffic_signal_light")
                     point_light.position = Vector3(0, 2.72, -0.42)
                     point_light.light_cull_mask = 1
                     point_light.light_energy = 0.0
@@ -2375,6 +2397,7 @@ func _make_signal_bulb(parent: Node3D, position: Vector3,
 func _make_noticeboard(world_position: Vector3) -> void:
     var board := Node3D.new()
     board.name = "ParkNoticeboard"
+    board.add_to_group("world_streamable_root")
     board.position = world_position
     _register_level_prop(board, Vector2(1.82, 0.42), "park")
     add_child(board)
@@ -2999,6 +3022,13 @@ func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_na
     instance.layers = 1
     instance.position = pos
     instance.material_override = material
+    if material is StandardMaterial3D:
+        if material.has_meta("world_window_glow_material"):
+            instance.add_to_group("world_window_glow_material")
+        if material.has_meta("world_sign_glow_material"):
+            instance.add_to_group("world_sign_glow_material")
+        if material.has_meta("world_lamp_glow_material"):
+            instance.add_to_group("world_lamp_glow_material")
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     instance.add_to_group("world_source_geometry")
     if node_name == "Branch" or node_name == "LeafCluster":
@@ -3076,3 +3106,21 @@ func _combine_static_geometry() -> Dictionary:
 func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
     if is_instance_valid(static_geometry_batcher):
         await static_geometry_batcher.finish_remaining(remaining_groups)
+    _start_world_chunk_streaming()
+
+
+func _start_world_chunk_streaming() -> void:
+    if is_instance_valid(world_chunk_streamer) or not is_instance_valid(static_geometry_batcher):
+        return
+    world_chunk_streamer = WorldChunkStreamerScript.new()
+    world_chunk_streamer.name = "WorldChunkStreamer"
+    add_child(world_chunk_streamer)
+    world_chunk_streamer.call("configure", player, camera, day_night_cycle, visibility_distance)
+    world_chunk_streamer.call_deferred("build_from_world", self, static_geometry_batcher)
+
+
+func _release_world_build_caches() -> void:
+    for cache in [_primitive_mesh_cache, _window_material_cache, _sign_material_cache, _sconce_material_cache]:
+        cache.clear()
+    for references in [window_glow_materials, sign_glow_materials, lamps, accent_lights, traffic_signal_groups]:
+        references.clear()

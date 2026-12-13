@@ -126,12 +126,12 @@ func _create_weather_tint() -> void:
 
 func _create_rain_field() -> void:
     var rain_mesh := QuadMesh.new()
-    rain_mesh.size = Vector2(0.034, 0.62)
+    rain_mesh.size = Vector2(0.052, 0.88)
     var rain_material := StandardMaterial3D.new()
     rain_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     rain_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     rain_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-    rain_material.albedo_color = Color(0.76, 0.88, 1.0, 0.92)
+    rain_material.albedo_color = Color(0.88, 0.94, 1.0, 1.0)
     rain_material.no_depth_test = true
     rain_mesh.material = rain_material
 
@@ -190,11 +190,13 @@ func _get_rain_probe_position(index: int) -> Vector3:
 
 
 func _advance_rain_field(delta: float) -> void:
-    if not is_instance_valid(rain_instance) or not rain_instance.visible:
+    if not is_instance_valid(rain_instance) or not rain_instance.visible or rain_multimesh == null:
         return
-    if not is_instance_valid(player) or rain_multimesh == null:
-        return
-    rain_instance.global_position = player.global_position
+    # Particle simulation must not depend on the player reference being valid.
+    # The renderer follows the player when available; streaks still animate if
+    # the player node is temporarily unavailable during scene transitions.
+    if is_instance_valid(player):
+        rain_instance.global_position = player.global_position
     var frame_delta := clampf(delta, 0.0, 0.05)
     var visible_count := rain_multimesh.visible_instance_count
     for index in range(visible_count):

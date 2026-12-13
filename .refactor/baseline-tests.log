@@ -2,47 +2,18 @@ BASELINE TEST REPORT
 ====================
 
 Repository: Rockkley/Izorpia
-Baseline commit: 19dbff0940672896be9bdea2ad51a06822c7ff65
-Baseline branch: baseline/izorpia-best-1.12.2
-Workflow run: https://github.com/Rockkley/Izorpia/actions/runs/48998382152
-Run ID: 48998382152
-Workflow: Godot Android prototype
-Final status: completed / success
-Head SHA verified: 19dbff0940672896be9bdea2ad51a06822c7ff65
+Baseline code commit: 839e2d621e4914778d87306283af043be44a3ab8
+Baseline branch: refactor/06-directional-lighting-world-streaming-v2
+Status: NOT RUN — the GitHub Actions workflow has no run for this exact HEAD.
 
-CI steps (all successful):
-- Checkout
-- Restore original player sprite sheets
-- Set up Java 17
-- Set up Android SDK 35 / build-tools 35.0.0 / NDK 23.2.8568313
-- Set up Gradle 8.7
-- Download Godot 4.4.1
-- Configure Godot Android SDK
-- Validate Godot project and scripts
-- Runtime mesh LOD generation smoke test
-- Full-world LOD and glasses runtime smoke test
-- Generate Android debug signing key
-- Export Android APK
-- Upload Godot APK
+Reference result only (not accepted as this baseline):
+- Commit: 578003fb08e27b9f714ea20be6527367115408e4
+- Workflow run: https://github.com/Rockkley/Izorpia/actions/runs/49138103161
+- Result: Godot validation, LOD smoke, runtime smoke and Android ARM64 export passed.
 
-Test result:
-- Godot editor/script validation: PASS
-- Runtime mesh LOD smoke test: PASS
-- Full-world runtime smoke test: PASS
-- Android ARM64 debug export: PASS
-- APK artifact upload: PASS
+The current HEAD 839e2d621e4914778d87306283af043be44a3ab8 has not been validated.
+A push to a new branch does not trigger the workflow because its branch allowlist and path
+filters are restrictive; the connector exposes only GET for the workflow API and cannot
+invoke workflow_dispatch. Do not treat the reference result as a passing baseline.
 
-Environment / reproducibility:
-- Godot: 4.4.1-stable
-- JDK: 17
-- Android platform: 35
-- Android build-tools: 35.0.0
-- Android NDK: 23.2.8568313
-- Gradle: 8.7
-- Target architecture: arm64-v8a
-
-Git state note:
-The baseline is an immutable Git commit referenced by baseline/izorpia-best-1.12.2. GitHub's repository/commit API exposes the committed tree but not a local working directory, so a local git status command was not executed. No changes are included in the baseline commit beyond its recorded commit tree.
-
-Test-log provenance:
-This report records the successful GitHub Actions step results for the exact baseline head SHA. Raw CI output remains available from the linked workflow run.
+Local git status and local tag creation are unavailable through the GitHub-only connector.

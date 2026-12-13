@@ -1,10 +1,10 @@
 {
-  "schema_version": 1,
-  "generated_at_utc": "2026-12-12T23:36:00Z",
+  "schema_version": 2,
+  "generated_at_utc": "2026-12-13T18:00:00Z",
   "repository": "Rockkley/Izorpia",
-  "baseline_commit": "19dbff0940672896be9bdea2ad51a06822c7ff65",
-  "baseline_branch": "baseline/izorpia-best-1.12.2",
-  "note": "SHA-256 computed over complete file bytes returned by GitHub Contents API (base64 decoded before hashing). Git blob SHA-1 is recorded as cross-reference.",
+  "baseline_commit": "839e2d621e4914778d87306283af043be44a3ab8",
+  "baseline_branch": "refactor/06-directional-lighting-world-streaming-v2",
+  "manifest_scope": "SHA-256 over raw bytes of every tracked application/source file at baseline commit. The four .refactor evidence files are excluded to avoid self-referential hashes.",
   "files": [
     {
       "path": ".github/workflows/android-apk.yml",
@@ -15,9 +15,9 @@
     },
     {
       "path": ".github/workflows/godot-android.yml",
-      "size": 4859,
-      "sha256": "344d1ff9233ccb30cc70d8c41e41ffa42b473bf4434595695cbf7e5ec323b032",
-      "git_blob_sha": "0fe408b320fa3eedb898b0eb3d5c94355a9e96b2",
+      "size": 4891,
+      "sha256": "4c645cec6d5e05140b196d9bda80d333fcd678cc5050a03f0bc0e9a349f900f1",
+      "git_blob_sha": "4cb2a1942ecf1ffb97d137b7009176d3ae2fb720",
       "language": "yaml"
     },
     {
@@ -28,17 +28,17 @@
       "language": "yaml"
     },
     {
-      "path": "README.md",
-      "size": 519,
-      "sha256": "edc95a705809bf864393f20caa60b9c9cd5f0777bc76869e4d4b847a3a33afa5",
-      "git_blob_sha": "ed53145ffb84a30ab31c0b7c1f03ab5c7196fbe5",
-      "language": "markdown"
-    },
-    {
       "path": "build.gradle",
       "size": 73,
       "sha256": "36d655a9067d39892bba80896925f12e70f6b0d7481fe914ec6a61bbbde967cb",
       "git_blob_sha": "50699b6fb5dc3fdce34e41e3f3ff327ff4e22964",
+      "language": "gradle"
+    },
+    {
+      "path": "game/build.gradle",
+      "size": 405,
+      "sha256": "e203d2c30da54455f9ae8ed621fbf66fb257e5c92cfb434d94311e3e0965dba0",
+      "git_blob_sha": "1f1c84463dddca4a6f9b7d6c5825275ac5c7d865",
       "language": "gradle"
     },
     {
@@ -54,13 +54,6 @@
       "sha256": "177e4b5b45f2bc6923af69823adb6ecae118dd7c1edda93ad46ba792a667b82e",
       "git_blob_sha": "88c3ada477fe9fdc255aee94870d97fa07bdeb1f",
       "language": "markdown"
-    },
-    {
-      "path": "game/build.gradle",
-      "size": 405,
-      "sha256": "e203d2c30da54455f9ae8ed621fbf66fb257e5c92cfb434d94311e3e0965dba0",
-      "git_blob_sha": "1f1c84463dddca4a6f9b7d6c5825275ac5c7d865",
-      "language": "gradle"
     },
     {
       "path": "game/src/main/AndroidManifest.xml",
@@ -108,7 +101,7 @@
       "path": "game/src/main/assets/characters/turn_back_walk_12.png",
       "size": 770236,
       "sha256": "ad44baa5751cde79e63280b2013ce22c8fd7359e7f5eff940e238ad8d666fc27",
-      "git_blob_sha": "e0d9c38db6b1e78100380ce46dc5e89db7a119",
+      "git_blob_sha": "e0d9c38db6b1e78100380ce46dc5e89dbeb7a119",
       "language": "png"
     },
     {
@@ -203,39 +196,18 @@
       "language": "markdown"
     },
     {
-      "path": "godot/CHANGELOG.md",
-      "size": 42360,
-      "sha256": "8dbeb281e9f5cf8e58280d60680030023b1499bbf28b91286e77e4fe77727392",
-      "git_blob_sha": "795293fd906010cf4228f70949e8b62693dc4f62",
-      "language": "markdown"
-    },
-    {
-      "path": "godot/LEVEL_DESIGN.md",
-      "size": 35609,
-      "sha256": "46595274ada141bead8b7b188dfc961e3f18bda685f96b0a81244d40bf6a0c82",
-      "git_blob_sha": "82b160894b39784c552fa6ebf1fd6e240016afce",
-      "language": "markdown"
-    },
-    {
-      "path": "godot/QUALITY_AUDIT.md",
-      "size": 28435,
-      "sha256": "6eb93fe1af23600d3e526b2ae87f335cc5b6039be8000a8d0ee4a29a8aab5421",
-      "git_blob_sha": "33e26be06db4ccb17b8f97ea2172c0e0a70ef513",
-      "language": "markdown"
-    },
-    {
-      "path": "godot/README.md",
-      "size": 3542,
-      "sha256": "030eed57a59a876ac300544601cf1797b546a4ce793b028fcbf5701062a29146",
-      "git_blob_sha": "e9b45c0db5e8b24a31c13da1e8163d2b8e9a0039",
-      "language": "markdown"
-    },
-    {
       "path": "godot/assets/textures/world_surface_atlas.png",
       "size": 13530,
       "sha256": "070c8bf9b2d88a262f7d3f2c3b171334c83f8adbb7deee62409d21647daa5984",
       "git_blob_sha": "3a23df5edbc6a132bc6b680da90ffb91d6c9dd29",
       "language": "png"
+    },
+    {
+      "path": "godot/CHANGELOG.md",
+      "size": 49272,
+      "sha256": "ca983ed7e94360e415932fb5792252752a41832463585bfd878446cd009d6c63",
+      "git_blob_sha": "bb8d7432615030b84148a2a0377a92f6505230a3",
+      "language": "markdown"
     },
     {
       "path": "godot/export_presets.cfg",
@@ -245,11 +217,32 @@
       "language": "config"
     },
     {
+      "path": "godot/LEVEL_DESIGN.md",
+      "size": 36356,
+      "sha256": "462a27bf487ac4e2f630ab7205cbdc313853eb2792acb150ddddfebf3ce6198f",
+      "git_blob_sha": "f3f3cdc06458ddb4141ecee0252bded9e2045229",
+      "language": "markdown"
+    },
+    {
       "path": "godot/project.godot",
       "size": 739,
       "sha256": "286cb6371bae08c204ee47b115e95251743f38891a5ae08cf0679d7540338658",
       "git_blob_sha": "c000b5d47743bc321ad9c6c203b2a226ab3fc352",
       "language": "config"
+    },
+    {
+      "path": "godot/QUALITY_AUDIT.md",
+      "size": 34702,
+      "sha256": "e4bf709d1b00b18eb92c1a232108f152bbd490f61c50f1821c49a7e1e788261a",
+      "git_blob_sha": "6cc72b1ed5203e3f0a35ac9dd54faac12e7d164f",
+      "language": "markdown"
+    },
+    {
+      "path": "godot/README.md",
+      "size": 3542,
+      "sha256": "030eed57a59a876ac300544601cf1797b546a4ce793b028fcbf5701062a29146",
+      "git_blob_sha": "e9b45c0db5e8b24a31c13da1e8163d2b8e9a0039",
+      "language": "markdown"
     },
     {
       "path": "godot/scenes/main.tscn",
@@ -273,10 +266,17 @@
       "language": "gdscript"
     },
     {
+      "path": "godot/scripts/house_mesh_factory.gd",
+      "size": 4889,
+      "sha256": "49a4365926d6b540b3c88a858589ca6ef9f4f0c482d0c88b32f428db393e092c",
+      "git_blob_sha": "f381a16dcb0bb823d6118f84894095d3bcc4c5d0",
+      "language": "gdscript"
+    },
+    {
       "path": "godot/scripts/hud.gd",
-      "size": 29053,
-      "sha256": "b6d452cd3ae5d7b40f58afa7b5f6de864ec81a2a0d5b4db65212d88f439805aa",
-      "git_blob_sha": "eb5127f61d275a4b4a3117cebe6771e7d0d2fdde",
+      "size": 34960,
+      "sha256": "0f3823de8826777633675a608ee0c2a6b1b18a56aef80fca347191e946060627",
+      "git_blob_sha": "88801d588524c1f29a08cb050fa48798c46ee115",
       "language": "gdscript"
     },
     {
@@ -287,17 +287,17 @@
       "language": "gdscript"
     },
     {
-      "path": "godot/scripts/static_geometry_batcher.gd",
-      "size": 11336,
-      "sha256": "8dc018b44f653726c6208cb3f16a0b8208e7ca983049aaf15d79170f3a3bdb0e",
-      "git_blob_sha": "d8829c5157bec5d0fd11ab2903afe5ca1ca82689",
+      "path": "godot/scripts/rain_screen_overlay.gd",
+      "size": 1645,
+      "sha256": "5fc8dd503ae10bc689ce1967383b4b085a70200fa201de7c18635a7f11c467ed",
+      "git_blob_sha": "2efc08eae0cc2c808662886f5030303f0c1e5e24",
       "language": "gdscript"
     },
     {
-      "path": "godot/scripts/world.gd",
-      "size": 143581,
-      "sha256": "78698e4e0718d742d6e914e52da2d2cc194760939b1d4aba84f45999562bbf53",
-      "git_blob_sha": "74f592fc8afd9304a54db9cf2c182f27b3a606b5",
+      "path": "godot/scripts/static_geometry_batcher.gd",
+      "size": 11527,
+      "sha256": "72acb839a49c978f018395c5b5aeddb278259ab0eac88c031354791727da7110",
+      "git_blob_sha": "c7b1fe258e059176de33f51cc16bd5018ac4b3c8",
       "language": "gdscript"
     },
     {
@@ -308,10 +308,24 @@
       "language": "gdscript"
     },
     {
+      "path": "godot/scripts/world_chunk_builder.gd",
+      "size": 2896,
+      "sha256": "caf913ed4d5262bbb0e735a562eea99ef9df8632ae3f00e27190a2aeedbe5408",
+      "git_blob_sha": "868784cc600b5177b1427792fda0c80027628f22",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_chunk_streamer.gd",
+      "size": 16892,
+      "sha256": "f1a117f14b2fd05162f238e0f97358b2df0d38a03c21ae606336fd81fad3be7c",
+      "git_blob_sha": "252fed5339d9018299b1024e56ac82b2d0388076",
+      "language": "gdscript"
+    },
+    {
       "path": "godot/scripts/world_day_night_cycle.gd",
-      "size": 12334,
-      "sha256": "72c532382881ccc955e538e07a219716705405243b87fac3d9ed53b66e48b551",
-      "git_blob_sha": "96e08f4b46112f93958063311a053960a62e2d1f",
+      "size": 18727,
+      "sha256": "6fec8a71c065103c3eda2f2f695ab89bd612186465049b900403838e1a29e607",
+      "git_blob_sha": "25032cb707375589100b7100a6fa20267a88f9b0",
       "language": "gdscript"
     },
     {
@@ -322,11 +336,39 @@
       "language": "gdscript"
     },
     {
-      "path": "godot/scripts/world_surface_library.gd",
-      "size": 14268,
-      "sha256": "644d87cf82d52a6b19f70e1e0ff25846e82357a10e75e592cfc2d2ec8e2f12a3",
-      "git_blob_sha": "190ad47f7e28b9ef0a9c0f9b8cff1afefbc41239",
+      "path": "godot/scripts/world_map_overlay.gd",
+      "size": 5463,
+      "sha256": "6fb3b8f1fd772d4f741726b898bc7264f83c093606418f68bdf652b171ebef6e",
+      "git_blob_sha": "708326da92697dc06373b3f51fa5775396593e48",
       "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_surface_library.gd",
+      "size": 15323,
+      "sha256": "8cc4efa1b2466f4fe4c55939937ec87b0b85e81c254110537e9eff88e8a7a1fc",
+      "git_blob_sha": "03e368798312c8b13e7b8ae1324c15f889da2e85",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_weather_controller.gd",
+      "size": 20133,
+      "sha256": "364d25e6d182cf8afdf6d8c0cc0a1f969d1eadecc5897d0dfffd36b990ef9371",
+      "git_blob_sha": "40e7904bd815b5b52952e8621dd821c81e6db11b",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world.gd",
+      "size": 152999,
+      "sha256": "854fccc34054c206a49c483d264a371fc8c1f9f08d304c624f6ee1d2edb1442c",
+      "git_blob_sha": "469eb59f60bfceadce012beaa53ca54de6c206d2",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/shaders/rain_effect.gdshader",
+      "size": 2918,
+      "sha256": "abafe49694ea48e4c9de1999a613e29b298f1ff50899be6d05f8126145c63d27",
+      "git_blob_sha": "cc95158b974a8533f1fc988114824d33069bd385",
+      "language": "gdshader"
     },
     {
       "path": "godot/tests/mesh_lod_smoke.gd",
@@ -337,9 +379,9 @@
     },
     {
       "path": "godot/tests/runtime_scene_smoke.gd",
-      "size": 59899,
-      "sha256": "5a06c1b7c96d827d8c3329adbceb3cb9e1ee3162e6bce66cda23a28bc3fe1d82",
-      "git_blob_sha": "928a61026d8415744a5d50c0879ba0ad28f90e13",
+      "size": 82159,
+      "sha256": "77acfcbe959b98c2bbb1b95427a938178c07ecd71d04edccd6314ac9c8f46535",
+      "git_blob_sha": "4dffa62845db9cad97aff5fc14d3e2074c58ec29",
       "language": "gdscript"
     },
     {
@@ -350,6 +392,13 @@
       "language": "properties"
     },
     {
+      "path": "README.md",
+      "size": 519,
+      "sha256": "edc95a705809bf864393f20caa60b9c9cd5f0777bc76869e4d4b847a3a33afa5",
+      "git_blob_sha": "ed53145ffb84a30ab31c0b7c1f03ab5c7196fbe5",
+      "language": "markdown"
+    },
+    {
       "path": "settings.gradle",
       "size": 331,
       "sha256": "0e7375292e2cd0f7f6f4671980e19f7c4a3c19f961627dd2548c4f4233178aac",
@@ -357,14 +406,74 @@
       "language": "gradle"
     }
   ],
-  "dependencies": {
-    "godot": "4.4.1-stable",
-    "android_sdk_platform": "35",
-    "android_build_tools": "35.0.0",
-    "android_ndk": "23.2.8568313",
-    "jdk": "17",
-    "gradle": "8.7",
-    "lockfiles_found": [],
-    "note": "No Gradle dependency lockfile is present. Versions are pinned in .github/workflows/godot-android.yml."
-  }
+  "scope_lock": {
+    "mutable_code_paths": [
+      "godot/scripts/world_chunk_builder.gd",
+      "godot/scripts/world_chunk_streamer.gd",
+      "godot/scripts/world_day_night_cycle.gd",
+      "godot/tests/runtime_scene_smoke.gd"
+    ],
+    "mutable_baseline_evidence_paths": [
+      ".refactor/baseline-manifest.json",
+      ".refactor/baseline-tests.log",
+      ".refactor/baseline-api.json",
+      ".refactor/baseline-artifacts.json"
+    ],
+    "frozen_paths": [
+      ".github/workflows/android-apk.yml",
+      ".github/workflows/godot-android.yml",
+      ".github/workflows/verify-android.yml",
+      "README.md",
+      "build.gradle",
+      "game/CHANGELOG.md",
+      "game/README_BUILD.md",
+      "game/build.gradle",
+      "game/src/main/AndroidManifest.xml",
+      "game/src/main/assets/characters/human_iso_walk_8dir.png",
+      "game/src/main/assets/characters/run_away_24.png",
+      "game/src/main/assets/characters/run_toward_24.png",
+      "game/src/main/assets/characters/turn_180_12.png",
+      "game/src/main/assets/characters/turn_back_run_12.png",
+      "game/src/main/assets/characters/turn_back_walk_12.png",
+      "game/src/main/assets/characters/turn_forward_run_12_alpha.png",
+      "game/src/main/assets/characters/turn_forward_walk_12.png",
+      "game/src/main/assets/characters/turn_run_12.png",
+      "game/src/main/assets/characters/turn_run_toward_12.png",
+      "game/src/main/assets/characters/turn_walk_12.png",
+      "game/src/main/assets/characters/turn_walk_toward_12.png",
+      "game/src/main/assets/characters/walk_away_24.png",
+      "game/src/main/assets/characters/walk_toward_24.png",
+      "game/src/main/java/com/codex/isogrind/IsometricGLSurfaceView.java",
+      "game/src/main/java/com/codex/isogrind/MainActivity.java",
+      "game/src/main/res/drawable/ic_launcher.xml",
+      "game/src/main/res/values/strings.xml",
+      "godot/ARCHITECTURE_AUDIT.md",
+      "godot/CHANGELOG.md",
+      "godot/LEVEL_DESIGN.md",
+      "godot/QUALITY_AUDIT.md",
+      "godot/README.md",
+      "godot/assets/textures/world_surface_atlas.png",
+      "godot/export_presets.cfg",
+      "godot/project.godot",
+      "godot/scenes/main.tscn",
+      "godot/scripts/diagnostics.gd",
+      "godot/scripts/distant_city_panorama.gd",
+      "godot/scripts/house_mesh_factory.gd",
+      "godot/scripts/hud.gd",
+      "godot/scripts/player.gd",
+      "godot/scripts/rain_screen_overlay.gd",
+      "godot/scripts/static_geometry_batcher.gd",
+      "godot/scripts/world.gd",
+      "godot/scripts/world_camera_rig.gd",
+      "godot/scripts/world_interaction_service.gd",
+      "godot/scripts/world_map_overlay.gd",
+      "godot/scripts/world_surface_library.gd",
+      "godot/scripts/world_weather_controller.gd",
+      "godot/shaders/rain_effect.gdshader",
+      "godot/tests/mesh_lod_smoke.gd",
+      "gradle.properties",
+      "settings.gradle"
+    ]
+  },
+  "verification_note": "Git blob identities were matched against the exact tree; SHA-256 values reused from the prior verified manifest only for byte-identical blobs, and recomputed for all 18 changed/new blobs. GitHub-only access does not expose local git status or local git tag creation."
 }

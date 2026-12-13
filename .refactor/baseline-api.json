@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "baseline_commit": "19dbff0940672896be9bdea2ad51a06822c7ff65",
+  "schema_version": 2,
+  "baseline_commit": "839e2d621e4914778d87306283af043be44a3ab8",
   "godot_runtime": "4.4.1-stable",
   "exported_symbols": [
     {
@@ -10,8 +10,6 @@
       "public_methods": [
         "copy_diagnostics_to_clipboard",
         "get_diagnostics_snapshot",
-        "get_surface_lighting_report",
-        "interact_nearby",
         "set_glasses_enabled",
         "toggle_glasses",
         "rotate_view",
@@ -20,12 +18,16 @@
         "set_flashlight_state",
         "toggle_flashlight",
         "advance_world_time",
+        "set_visibility_distance",
+        "get_visibility_distance",
         "set_camera_pitch_degrees",
         "get_camera_pitch_degrees",
         "set_camera_height",
         "get_camera_height",
         "set_camera_perspective",
         "get_camera_perspective",
+        "interact_nearby",
+        "get_surface_lighting_report",
         "get_level_layout_audit"
       ]
     },
@@ -51,6 +53,13 @@
       "file": "godot/scripts/world_day_night_cycle.gd",
       "public_methods": [
         "configure",
+        "set_camera",
+        "clear_streamed_world",
+        "register_streamed_root",
+        "unregister_streamed_root",
+        "get_loaded_lamp_count",
+        "get_active_lamp_count",
+        "get_loaded_signal_count",
         "tick",
         "set_time_hours",
         "advance_game_seconds",
@@ -94,7 +103,8 @@
         "register_mesh",
         "get_registered_mesh_count",
         "combine_initial",
-        "finish_remaining"
+        "finish_remaining",
+        "release_temporary_resources"
       ]
     },
     {
@@ -118,6 +128,46 @@
         "follow_player",
         "set_day_night",
         "get_palette_material"
+      ]
+    },
+    {
+      "symbol": "HouseMeshFactory",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/house_mesh_factory.gd",
+      "public_methods": [
+        "create_house_shell",
+        "create_roof_panel",
+        "create_gable_end",
+        "get_triangle_count"
+      ]
+    },
+    {
+      "symbol": "WorldChunkBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_chunk_builder.gd",
+      "public_methods": [
+        "chunk_coordinates",
+        "chunk_key",
+        "chunk_path",
+        "chunk_bounds",
+        "save_chunk",
+        "instantiate_chunk"
+      ]
+    },
+    {
+      "symbol": "WorldChunkStreamer",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_chunk_streamer.gd",
+      "public_methods": [
+        "configure",
+        "set_visibility_distance",
+        "get_total_group_count",
+        "get_loaded_chunk_count",
+        "get_unloaded_chunk_count",
+        "get_chunk_cache_failure_count",
+        "build_from_world",
+        "tick",
+        "debug_streaming_probe"
       ]
     },
     {
@@ -147,7 +197,7 @@
     "cli": [],
     "grpc": [],
     "database_schemas": [],
-    "note": "No HTTP, CLI, gRPC, or database schema contracts are exposed by the Godot prototype baseline."
+    "note": "No HTTP, CLI, gRPC, or database schema contracts are exposed by this Godot prototype."
   },
-  "compatibility_rule": "Existing public method names/signatures and main scene entry contract must remain unchanged unless explicitly approved as a separately identified breaking change."
+  "compatibility_rule": "Existing public method names/signatures and main scene entry contract at this baseline must remain unchanged unless explicitly approved as a separate breaking change."
 }

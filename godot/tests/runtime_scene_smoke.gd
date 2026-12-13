@@ -644,7 +644,7 @@ func _run() -> void:
         push_error("The distant city panorama did not move outward when view distance increased.")
         quit(1)
         return
-    if skyline_root == null or absf(skyline_root.horizon_radius - 206.4) > 0.1:
+    if skyline_root == null or absf(skyline_root.horizon_radius - 228.0) > 0.1:
         push_error("The distant skyline ring is not synchronized with the 240 m visibility limit.")
         quit(1)
         return

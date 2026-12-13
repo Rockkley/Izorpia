@@ -2,10 +2,15 @@
   "schema_version": 2,
   "repository": "Rockkley/Izorpia",
   "baseline_commit": "839e2d621e4914778d87306283af043be44a3ab8",
-  "status": "not-run",
+  "validation_commit": "88a74f41014b15ba60c3e0fd48555de734bfa15a",
+  "status": "failed",
   "workflow": "Godot Android prototype",
-  "workflow_run_id": null,
-  "workflow_run_url": null,
+  "workflow_run_id": 49164517517,
+  "workflow_run_url": "https://github.com/Rockkley/Izorpia/actions/runs/49164517517",
+  "artifact_id": null,
+  "archive_sha256": null,
   "artifacts": [],
-  "note": "No CI run is available for this exact baseline HEAD. The known successful run for 578003fb08e27b9f714ea20be6527367115408e4 is a reference only, not a baseline result."
+  "failed_step": "Validate Godot project and scripts",
+  "failure": "Parse Error: Identifier \"phase_offset\" not declared in the current scope (godot/scripts/world.gd:2280)",
+  "note": "Baseline cannot pass while godot/scripts/world.gd remains frozen. No source changes were made in this validation attempt."
 }

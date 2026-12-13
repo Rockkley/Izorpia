@@ -142,12 +142,13 @@ func _create_weather_tint() -> void:
 
 func _create_rain_field() -> void:
     var rain_mesh := QuadMesh.new()
-    rain_mesh.size = Vector2(0.052, 0.88)
+    rain_mesh.size = Vector2(0.026, 0.58)
     var rain_material := StandardMaterial3D.new()
     rain_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     rain_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     rain_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-    rain_material.albedo_color = Color(0.88, 0.94, 1.0, 1.0)
+    rain_material.albedo_color = Color(0.82, 0.90, 1.0, 0.72)
+    rain_material.roughness = 0.24
     rain_material.no_depth_test = true
     rain_mesh.material = rain_material
 

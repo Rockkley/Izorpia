@@ -78,6 +78,7 @@ var distant_city_building_count := 0
 var distant_skyline_radius := 0.0
 var distant_skyline_root: DistantCityPanorama
 var surface_library: WorldSurfaceLibrary
+var weather_controller: Node3D
 var _surface_lighting_materials: Dictionary = {}
 var _surface_receiver_mesh_count := 0
 var _surface_receiver_profile_errors := 0
@@ -220,6 +221,12 @@ func _ready() -> void:
 
     _make_camera()
     _create_post_processing()
+
+    var weather_script := load("res://scripts/world_weather_controller.gd") as Script
+    weather_controller = weather_script.new() as Node3D
+    weather_controller.name = "WorldWeatherController"
+    add_child(weather_controller)
+    weather_controller.call("configure", player, sun, world_environment, surface_library)
 
     # (0, 0) is occupied by the church's solid hall collision. Start in the
     # center of the open road junction at (18, 18), not inside a building.
@@ -370,6 +377,8 @@ func _process(delta: float) -> void:
     if is_instance_valid(interaction_service):
         interaction_service.tick(delta)
     _update_post_process_parameters(delta)
+    if is_instance_valid(weather_controller):
+        weather_controller.call("tick", delta)
 
 func _create_post_processing() -> void:
     var shader := Shader.new()
@@ -580,6 +589,23 @@ func set_visibility_distance(value: float) -> void:
 
 func get_visibility_distance() -> float:
     return visibility_distance
+
+
+func _set_weather_mode(mode: int) -> void:
+    if is_instance_valid(weather_controller):
+        weather_controller.call("set_weather_mode", mode)
+
+
+func _get_weather_mode() -> int:
+    if is_instance_valid(weather_controller):
+        return int(weather_controller.call("get_weather_mode"))
+    return 0
+
+
+func _get_weather_snapshot() -> Dictionary:
+    if is_instance_valid(weather_controller):
+        return weather_controller.call("get_snapshot") as Dictionary
+    return {}
 
 
 func set_camera_pitch_degrees(value: float) -> void:

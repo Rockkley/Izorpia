@@ -829,12 +829,18 @@ func _run() -> void:
     var settings_button := hud.find_child("OpenCameraSettings", true, false) as Button
     var close_settings_button := hud.find_child("CloseCameraSettings", true, false) as Button
     var settings_overlay := hud.find_child("CameraSettingsOverlay", true, false) as Control
-    if copy_button == null or time_button == null or settings_button == null or close_settings_button == null or settings_overlay == null:
+    var weather_selector := hud.find_child("WeatherModeSelector", true, false) as OptionButton
+    var weather_controller := world.get_node_or_null("WorldWeatherController") as Node3D
+    if copy_button == null or time_button == null or settings_button == null or close_settings_button == null or settings_overlay == null or weather_selector == null or weather_controller == null:
         push_error("One or more new HUD controls are missing.")
         quit(1)
         return
     if settings_overlay.visible:
         push_error("Camera settings should be hidden until requested.")
+        quit(1)
+        return
+    if weather_selector.item_count != 4 or weather_selector.selected != 0:
+        push_error("Weather selector must expose four modes and default to clear weather.")
         quit(1)
         return
 
@@ -863,12 +869,81 @@ func _run() -> void:
         push_error("The camera settings button did not open its modal window.")
         quit(1)
         return
+    var weather_touch := InputEventScreenTouch.new()
+    weather_touch.pressed = true
+    weather_touch.position = weather_selector.get_global_rect().get_center()
+    hud.call("_input", weather_touch)
+    if weather_selector.selected != 1 or int(world.call("_get_weather_mode")) != 1:
+        push_error("Android touch did not switch the weather selector to cloudy mode.")
+        quit(1)
+        return
     var close_touch := InputEventScreenTouch.new()
     close_touch.pressed = true
     close_touch.position = close_settings_button.get_global_rect().get_center()
     hud.call("_input", close_touch)
     if settings_overlay.visible:
         push_error("The camera settings close button did not close the modal window.")
+        quit(1)
+        return
+
+    var road_weather_material := world.call("_surface_mat", Color("#807d73"), 0.88, "asphalt") as StandardMaterial3D
+    if road_weather_material == null:
+        push_error("The asphalt material required for rain wetness is missing.")
+        quit(1)
+        return
+    var dry_road_roughness := road_weather_material.roughness
+    hud.call("_on_weather_mode_selected", 2)
+    var rain_snapshot: Dictionary = world.call("_get_weather_snapshot")
+    if not bool(rain_snapshot.get("rain_emitting", false)) or not bool(rain_snapshot.get("puddles_visible", false)) or int(rain_snapshot.get("puddle_count", 0)) < 50:
+        push_error("Rain mode must emit rain particles and display the generated puddle field.")
+        quit(1)
+        return
+    if road_weather_material.roughness >= dry_road_roughness - 0.10:
+        push_error("Rain mode did not make asphalt visibly smoother/wetter.")
+        quit(1)
+        return
+    var puddle_positions: Array = weather_controller.call("get_puddle_positions")
+    if puddle_positions.is_empty():
+        push_error("The rain puddle field has no interaction positions.")
+        quit(1)
+        return
+    var old_player_position: Vector3 = player.global_position
+    var nearest_puddle: Vector3 = puddle_positions[0]
+    var nearest_puddle_distance := INF
+    for puddle_candidate in puddle_positions:
+        var candidate_position: Vector3 = puddle_candidate
+        var candidate_distance := Vector2(
+            old_player_position.x - candidate_position.x,
+            old_player_position.z - candidate_position.z
+        ).length()
+        if candidate_distance < nearest_puddle_distance:
+            nearest_puddle_distance = candidate_distance
+            nearest_puddle = candidate_position
+    player.global_position = Vector3(nearest_puddle.x, old_player_position.y, nearest_puddle.z)
+    player.velocity = Vector3(1.0, 0.0, 0.0)
+    weather_controller.call("tick", 0.016)
+    if int(weather_controller.call("get_active_ripple_count")) <= 0:
+        push_error("Walking through a puddle did not create a visible ripple response.")
+        quit(1)
+        return
+    player.global_position = old_player_position
+    player.velocity = Vector3.ZERO
+
+    hud.call("_on_weather_mode_selected", 3)
+    var storm_snapshot: Dictionary = world.call("_get_weather_snapshot")
+    if not bool(storm_snapshot.get("rain_emitting", false)) or float(storm_snapshot.get("wetness", 0.0)) < 0.99 or int(storm_snapshot.get("rain_amount", 0)) < 200:
+        push_error("Storm mode must use heavier rain and maximum surface wetness.")
+        quit(1)
+        return
+    hud.call("_on_weather_mode_selected", 1)
+    var cloudy_snapshot: Dictionary = world.call("_get_weather_snapshot")
+    if bool(cloudy_snapshot.get("rain_emitting", true)) or bool(cloudy_snapshot.get("puddles_visible", true)) or float(cloudy_snapshot.get("wetness", 1.0)) > 0.01:
+        push_error("Cloudy mode must stop rain and restore dry surface material values.")
+        quit(1)
+        return
+    hud.call("_on_weather_mode_selected", 0)
+    if absf(road_weather_material.roughness - dry_road_roughness) > 0.001:
+        push_error("Returning to clear weather did not restore the original asphalt roughness.")
         quit(1)
         return
 

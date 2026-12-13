@@ -25,6 +25,25 @@ func apply_light_receiver_profile(
     material.roughness = clampf(roughness, 0.0, 1.0)
 
 
+func _set_weather_wetness(amount: float) -> void:
+    var wetness := clampf(amount, 0.0, 1.0)
+    for cached_material in _surface_material_cache.values():
+        var material := cached_material as StandardMaterial3D
+        if material == null:
+            continue
+        var texture_name := String(material.get_meta("light_receiver_texture", ""))
+        if texture_name not in ["asphalt", "paving"]:
+            continue
+        if not material.has_meta("weather_base_roughness"):
+            material.set_meta("weather_base_roughness", material.roughness)
+            material.set_meta("weather_base_specular", material.metallic_specular)
+        var base_roughness := float(material.get_meta("weather_base_roughness"))
+        var base_specular := float(material.get_meta("weather_base_specular"))
+        var wet_roughness := 0.13 if texture_name == "asphalt" else 0.19
+        material.roughness = lerpf(base_roughness, wet_roughness, wetness)
+        material.metallic_specular = lerpf(base_specular, minf(1.0, base_specular + 0.42), wetness)
+
+
 func load_textures() -> void:
     # Generic trim, doors, frames and small architectural pieces depend on this
     # shared pixel-art tile. It must be ready before make_material() is called.

@@ -1,3 +1,11 @@
+## 1.13.0 — adjustable visibility and interactive weather
+
+- Added a 80–160 m view-distance slider with a 120 m default; the camera far plane and distance-boundary post-processing follow the selected value.
+- Added four selectable weather states: clear, cloudy, rain and storm.
+- Rain and storm create mobile-friendly rain particles, make asphalt and paving more reflective, and reveal a generated puddle field with screen-space water reflections.
+- Walking through a puddle triggers a short ripple animation; storm mode increases rain density and surface wetness.
+- Extended the full-world smoke test to cover weather selection through the Android touch route, wet/dry material restoration, rain intensity and puddle-footstep reactions.
+
 ## 1.12.0 — restore city-wide streetlamp ground pools
 
 - Added an explicit MultiMesh custom AABB covering all 224 streetlamp pools and their 12 m footprints. The previous MultiMesh relied on default bounds and could be culled as one object.

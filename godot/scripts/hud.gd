@@ -24,6 +24,7 @@ var time_advance_button: Button
 var camera_settings_button: Button
 var camera_settings_overlay: Control
 var camera_settings_close_button: Button
+var weather_selector: OptionButton
 var interaction_message: Label
 var interaction_message_time: float = 0.0
 var loading_overlay: Control
@@ -158,6 +159,10 @@ func _input(event: InputEvent) -> void:
             if camera_settings_overlay != null and camera_settings_overlay.visible:
                 if _button_hit(camera_settings_close_button, touch.position):
                     _close_camera_settings()
+                    get_viewport().set_input_as_handled()
+                    return
+                if _button_hit(weather_selector, touch.position):
+                    _cycle_weather_mode()
                     get_viewport().set_input_as_handled()
                     return
                 for key in ["pitch", "height", "perspective", "visibility"]:
@@ -421,7 +426,7 @@ func _build_camera_pitch_control() -> void:
     pitch_panel = PanelContainer.new()
     pitch_panel.name = "CameraSettingsPanel"
     pitch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-    pitch_panel.custom_minimum_size = Vector2(340.0, 230.0)
+    pitch_panel.custom_minimum_size = Vector2(340.0, 286.0)
     var panel_style := StyleBoxFlat.new()
     panel_style.bg_color = Color(0.055, 0.10, 0.085, 0.98)
     panel_style.border_color = Color(0.72, 0.78, 0.66, 0.82)
@@ -443,7 +448,7 @@ func _build_camera_pitch_control() -> void:
     stack.add_child(header)
 
     var heading := Label.new()
-    heading.text = "НАСТРОЙКИ КАМЕРЫ"
+    heading.text = "НАСТРОЙКИ"
     heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     heading.add_theme_color_override("font_color", Color("#f4eed7"))
@@ -471,6 +476,51 @@ func _build_camera_pitch_control() -> void:
         world.get_camera_perspective())
     _add_camera_slider(slider_layout, "visibility", "ВИДИМОСТЬ", 80.0, 160.0, 5.0,
         world.get_visibility_distance())
+    _add_weather_selector(stack)
+
+
+func _add_weather_selector(layout: VBoxContainer) -> void:
+    var row := HBoxContainer.new()
+    row.name = "WeatherSettingsRow"
+    row.custom_minimum_size.y = 34.0
+    row.add_theme_constant_override("separation", 8)
+    layout.add_child(row)
+
+    var label := Label.new()
+    label.name = "WeatherSettingsLabel"
+    label.text = "ПОГОДА"
+    label.custom_minimum_size.x = 112.0
+    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    label.add_theme_color_override("font_color", Color("#f4eed7"))
+    label.add_theme_font_size_override("font_size", 12)
+    row.add_child(label)
+
+    weather_selector = OptionButton.new()
+    weather_selector.name = "WeatherModeSelector"
+    weather_selector.add_item("ЯСНО", 0)
+    weather_selector.add_item("ОБЛАЧНО", 1)
+    weather_selector.add_item("ДОЖДЬ", 2)
+    weather_selector.add_item("ГРОЗА", 3)
+    weather_selector.focus_mode = Control.FOCUS_NONE
+    weather_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    weather_selector.custom_minimum_size = Vector2(180.0, 32.0)
+    var selected_mode := int(world.call("_get_weather_mode")) if world != null else 0
+    weather_selector.select(clampi(selected_mode, 0, weather_selector.item_count - 1))
+    weather_selector.item_selected.connect(_on_weather_mode_selected)
+    row.add_child(weather_selector)
+
+
+func _on_weather_mode_selected(index: int) -> void:
+    if world != null:
+        world.call("_set_weather_mode", index)
+
+
+func _cycle_weather_mode() -> void:
+    if weather_selector == null or weather_selector.item_count <= 0:
+        return
+    var next_index := posmod(weather_selector.selected + 1, weather_selector.item_count)
+    weather_selector.select(next_index)
+    _on_weather_mode_selected(next_index)
 
 
 func _add_camera_slider(layout: VBoxContainer, key: String, caption: String,

@@ -167,6 +167,9 @@ func _create_rain_field() -> void:
     rain_instance.extra_cull_margin = 32.0
     rain_instance.visible = false
     add_child(rain_instance)
+    # Keep the controller's reference aligned with the resource actually bound
+    # to the live MultiMeshInstance3D renderer.
+    rain_multimesh = rain_instance.multimesh
 
 
 func _advance_rain_field(delta: float) -> void:

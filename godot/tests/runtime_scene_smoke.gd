@@ -962,19 +962,20 @@ func _run() -> void:
         quit(1)
         return
     var same_rain_resource := controller_rain_multimesh == rain_field.multimesh
-    controller_rain_multimesh.set_instance_transform(
-        0, Transform3D(Basis.IDENTITY, Vector3(0.0, 10.0, 0.0))
-    )
-    var rain_probe_before := controller_rain_multimesh.get_instance_transform(0)
-    var rain_first_y := rain_probe_before.origin.y
+    var rain_mesh_valid := controller_rain_multimesh.mesh != null
+    weather_controller.call("_set_rain_probe_position", 0, Vector3(0.0, 10.0, 0.0))
+    var rain_first_y := float((weather_controller.call("_get_rain_probe_position", 0) as Vector3).y)
     weather_controller.call("tick", 0.016)
-    var rain_probe_after := controller_rain_multimesh.get_instance_transform(0)
-    var rain_second_y := rain_probe_after.origin.y
-    print("RAIN_MOTION_PROBE same_resource=%s before=%s after=%s first_y=%.4f second_y=%.4f format=%d instances=%d visible=%d" % [
-        str(same_rain_resource), str(rain_probe_before), str(rain_probe_after),
-        rain_first_y, rain_second_y, controller_rain_multimesh.transform_format,
-        controller_rain_multimesh.instance_count, controller_rain_multimesh.visible_instance_count
+    var rain_second_y := float((weather_controller.call("_get_rain_probe_position", 0) as Vector3).y)
+    print("RAIN_MOTION_PROBE same_resource=%s mesh_valid=%s first_y=%.4f second_y=%.4f format=%d instances=%d visible=%d" % [
+        str(same_rain_resource), str(rain_mesh_valid), rain_first_y, rain_second_y,
+        controller_rain_multimesh.transform_format, controller_rain_multimesh.instance_count,
+        controller_rain_multimesh.visible_instance_count
     ])
+    if not same_rain_resource or not rain_mesh_valid:
+        push_error("Rain simulation is detached from its renderer mesh resource.")
+        quit(1)
+        return
     if not is_finite(rain_second_y) or rain_second_y >= rain_first_y - 0.05:
         push_error("Rain streaks are not visibly advancing downward each frame. first=%.4f second=%.4f" % [
             rain_first_y, rain_second_y

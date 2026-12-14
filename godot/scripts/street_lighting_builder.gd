@@ -174,6 +174,7 @@ func build_street_lamps(region: AABB = AABB(), create_pools: bool = true) -> voi
         light.omni_range = 26.0
         light.omni_attenuation = 1.0
         light.light_specular = 0.90
+        light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
@@ -349,6 +350,7 @@ func build_traffic_lights(region: AABB = AABB()) -> void:
                     point_light.omni_range = 4.2
                     point_light.omni_attenuation = 1.25
                     point_light.light_specular = 0.30
+                    point_light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
                     point_light.shadow_enabled = false
                     root.add_child(point_light)
 

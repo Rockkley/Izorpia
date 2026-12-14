@@ -1,3 +1,12 @@
+## 2026-12-14 — Nighttime shadows from local light sources
+
+- Streetlamps, facade/sign accent lights and traffic-signal OmniLights now use the lower-cost dual-paraboloid shadow mode.
+- At night, the two nearest active local OmniLights in the current camera view cast real-time shadows. The separate illumination budget remains unchanged; inactive or unselected lights do not allocate shadow maps.
+- The player flashlight now casts a SpotLight shadow while enabled. Its soft-fill cone remains shadowless.
+- The character's shadow-only capsule is submitted at night whenever daylight, a nearby world light or the flashlight can illuminate the character. It is hidden again when no source can produce a meaningful shadow.
+- Runtime smoke coverage checks source shadow modes, the local shadow budget, flashlight shadow toggling, nighttime character shadow submission and daytime shadow shutdown.
+- Godot/Android CI validates scene logic and exports an APK. Actual shadow quality, mobile GPU cost and frame pacing still require inspection on the target handset.
+
 ## 2026-12-14 — Player-radius streaming and bounded startup generation
 
 - The first Android world build now queues one nearest chunk instead of every chunk inside the initial camera frustum. Further visible cells are generated incrementally, one per streaming step, to avoid concentrating world-generation work into the first playable frames.

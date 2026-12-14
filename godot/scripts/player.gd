@@ -36,6 +36,7 @@ var idle_sway_phase := 0.0
 var idle_sway_strength := 0.0
 var shadow_proxy: MeshInstance3D
 var local_light_fill: OmniLight3D
+var _world_day_amount := 1.0
 var flashlight_sway_phase := 0.0
 var flashlight_sway_strength := 0.0
 var flashlight_facing_steps := 0.0
@@ -635,18 +636,29 @@ func set_camera_yaw_steps(value: float) -> void:
     camera_yaw_steps = value
 
 func set_world_illumination(daylight: float) -> void:
+    _world_day_amount = clampf(daylight, 0.0, 1.0)
     if sprite == null:
+        _update_shadow_proxy_visibility()
         return
-    var day_amount: float = smoothstep(0.0, 0.78, clampf(daylight, 0.0, 1.0))
-    # Sprite3D receives real 3D lighting (including building shadows), while
-    # this cool night tint prevents its albedo from staying unnaturally bright
-    # against the dark world. Light sources can still illuminate the shaded
-    # sprite because this is an albedo tint, not an unlit overlay.
+    var day_amount: float = smoothstep(0.0, 0.78, _world_day_amount)
+    # Sprite3D receives real 3D lighting (including building and local-light
+    # shadows). The cool night tint changes albedo, not the lighting response.
     sprite.modulate = Color("#596780").lerp(Color.WHITE, day_amount)
-    # Do not submit the player shadow caster to the scene at night. This avoids
-    # residual contact marks when the directional sun is below the horizon.
-    if shadow_proxy != null:
-        shadow_proxy.visible = day_amount > 0.025
+    _update_shadow_proxy_visibility()
+
+
+func _update_shadow_proxy_visibility() -> void:
+    if shadow_proxy == null:
+        return
+    var daylight_source_active := _world_day_amount > 0.025
+    var nearby_world_light_active := (
+        local_light_fill != null
+        and local_light_fill.visible
+        and local_light_fill.light_energy > 0.015
+    )
+    var flashlight_active := flashlight != null and flashlight.visible
+    shadow_proxy.visible = daylight_source_active or nearby_world_light_active or flashlight_active
+
 
 func set_local_light(color: Color, energy: float) -> void:
     if local_light_fill == null:
@@ -654,10 +666,13 @@ func set_local_light(color: Color, energy: float) -> void:
     local_light_fill.light_color = color
     local_light_fill.light_energy = clampf(energy, 0.0, 1.8)
     local_light_fill.visible = local_light_fill.light_energy > 0.015
+    _update_shadow_proxy_visibility()
 
 
 func set_flashlight(enabled: bool) -> void:
     if flashlight:
         flashlight.visible = enabled
+        flashlight.shadow_enabled = enabled
     if flashlight_ground_fill:
         flashlight_ground_fill.visible = enabled
+    _update_shadow_proxy_visibility()

@@ -8,6 +8,9 @@ const MOBILE_MAX_OMNI_LIGHTS_PER_MESH := 8
 const MOBILE_MAX_SPOT_LIGHTS_PER_MESH := 8
 const TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET := 1
 const ACCENT_LOCAL_LIGHT_BUDGET := 1
+# Real-time Omni shadows cost considerably more than lighting alone. Keep a
+# small camera-directed shadow budget; the player flashlight is a separate SpotLight.
+const MOBILE_LOCAL_OMNI_SHADOW_BUDGET := 2
 # Allocate the complete, known world Omni budget instead of globally turning
 # most nearby street lamps off. The player contributes two SpotLights separately.
 const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET - ACCENT_LOCAL_LIGHT_BUDGET
@@ -72,6 +75,7 @@ func configure(
 func set_camera(target_camera: Camera3D) -> void:
     _camera = target_camera
     _update_local_lights()
+    _update_local_light_shadows()
 
 
 func _lamp_screen_score(lamp: OmniLight3D) -> float:
@@ -160,6 +164,7 @@ func unregister_streamed_root(chunk_root: Node3D) -> void:
     for node in nodes:
         if node is OmniLight3D:
             var light := node as OmniLight3D
+            light.shadow_enabled = false
             _lamps.erase(light)
             _accent_lights.erase(light)
         if node is MeshInstance3D:
@@ -343,6 +348,7 @@ func update_visual_state(delta: float) -> void:
 
     _update_traffic_signals(delta, night)
     _update_player_local_light()
+    _update_local_light_shadows()
 
 
 func _update_player_local_light() -> void:
@@ -440,3 +446,59 @@ func _update_traffic_signals(delta: float, night: float) -> void:
                 point_light.light_energy = 0.72 * maxf(night, 0.28)
             else:
                 point_light.light_energy = 0.0
+
+
+
+func _get_registered_local_omni_lights() -> Array[OmniLight3D]:
+    var result: Array[OmniLight3D] = []
+    for lamp in _lamps:
+        if is_instance_valid(lamp) and not result.has(lamp):
+            result.append(lamp)
+    for light in _accent_lights:
+        if is_instance_valid(light) and not result.has(light):
+            result.append(light)
+    for group in _traffic_signal_groups:
+        var signal_light := group.get("point_light") as OmniLight3D
+        if is_instance_valid(signal_light) and not result.has(signal_light):
+            result.append(signal_light)
+    return result
+
+
+func _update_local_light_shadows() -> void:
+    var registered_lights := _get_registered_local_omni_lights()
+    var candidates: Array[Dictionary] = []
+    for light in registered_lights:
+        if not light.visible or light.light_energy <= 0.01:
+            continue
+        var score := _lamp_screen_score(light)
+        if is_finite(score):
+            candidates.append({"light": light, "score": score})
+
+    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        return float(a["score"]) < float(b["score"])
+    )
+
+    var selected_ids: Dictionary = {}
+    for index in range(mini(MOBILE_LOCAL_OMNI_SHADOW_BUDGET, candidates.size())):
+        var selected_light := candidates[index]["light"] as OmniLight3D
+        if is_instance_valid(selected_light):
+            selected_ids[selected_light.get_instance_id()] = true
+
+    # Keep the shadow workload bounded independently from the eight-light
+    # illumination budget. The chosen pair changes with the active camera.
+    for light in registered_lights:
+        var should_cast := (
+            light.visible
+            and light.light_energy > 0.01
+            and selected_ids.has(light.get_instance_id())
+        )
+        if light.shadow_enabled != should_cast:
+            light.shadow_enabled = should_cast
+
+
+func get_active_shadowed_local_light_count() -> int:
+    var count := 0
+    for light in _get_registered_local_omni_lights():
+        if is_instance_valid(light) and light.visible and light.light_energy > 0.01 and light.shadow_enabled:
+            count += 1
+    return count

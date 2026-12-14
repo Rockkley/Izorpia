@@ -386,6 +386,7 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
     light.omni_range = light_range
     light.omni_attenuation = 1.45
     light.light_specular = 0.22
+    light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
     light.shadow_enabled = false
     light.set_meta("night_energy", night_energy)
     parent.add_child(light)

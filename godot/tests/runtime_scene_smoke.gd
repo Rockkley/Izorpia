@@ -374,6 +374,41 @@ func _run() -> void:
         ])
         quit(1)
         return
+
+    var expected_shadowed_world_lights := mini(
+        WorldDayNightCycle.MOBILE_LOCAL_OMNI_SHADOW_BUDGET,
+        active_lamp_points + active_accent_points + active_signal_points
+    )
+    var actual_shadowed_world_lights := day_night_cycle.get_active_shadowed_local_light_count()
+    if expected_shadowed_world_lights <= 0 or actual_shadowed_world_lights != expected_shadowed_world_lights:
+        push_error("Nighttime local lights must cast shadows within the two-light mobile shadow budget. expected=%d actual=%d" % [
+            expected_shadowed_world_lights, actual_shadowed_world_lights
+        ])
+        quit(1)
+        return
+    for lamp_value in world_lamps:
+        var shadow_test_lamp := lamp_value as OmniLight3D
+        if shadow_test_lamp == null or shadow_test_lamp.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
+            push_error("Streetlamp OmniLights must use the lower-cost dual-paraboloid shadow mode.")
+            quit(1)
+            return
+        if shadow_test_lamp.shadow_enabled and (not shadow_test_lamp.visible or shadow_test_lamp.light_energy <= 0.01):
+            push_error("An inactive streetlamp is consuming a local shadow map.")
+            quit(1)
+            return
+    for accent_value in world.get("accent_lights"):
+        var shadow_test_accent := accent_value as OmniLight3D
+        if shadow_test_accent != null and shadow_test_accent.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
+            push_error("Accent OmniLights must support dual-paraboloid shadows.")
+            quit(1)
+            return
+    for signal_group in world.get("traffic_signal_groups"):
+        var shadow_test_signal := signal_group.get("point_light") as OmniLight3D
+        if shadow_test_signal != null and shadow_test_signal.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
+            push_error("Traffic-signal OmniLights must support dual-paraboloid shadows.")
+            quit(1)
+            return
+
     for lamp_value in world_lamps:
         var lamp := lamp_value as OmniLight3D
         if lamp.omni_range < 20.0:
@@ -382,6 +417,10 @@ func _run() -> void:
             return
     world.set("world_time", 12.0)
     world.call("_update_sun", 1.0)
+    if day_night_cycle.get_active_shadowed_local_light_count() != 0:
+        push_error("Artificial local shadow maps must be disabled during full daylight.")
+        quit(1)
+        return
     if float(panorama_material.get_shader_parameter("night_amount")) > 0.02:
         push_error("Distant panorama remains dark during full daylight.")
         quit(1)
@@ -437,6 +476,24 @@ func _run() -> void:
         push_error("Flashlight does not illuminate world render layer 1.")
         quit(1)
         return
+    var player_controller := world.get_node("Player") as PlayerController
+    if player_controller == null:
+        push_error("Player controller is unavailable for local-light shadow validation.")
+        quit(1)
+        return
+    player_controller.set_world_illumination(0.0)
+    player_controller.set_local_light(Color.WHITE, 0.0)
+    player_controller.set_flashlight(true)
+    if not flashlight.shadow_enabled or not flashlight.visible or not shadow_proxy.visible:
+        push_error("The player's enabled flashlight must cast a real shadow and submit the character shadow proxy at night.")
+        quit(1)
+        return
+    player_controller.set_flashlight(false)
+    if flashlight.shadow_enabled or shadow_proxy.visible:
+        push_error("The player shadow proxy must stop submitting when no night light reaches the character.")
+        quit(1)
+        return
+    day_night_cycle.update_visual_state(1.0)
     if flashlight_fill == null or (flashlight_fill.light_cull_mask & 1) == 0 or flashlight_fill.spot_angle <= flashlight.spot_angle:
         push_error("Soft flashlight penumbra is missing or narrower than the core beam.")
         quit(1)

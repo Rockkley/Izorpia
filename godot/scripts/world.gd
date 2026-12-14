@@ -1523,6 +1523,11 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     await city_block_builder.build_region(region)
     await vegetation_builder.build_region(region)
     await street_lighting_builder.build_street_lamps(region, false)
+    # Keep the world's public lighting reference in sync with the shared
+    # emissive material created for streamed lamp models. Day/night registration
+    # discovers every chunk material, while the reference is also used by
+    # runtime diagnostics and scene-level lighting controls.
+    lamp_glow_material = street_lighting_builder.lamp_glow_material
     await street_lighting_builder.build_traffic_lights(region)
     street_furniture_builder.build_region(chunk_root, region)
 

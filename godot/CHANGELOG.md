@@ -1,3 +1,8 @@
+## 2026-12-14 — Exterior wall culling correction
+
+- Restored double-sided opaque rendering for all four exterior house walls. Camera orbit/close facade views must not expose missing wall faces; no interior meshes or transparent wall surfaces are introduced.
+- Kept roof panels double-sided for reversed-winding safety on mobile renderers.
+
 ## 2026-12-14 — Building shell culling and roof visibility
 
 - Structural house walls now use back-face culling; the shell remains four exterior wall planes only, with no interior wall, floor or ceiling meshes.

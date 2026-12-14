@@ -37,6 +37,45 @@ func get_registered_mesh_count() -> int:
     return _registered_meshes.size()
 
 
+func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> int:
+    if not is_instance_valid(target_root):
+        return 0
+    var groups: Dictionary = {}
+    var processed := 0
+    for instance in _registered_meshes:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+        if bool(instance.get_meta("preserve_runtime", false)):
+            continue
+        var material: Material = instance.material_override
+        if material == null:
+            continue
+        var chunk_x := floori(instance.global_position.x / CHUNK_SIZE)
+        var chunk_z := floori(instance.global_position.z / CHUNK_SIZE)
+        var key := "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+        var origin := Vector3(
+            float(chunk_x) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+            0.0,
+            float(chunk_z) * CHUNK_SIZE + CHUNK_SIZE * 0.5
+        )
+        if not groups.has(key):
+            groups[key] = {"instances": [], "origin": origin, "material": material}
+        var group: Dictionary = groups[key]
+        var instances: Array = group["instances"]
+        instances.append(instance)
+        group["instances"] = instances
+        processed += 1
+        if processed % 512 == 0:
+            await get_tree().process_frame
+    _registered_meshes.clear()
+
+    var keys: Array = groups.keys()
+    keys.sort()
+    for key_value in keys:
+        _merge_static_group(String(key_value), groups[key_value], generate_lod, target_root)
+    return keys.size()
+
+
 func combine_initial() -> Dictionary:
     merge_started_usec = Time.get_ticks_usec()
     static_batch_count = 0
@@ -227,7 +266,7 @@ func _chunk_distance_to_player(group: Dictionary) -> float:
     return Vector2(dx, dz).length()
 
 
-func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true) -> void:
+func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true, target_parent: Node3D = null) -> void:
     var builder := SurfaceTool.new()
     builder.begin(Mesh.PRIMITIVE_TRIANGLES)
     var material: Material = group["material"]
@@ -278,7 +317,8 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
     batch.lod_bias = 1.25
     batch.set_meta("static_shadow_batch", true)
-    add_child(batch)
+    var batch_parent := target_parent if is_instance_valid(target_parent) else self
+    batch_parent.add_child(batch)
     static_batch_count += 1
     static_shadow_batch_count += 1
 

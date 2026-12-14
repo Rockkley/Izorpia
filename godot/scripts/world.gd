@@ -887,7 +887,7 @@ func _build_church(center: Vector2) -> void:
     root.name = "OldChurch"
     root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var stone := _mat(Color("#c1b79f"), 0.9)
     var roof := _surface_mat(Color("#514d4a"), 0.84, "terracotta")
     var dark := _mat(Color("#49382c"), 0.85)
@@ -1064,7 +1064,7 @@ func _build_hospital(center: Vector2) -> void:
     root.name = "CityHospital"
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_hospital")
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var wall := _surface_mat(Color("#c9c5b5"), 0.92, "plaster")
     var white := _mat(Color("#e2dfd2"), 0.88)
     var concrete := _mat(Color("#797d78"), 0.92)
@@ -1140,7 +1140,7 @@ func _build_public_parking(center: Vector2) -> void:
     root.name = "MunicipalParkingLot"
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_public_parking")
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var asphalt := _surface_mat(Color("#626966"), 0.96, "asphalt")
     var lines := _mat(Color("#e2decc"), 0.82)
     var curb := _mat(Color("#b8b1a1"), 0.94)
@@ -1496,7 +1496,51 @@ func _start_world_chunk_streaming() -> void:
     world_chunk_streamer.name = "WorldChunkStreamer"
     add_child(world_chunk_streamer)
     world_chunk_streamer.call("configure", player, camera, day_night_cycle, visibility_distance)
-    world_chunk_streamer.call_deferred("build_from_world", self, static_geometry_batcher)
+    await world_chunk_streamer.build_dynamic_world(
+        self,
+        Callable(self, "_generate_world_chunk")
+    )
+
+
+func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
+    var chunk_root := Node3D.new()
+    chunk_root.name = "WorldChunk_" + WorldChunkBuilderScript.chunk_key(coordinates)
+    world_chunk_streamer.add_child(chunk_root)
+    chunk_root.set_meta("chunk_coordinates", coordinates)
+
+    var region := AABB(
+        Vector3(float(coordinates.x) * WorldChunkBuilderScript.CHUNK_SIZE, -4.0,
+            float(coordinates.y) * WorldChunkBuilderScript.CHUNK_SIZE),
+        Vector3(WorldChunkBuilderScript.CHUNK_SIZE, 52.0, WorldChunkBuilderScript.CHUNK_SIZE)
+    )
+    generation_context.configure(
+        chunk_root, surface_library, static_geometry_batcher, interaction_service,
+        Callable(self, "_set_loading_progress")
+    )
+
+    await city_block_builder.build_region(region)
+    await vegetation_builder.build_region(region)
+    await street_lighting_builder.build_street_lamps(region, false)
+    await street_lighting_builder.build_traffic_lights(region)
+    street_furniture_builder.build_region(chunk_root, region)
+
+    # Chunk-local batching replaces the temporary source meshes immediately;
+    # no scene-wide post-generation serialization pass is required.
+    await static_geometry_batcher.combine_registered_into(chunk_root, true)
+    static_geometry_batcher.release_temporary_resources()
+
+    lamps = street_lighting_builder.lamps
+    accent_lights = building_factory.accent_lights
+    window_glow_materials = building_factory.window_glow_materials
+    sign_glow_materials = building_factory.sign_glow_materials
+    traffic_signal_groups = street_lighting_builder.traffic_signal_groups
+    lamp_bulb_count = street_lighting_builder.lamp_bulb_count
+
+    generation_context.configure(
+        self, surface_library, static_geometry_batcher, interaction_service,
+        Callable(self, "_set_loading_progress")
+    )
+    return chunk_root
 
 
 func _release_world_build_caches() -> void:

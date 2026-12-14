@@ -41,6 +41,45 @@ func build() -> void:
     _build_landmark("park", Vector2(54.0, 54.0))
 
 
+func build_region(bounds: AABB) -> void:
+    # Generate only deterministic city blocks assigned to this spatial cell.
+    # Chunk ownership is based on block centers; expanded runtime bounds keep
+    # edge-spanning facades visible whenever the neighbouring cell is loaded.
+    var blocks := WorldGenerationPlan.city_block_specs(WorldGenerationPlan.LOT_CENTERS)
+    var block_count := 0
+    for block in blocks:
+        var center: Vector2 = block["center"]
+        if not _contains_xz(bounds, center):
+            continue
+        block_count += 1
+        match String(block["special"]):
+            "church":
+                _build_landmark("church", center)
+            "market":
+                _build_landmark("market", center)
+            "hospital":
+                _build_landmark("hospital", center)
+            "parking":
+                _build_landmark("parking", center)
+            "park_exclusion":
+                pass
+            _:
+                for house_spec in block["houses"]:
+                    var house_position: Vector2 = house_spec["position"]
+                    var house_index: int = int(house_spec["index"])
+                    building_factory.add_city_house(house_position, house_index)
+        if block_count % 2 == 0:
+            await context.world_root.get_tree().process_frame
+    if _contains_xz(bounds, Vector2(54.0, 54.0)):
+        _build_landmark("park", Vector2(54.0, 54.0))
+
+
+func _contains_xz(bounds: AABB, position: Vector2) -> bool:
+    var end := bounds.position + bounds.size
+    return position.x >= bounds.position.x and position.x < end.x \
+        and position.y >= bounds.position.z and position.y < end.z
+
+
 func _build_landmark(builder_name: String, center: Vector2) -> void:
     var builder: Callable = landmark_builders.get(builder_name, Callable())
     if builder.is_valid():

@@ -70,11 +70,11 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
     var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
     # The shell contains only four exterior facade planes (no interior
-    # geometry). Keep walls double-sided: the camera may orbit and clip close
-    # to facades, and both sides must remain opaque. Windows remain opaque too.
-    # Roof panels are intentionally double-sided to prevent reversed winding
-    # from dropping a roof on the mobile renderer.
-    wall.cull_mode = BaseMaterial3D.CULL_DISABLED
+    # geometry). Keep front-face rendering enabled so reverse interior-facing
+    # surfaces are culled. Windows remain opaque too. Roof panels are
+    # intentionally double-sided to prevent reversed winding from dropping a
+    # roof on the mobile renderer.
+    wall.cull_mode = BaseMaterial3D.CULL_BACK
     roof.cull_mode = BaseMaterial3D.CULL_DISABLED
     roof_alt.cull_mode = BaseMaterial3D.CULL_DISABLED
 

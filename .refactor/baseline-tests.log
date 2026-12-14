@@ -2,13 +2,19 @@ BASELINE TEST REPORT
 ====================
 
 Repository: Rockkley/Izorpia
-Baseline commit: 19dbff0940672896be9bdea2ad51a06822c7ff65
-Baseline branch: baseline/izorpia-best-1.12.2
-Workflow run: https://github.com/Rockkley/Izorpia/actions/runs/48998382152
-Run ID: 48998382152
+Baseline commit: 92fa71884c326d9a6a45d7411c9b50f63ff528aa
+Baseline branch: refactor/19-player-radius-streaming
+Preservation ref: baseline/source-20261214-0234
+Snapshot metadata branch: baseline/snapshot-20261214-0234
 Workflow: Godot Android prototype
-Final status: completed / success
-Head SHA verified: 19dbff0940672896be9bdea2ad51a06822c7ff65
+Workflow run ID: 49194614150
+Workflow URL: https://github.com/Rockkley/Izorpia/actions/runs/49194614150
+Trigger: push
+Head branch reported by artifact metadata: refactor/19-player-radius-streaming
+Head SHA reported by artifact metadata: 92fa71884c326d9a6a45d7411c9b50f63ff528aa
+Run status: completed
+Run conclusion: success
+Build job conclusion: success
 
 CI steps (all successful):
 - Checkout
@@ -21,28 +27,37 @@ CI steps (all successful):
 - Validate Godot project and scripts
 - Runtime mesh LOD generation smoke test
 - Full-world LOD and glasses runtime smoke test
+- Deterministic world generation plan smoke test
 - Generate Android debug signing key
 - Export Android APK
 - Upload Godot APK
 
-Test result:
+Test result from the exact baseline commit:
 - Godot editor/script validation: PASS
-- Runtime mesh LOD smoke test: PASS
+- Runtime mesh LOD generation smoke test: PASS
 - Full-world runtime smoke test: PASS
-- Android ARM64 debug export: PASS
+- Deterministic world generation plan smoke test: PASS
+- Android ARM64 debug APK export: PASS
 - APK artifact upload: PASS
+- Standalone linter: NOT CONFIGURED / NOT RUN in this workflow
 
-Environment / reproducibility:
+Environment:
 - Godot: 4.4.1-stable
 - JDK: 17
 - Android platform: 35
 - Android build-tools: 35.0.0
 - Android NDK: 23.2.8568313
 - Gradle: 8.7
+- Android Gradle plugin: 8.6.1
 - Target architecture: arm64-v8a
 
-Git state note:
-The baseline is an immutable Git commit referenced by baseline/izorpia-best-1.12.2. GitHub's repository/commit API exposes the committed tree but not a local working directory, so a local git status command was not executed. No changes are included in the baseline commit beyond its recorded commit tree.
+Local git state:
+- git status: NOT RUN (no local checkout is mounted)
+- local clone attempt: BLOCKED (container could not resolve github.com)
+- requested Git tag baseline-20261214-0234: NOT CREATED (no Git tag/ref creation operation is exposed by the connected GitHub integration)
+- immutable source preservation branch: CREATED at exact baseline commit as baseline/source-20261214-0234; this is a branch, not a tag
 
-Test-log provenance:
-This report records the successful GitHub Actions step results for the exact baseline head SHA. Raw CI output remains available from the linked workflow run.
+Verification provenance:
+- CI results were read from GitHub Actions run 49194614150 associated with commit 92fa71884c326d9a6a45d7411c9b50f63ff528aa.
+- The workflow job and each listed step reported success.
+- This report does not claim a local test run, local git status, or Git tag creation.

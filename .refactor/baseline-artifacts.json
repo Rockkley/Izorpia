@@ -1,28 +1,35 @@
 {
-  "schema_version": 1,
-  "baseline_commit": "19dbff0940672896be9bdea2ad51a06822c7ff65",
-  "workflow_run_id": 48998382152,
-  "workflow_run_url": "https://github.com/Rockkley/Izorpia/actions/runs/48998382152",
+  "schema_version": 2,
+  "baseline_commit": "92fa71884c326d9a6a45d7411c9b50f63ff528aa",
+  "baseline_branch": "refactor/19-player-radius-streaming",
+  "preservation_ref": "baseline/source-20261214-0234",
+  "workflow_run_id": 49194614150,
+  "workflow_run_url": "https://github.com/Rockkley/Izorpia/actions/runs/49194614150",
+  "workflow_name": "Godot Android prototype",
   "status": "completed/success",
   "artifacts": [
     {
       "name": "Izorpia-Godot-prototype",
-      "artifact_id": 16627211642,
-      "archive_size_bytes": 37739730,
-      "archive_sha256": "2e916928c7599fb07b70cf68572ba264808dfcef6711acea9503b8259b4d4d05",
-      "artifact_created_at": "2026-12-12T16:36:49Z",
-      "expires_at": "2026-12-26T16:36:47Z",
+      "artifact_id": 16710196235,
+      "archive_size_bytes": 37835938,
+      "archive_sha256": "b8add969657cc044b4fbc3fd3bea4a4aefed13e8ea46935c7e37d8ec5a95f299",
+      "artifact_created_at": "2026-12-14T01:54:54Z",
+      "expires_at": "2026-12-28T01:54:52Z",
       "contains": "build/Izorpia-Godot.apk",
       "target": "Android ARM64 debug APK",
-      "note": "Digest is the SHA-256 of the GitHub Actions artifact archive. The original APK's individual file hash was not emitted by the workflow."
+      "note": "SHA-256 digest is for the GitHub Actions artifact ZIP archive, not the APK file inside it. The workflow confirms APK export and upload, but did not emit an individual APK SHA-256."
     }
   ],
   "build_environment": {
     "godot": "4.4.1-stable",
-    "jdk": "17",
+    "jdk": "17 (Temurin)",
     "android_platform": "35",
     "android_build_tools": "35.0.0",
     "android_ndk": "23.2.8568313",
-    "gradle": "8.7"
-  }
+    "gradle": "8.7",
+    "android_gradle_plugin": "8.6.1",
+    "architecture": "arm64-v8a"
+  },
+  "local_artifact_hash": "not_available",
+  "status_note": "Artifact metadata is verified from the GitHub Actions run for the exact baseline commit."
 }

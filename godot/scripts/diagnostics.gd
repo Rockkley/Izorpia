@@ -71,11 +71,11 @@ func _process(delta: float) -> void:
 
     if _sample_elapsed < SAMPLE_INTERVAL:
         return
-    var frame_ms := (_sample_frame_sum / maxf(1.0, float(_sample_frame_count))) * 1000.0
+    var average_frame_ms := (_sample_frame_sum / maxf(1.0, float(_sample_frame_count))) * 1000.0
     var fields := {
         "sample_duration_s": _sample_elapsed,
         "frames": _sample_frame_count,
-        "average_frame_ms": frame_ms,
+        "average_frame_ms": average_frame_ms,
         "min_frame_ms": _sample_frame_min * 1000.0,
         "max_frame_ms": _sample_frame_max * 1000.0,
         "p50_frame_ms": _frame_time_percentile(0.50),

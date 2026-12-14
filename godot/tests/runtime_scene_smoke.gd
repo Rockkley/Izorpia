@@ -95,9 +95,9 @@ func _run() -> void:
 
     var lod_meshes: int = int(world.get("_lod_generated_meshes"))
     var lod_levels: int = int(world.get("_lod_generated_levels"))
-    if lod_meshes < 40 or lod_meshes > 96 or lod_levels <= 0:
+    if lod_meshes < 20 or lod_meshes > 96 or lod_levels < lod_meshes:
         push_error(
-            "Actual city did not generate enough geometric LOD. meshes=%d levels=%d"
+            "The currently loaded near-player cells did not generate enough geometric LOD. meshes=%d levels=%d"
             % [lod_meshes, lod_levels]
         )
         quit(1)

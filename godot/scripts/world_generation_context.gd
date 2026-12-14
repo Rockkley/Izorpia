@@ -2,6 +2,7 @@ class_name WorldGenerationContext
 extends RefCounted
 
 var world_root: Node3D
+var scene_tree: SceneTree
 var surface_library: WorldSurfaceLibrary
 var static_geometry_batcher: StaticGeometryBatcher
 var interaction_service: WorldInteractionService
@@ -19,6 +20,7 @@ var surface_receiver_texture_counts: Dictionary = {}
 func configure(root: Node3D, surfaces: WorldSurfaceLibrary, batcher: StaticGeometryBatcher,
         interactions: WorldInteractionService, progress: Callable) -> void:
     world_root = root
+    scene_tree = root.get_tree()
     surface_library = surfaces
     static_geometry_batcher = batcher
     interaction_service = interactions
@@ -164,3 +166,12 @@ func create_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, n
 func release_temporary_resources() -> void:
     primitive_mesh_cache.clear()
     unit_box_mesh = null
+
+
+
+func set_world_root(target_root: Node3D) -> void:
+    world_root = target_root
+
+
+func get_scene_tree() -> SceneTree:
+    return scene_tree

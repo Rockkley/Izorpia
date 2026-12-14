@@ -1,7 +1,7 @@
 extends RefCounted
 class_name WorldChunkBuilder
 
-const CACHE_DIRECTORY := "user://world_chunks"
+const CACHE_DIRECTORY := "user://world_chunks/v17"
 const CHUNK_SIZE := 72.0
 const CHUNK_BOUNDS_MARGIN := 18.0
 

@@ -94,3 +94,40 @@ static func street_lamp_specs(city_lanes: Array, lot_centers: Array) -> Array[Di
                 specs.append({"position": Vector2(lane + side * 5.42, block_center), "yaw": yaw_x})
                 specs.append({"position": Vector2(block_center, lane + side * 5.42), "yaw": yaw_z})
     return specs
+
+
+
+static func chunk_coordinates(position: Vector3) -> Vector2i:
+    return Vector2i(floori(position.x / 72.0), floori(position.z / 72.0))
+
+
+static func chunk_bounds(coordinates: Vector2i, margin: float = 18.0) -> AABB:
+    var extent := 72.0 + margin * 2.0
+    return AABB(
+        Vector3(float(coordinates.x) * 72.0 - margin, -4.0,
+            float(coordinates.y) * 72.0 - margin),
+        Vector3(extent, 48.0, extent)
+    )
+
+
+static func map_chunk_coordinates() -> Array[Vector2i]:
+    var result: Array[Vector2i] = []
+    var minimum := floori(-CITY_LIMIT / 72.0)
+    var maximum := floori(CITY_LIMIT / 72.0)
+    for x in range(minimum, maximum + 1):
+        for z in range(minimum, maximum + 1):
+            result.append(Vector2i(x, z))
+    return result
+
+
+static func belongs_to_chunk(position: Vector3, coordinates: Vector2i) -> bool:
+    return chunk_coordinates(position) == coordinates
+
+
+static func chunk_min(coordinates: Vector2i) -> Vector2:
+    return Vector2(float(coordinates.x) * 72.0, float(coordinates.y) * 72.0)
+
+
+static func chunk_max(coordinates: Vector2i) -> Vector2:
+    var minimum := chunk_min(coordinates)
+    return minimum + Vector2(72.0, 72.0)

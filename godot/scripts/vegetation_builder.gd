@@ -108,3 +108,23 @@ func build() -> void:
         if (i + 1) % 3 == 0 or i == positions.size() - 1:
             _set_loading_progress("Посадка деревьев...", 0.50 + 0.10 * float(i + 1) / float(positions.size()))
             await get_tree().process_frame
+
+
+func build_region(bounds: AABB) -> void:
+    var positions := WorldGenerationPlan.tree_positions(
+        WorldGenerationPlan.CITY_LIMIT, WorldGenerationPlan.LOT_CENTERS
+    )
+    var created := 0
+    for i in positions.size():
+        var position: Vector2 = positions[i]
+        if position.x < bounds.position.x or position.x >= bounds.position.x + bounds.size.x \
+                or position.y < bounds.position.z or position.y >= bounds.position.z + bounds.size.z:
+            continue
+        create_tree_model(
+            context.world_root,
+            Vector3(position.x, 0.0, position.y),
+            i
+        )
+        created += 1
+        if created % 2 == 0:
+            await get_tree().process_frame

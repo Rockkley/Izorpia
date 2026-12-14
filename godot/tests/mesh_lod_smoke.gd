@@ -2,6 +2,47 @@ extends SceneTree
 
 
 func _initialize() -> void:
+    if not _validate_house_geometry():
+        quit(1)
+        return
+    if not _validate_runtime_lod():
+        quit(1)
+        return
+    print("MESH_LOD_SMOKE_OK house_shell=8 roof_panel=2 runtime_lod=valid")
+    quit()
+
+
+func _validate_house_geometry() -> bool:
+    var shell := HouseMeshFactory.create_house_shell(6.0, 4.0, 6.0)
+    var roof := HouseMeshFactory.create_roof_panel(4.0, 6.5)
+    var gable := HouseMeshFactory.create_gable_end(6.0, 3.0, 4.2, 6.5)
+
+    if HouseMeshFactory.get_triangle_count(shell) != 8:
+        push_error("House shell must contain only four exterior quads (8 triangles).")
+        return false
+    if HouseMeshFactory.get_triangle_count(roof) != 2:
+        push_error("Roof panel must contain exactly two triangles.")
+        return false
+    if HouseMeshFactory.get_triangle_count(gable) != 2:
+        push_error("Gable end must contain exactly two triangles.")
+        return false
+
+    var roof_arrays := roof.surface_get_arrays(0)
+    var roof_normals: PackedVector3Array = roof_arrays[Mesh.ARRAY_NORMAL]
+    if roof_normals.is_empty():
+        push_error("Roof panel has no generated normals.")
+        return false
+    for normal in roof_normals:
+        if normal.y < 0.99:
+            push_error("Roof panel winding must face upward before slope rotation.")
+            return false
+
+    # Exactly eight shell triangles means there is no interior wall, floor,
+    # ceiling, or other hidden room geometry in the generated house shell.
+    return true
+
+
+func _validate_runtime_lod() -> bool:
     var source_mesh := SphereMesh.new()
     source_mesh.radial_segments = 32
     source_mesh.rings = 16
@@ -34,17 +75,10 @@ func _initialize() -> void:
             "LOD generator produced no triangle reduction. source=%d lowest=%d levels=%d"
             % [source_triangles, lowest_triangles, lod_levels]
         )
-        quit(1)
-        return
+        return false
 
-    var lod_mesh: ArrayMesh = import_mesh.get_mesh()
+    var lod_mesh: Mesh = import_mesh.get_mesh()
     if lod_mesh == null:
         push_error("ImporterMesh.get_mesh() returned null after LOD generation.")
-        quit(1)
-        return
-
-    print(
-        "MESH_LOD_SMOKE_OK source_triangles=%d lowest_triangles=%d levels=%d"
-        % [source_triangles, lowest_triangles, lod_levels]
-    )
-    quit()
+        return false
+    return true

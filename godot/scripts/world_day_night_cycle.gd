@@ -227,7 +227,15 @@ func _update_local_lights() -> void:
         ).length()
         var fade := 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
         var energy := 2.35 * night * fade
-        var active := selected.has(instance_id) and night > 0.01 and energy > 0.01
+        # Keep the light and its visible bulb glow in lockstep at the outer
+        # fade edge. A source with sub-visible glow alpha must not consume a
+        # Mobile light slot or be counted as an active lamp.
+        var active := (
+            selected.has(instance_id)
+            and night > 0.01
+            and energy > 0.01
+            and night * fade > 0.012
+        )
         lamp.visible = active
         lamp.light_energy = energy if active else 0.0
     _update_lamp_bulb_glows(selected, night)

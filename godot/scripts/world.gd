@@ -229,21 +229,42 @@ func _ready() -> void:
     var phase_started_usec := Time.get_ticks_usec()
     await _make_terrain()
     _record_load_phase("terrain", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_village()
-    _record_load_phase("village", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_trees()
-    _record_load_phase("trees", phase_started_usec)
+
     phase_started_usec = Time.get_ticks_usec()
     _make_distant_skyline()
     _record_load_phase("distant_skyline", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_lamps()
-    _record_load_phase("lamps", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_traffic_lights()
-    _record_load_phase("traffic_lights", phase_started_usec)
+
+    # Terrain is static and comparatively cheap. Merge it once, while the
+    # expensive residential/vegetation/light content is generated only for
+    # chunks that the camera can currently see.
+    _set_loading_progress("Объединение дорожной сети...", 0.62)
+    await static_geometry_batcher.combine_registered_into(self, true)
+    static_geometry_batcher.initial_batch_count = static_geometry_batcher.static_batch_count
+
+    _make_camera()
+    _create_post_processing()
+
+    var weather_script := load("res://scripts/world_weather_controller.gd") as Script
+    weather_controller = weather_script.new() as Node3D
+    weather_controller.name = "WorldWeatherController"
+    add_child(weather_controller)
+    weather_controller.call("configure", player, sun, world_environment, surface_library)
+
+    # Lamp glow pools are a single low-cost MultiMesh across the map. Actual
+    # lamp models/lights are built later only in generated spatial cells.
+    var all_lamp_specs: Array[Dictionary] = WorldGenerationPlanScript.street_lamp_specs(
+        WorldGenerationPlanScript.CITY_LANES, WorldGenerationPlanScript.LOT_CENTERS
+    )
+    street_lighting_builder._create_streetlamp_ground_pools(all_lamp_specs)
+    streetlamp_pool_material = street_lighting_builder.streetlamp_pool_material
+    streetlamp_pool_instance = street_lighting_builder.streetlamp_pool_instance
+    streetlamp_pool_count = street_lighting_builder.streetlamp_pool_count
+
+    lamps = street_lighting_builder.lamps
+    accent_lights = building_factory.accent_lights
+    window_glow_materials = building_factory.window_glow_materials
+    sign_glow_materials = building_factory.sign_glow_materials
+    traffic_signal_groups = street_lighting_builder.traffic_signal_groups
 
     day_night_cycle = WorldDayNightCycle.new()
     day_night_cycle.name = "DayNightCycle"
@@ -263,57 +284,44 @@ func _ready() -> void:
         traffic_signal_groups,
         _initial_world_time
     )
-
-    _set_loading_progress("Расстановка объектов...", 0.88)
-    _make_street_furniture()
-    await get_tree().process_frame
-
-    _set_loading_progress("Группировка одинаковых моделей...", 0.92)
-    var remaining_static_groups: Dictionary = await _combine_static_geometry()
-
-    _make_camera()
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.set_camera(camera)
-    _create_post_processing()
-
-    var weather_script := load("res://scripts/world_weather_controller.gd") as Script
-    weather_controller = weather_script.new() as Node3D
-    weather_controller.name = "WorldWeatherController"
-    add_child(weather_controller)
-    weather_controller.call("configure", player, sun, world_environment, surface_library)
+    day_night_cycle.set_camera(camera)
 
     # (0, 0) is occupied by the church's solid hall collision. Start in the
-    # center of the open road junction at (18, 18), not inside a building.
+    # center of the open road junction at (18, 1.15, 18).
     player.global_position = PLAYER_SPAWN_POSITION
     player.reset_physics_interpolation()
     player.velocity = Vector3.ZERO
-    # Let Godot register all static collision shapes in the physics server
-    # before the CharacterBody3D starts simulating gravity.
+    _update_distant_skyline_visibility()
+
+    _set_loading_progress("Загрузка ближайших кварталов...", 0.72)
+    await _start_world_chunk_streaming()
+    static_geometry_batcher.merge_complete = true
+
+    # Let Godot register the generated collision shapes before player physics.
     await get_tree().physics_frame
     await get_tree().physics_frame
     player.global_position = PLAYER_SPAWN_POSITION
     player.reset_physics_interpolation()
     player.velocity = Vector3.ZERO
+
     _world_initialized = true
     player.set_physics_process(true)
     var load_seconds := float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0
     loading_hud.call("finish_loading", load_seconds)
-    print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=%d scene_children=%d" % [
-        load_seconds, _static_initial_batch_count, remaining_static_groups.size(), get_child_count()
+    print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=0 scene_children=%d" % [
+        load_seconds, _static_initial_batch_count, get_child_count()
     ])
     _record_diagnostic_event("WORLD_READY", {
         "load_seconds": load_seconds,
         "initial_batches": _static_initial_batch_count,
-        "remaining_groups": remaining_static_groups.size(),
+        "remaining_groups": 0,
         "scene_children": get_child_count(),
         "source_meshes": static_geometry_batcher.get_registered_mesh_count(),
         "lod_meshes": _lod_generated_meshes,
+        "loaded_chunks": world_chunk_streamer.call("get_loaded_chunk_count"),
+        "total_chunks": world_chunk_streamer.get("total_chunk_count"),
         "diagnostics_snapshot": get_diagnostics_snapshot()
     })
-    if not remaining_static_groups.is_empty():
-        call_deferred("_finish_remaining_static_geometry", remaining_static_groups)
-    else:
-        call_deferred("_start_world_chunk_streaming")
 
 func _set_loading_progress(message: String, progress: float) -> void:
     if is_instance_valid(loading_hud):

@@ -337,6 +337,7 @@ func _make_residential_frontage_props() -> void:
         var house := houses[index] as Node3D
         if not is_instance_valid(house):
             continue
+        var placement_index := int(house.get_meta("house_index", index))
         var footprint: Vector2 = house.get_meta("footprint", Vector2(6.0, 6.0))
         var front_wall := house.to_global(Vector3(0.0, 0.0, -footprint.y * 0.5 - 0.05))
         var outward := -house.global_transform.basis.z.normalized()
@@ -347,31 +348,31 @@ func _make_residential_frontage_props() -> void:
         # Keep the full sidewalk clear, but use the narrow frontage strip
         # between the pavement edge and the building instead of hiding props
         # deep inside residential lots.
-        if index % 5 == 0:
+        if placement_index % 5 == 0:
             var mailbox_position: Vector3 = front_wall + outward * 0.95 + right * footprint.x * 0.30 * free_side
             mailbox_position.y = 0.0
             if not _footprint_near_road_or_sidewalk(mailbox_position, Vector2(0.72, 0.62), rotation_y, 0.12) and not _is_inside_other_house(mailbox_position, house, 0.25):
                 _make_mailbox(mailbox_position, rotation_y, metal)
                 mailbox_count += 1
-        if index % 7 == 2:
+        if placement_index % 7 == 2:
             var bin_position: Vector3 = front_wall + outward * 1.05 - right * footprint.x * 0.28 * free_side
             bin_position.y = 0.0
             if not _footprint_near_road_or_sidewalk(bin_position, Vector2(0.80, 0.80), rotation_y, 0.12) and not _is_inside_other_house(bin_position, house, 0.30):
                 _make_trash_bin(bin_position, metal, stone)
                 bin_count += 1
-        if index % 11 == 6:
+        if placement_index % 11 == 6:
             var hydrant_position: Vector3 = front_wall + outward * 1.10 + right * footprint.x * 0.12
             hydrant_position.y = 0.0
             if not _footprint_near_road_or_sidewalk(hydrant_position, Vector2(0.55, 0.55), rotation_y, 0.12) and not _is_inside_other_house(hydrant_position, house, 0.20):
                 _make_hydrant(hydrant_position, rotation_y, metal)
                 hydrant_count += 1
-        if index % 13 == 8:
+        if placement_index % 13 == 8:
             var newspaper_position: Vector3 = front_wall + outward * 1.00 - right * footprint.x * 0.10
             newspaper_position.y = 0.0
             if not _footprint_near_road_or_sidewalk(newspaper_position, Vector2(0.72, 0.58), rotation_y, 0.12) and not _is_inside_other_house(newspaper_position, house, 0.20):
                 _make_newspaper_box(newspaper_position, rotation_y, metal)
                 newspaper_count += 1
-        if index % 17 == 10:
+        if placement_index % 17 == 10:
             var rack_position: Vector3 = front_wall + outward * 1.35 + right * footprint.x * 0.28
             rack_position.y = 0.0
             if not _footprint_near_road_or_sidewalk(rack_position, Vector2(1.60, 0.52), rotation_y, 0.12) and not _is_inside_other_house(rack_position, house, 0.25):

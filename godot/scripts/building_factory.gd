@@ -50,6 +50,7 @@ func add_city_house(position_2d: Vector2, index: int) -> void:
     var house := Node3D.new()
     house.name = "House_%02d" % index
     house.add_to_group("city_house")
+    house.set_meta("house_index", index)
     house.set_meta("footprint", Vector2(widths[index % widths.size()], depths[index % depths.size()]))
     house.position = Vector3(position_2d.x, 0, position_2d.y)
     var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12, PI * 0.25, -PI * 0.25]
@@ -68,9 +69,9 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var wall := _surface_mat(wall_color, 0.92, wall_texture)
     var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
     var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
-    # Structural facade planes are single opaque walls. Disable back-face
-    # removal here because mesh batching and mobile winding conventions must
-    # never make an exterior wall disappear from an oblique camera angle.
+    # The shell contains exterior faces only. Correct outward winding allows
+    # back-face culling to hide the reverse side and prevents the camera from
+    # showing a duplicate "interior" skin through any gap or open edge.
     wall.cull_mode = BaseMaterial3D.CULL_BACK
     roof.cull_mode = BaseMaterial3D.CULL_BACK
     roof_alt.cull_mode = BaseMaterial3D.CULL_BACK

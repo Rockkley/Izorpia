@@ -54,6 +54,9 @@ func build_chunk(coordinates: Vector2i) -> Node3D:
     city_block_builder.building_factory.accent_lights.clear()
     city_block_builder.building_factory.window_glow_materials.clear()
     city_block_builder.building_factory.sign_glow_materials.clear()
+    # Glow resources are intentionally unique per chunk. DayNightCycle can then
+    # unregister an unloaded chunk without dropping a shared neighbour material.
+    city_block_builder.building_factory.clear_material_caches()
     street_lighting_builder.lamps.clear()
     street_lighting_builder.traffic_signal_groups.clear()
 

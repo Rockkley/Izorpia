@@ -407,6 +407,9 @@ func _make_signal_bulb(parent: Node3D, position: Vector3,
     bulb.material_override = material
     bulb.layers = 1
     bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # DayNightCycle resolves the three lenses by child name after a chunk is
+    # restored, so these tiny dynamic surfaces must remain separate nodes.
+    context.preserve_lod_critical_mesh(bulb, "traffic_signal_lens")
     parent.add_child(bulb)
     return bulb
 

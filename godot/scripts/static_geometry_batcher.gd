@@ -72,7 +72,9 @@ func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> 
     var keys: Array = groups.keys()
     keys.sort()
     for key_value in keys:
-        _merge_static_group(String(key_value), groups[key_value], generate_lod, target_root)
+        var allow_lod := generate_lod and lod_generated_meshes < INITIAL_LOD_BUDGET
+        _merge_static_group(String(key_value), groups[key_value], allow_lod, target_root)
+    merge_total_groups += keys.size()
     return keys.size()
 
 

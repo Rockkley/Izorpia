@@ -50,9 +50,9 @@ func build_chunk(coordinates: Vector2i) -> Node3D:
     var light_count := await street_lighting_builder.build_chunk(coordinates)
     street_furniture_builder.build_chunk(coordinates)
     var batches := await geometry_batcher.combine_chunk(chunk_root)
-    building_factory.accent_lights.clear()
-    building_factory.window_glow_materials.clear()
-    building_factory.sign_glow_materials.clear()
+    city_block_builder.building_factory.accent_lights.clear()
+    city_block_builder.building_factory.window_glow_materials.clear()
+    city_block_builder.building_factory.sign_glow_materials.clear()
     street_lighting_builder.lamps.clear()
     street_lighting_builder.traffic_signal_groups.clear()
 

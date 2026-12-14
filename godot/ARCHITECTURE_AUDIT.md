@@ -60,13 +60,13 @@ The world controller retains a small public compatibility surface for the HUD an
 
 ### Architecture guardrails
 
-The runtime smoke test now checks that the panorama, surface library, day/night cycle, camera rig, interaction service and static batcher do not reference `WorldController` or use a dynamic `world.call(...)` back-channel. It verifies that the batcher is active and places a 3,100-line ceiling on `world.gd`; the controller is now 2,596 lines / 87 functions.
+The runtime smoke test now checks that the panorama, surface library, day/night cycle, camera rig, interaction service and static batcher do not reference `WorldController` or use a dynamic `world.call(...)` back-channel. It verifies that the batcher is active and places a 3,100-line ceiling on `world.gd`; the controller was reduced to 1,501 lines by PR16's generation extraction.
 
 ## Remaining architecture debt
 
 This is a substantial first refactoring pass, not a claim that every god object has been eliminated.
 
-1. **World generation still belongs to `WorldController`.** Terrain, roads, residential blocks, houses, park, hospital, props, trees, street lights and traffic lights should be split into small builders with explicit inputs and outputs. A likely division is `TerrainBuilder`, `CityBlockBuilder`, `BuildingFactory`, `StreetFurnitureFactory` and `StreetLightingBuilder`.
+1. **Spatial generation is now chunk-owned.** PR17 moves terrain, houses, trees, street furniture and local lighting to deterministic per-chunk builders. Landmark construction still uses small explicit Callable ports from the composition root; a future boundary-only refactor can remove those ports without changing the runtime chunk contract.
 2. **Player movement and presentation remain combined.** A dedicated animation/presentation controller should consume movement/facing state and own sprite-sheet loading, frame selection and flashlight visual anchoring.
 3. **HUD still depends on concrete game classes.** Replace direct implementation calls with a small command/signal contract. Keep UI construction separate from input routing and touch layout.
 4. **Diagnostics should consume a typed snapshot/provider contract.** The logger should not need an arbitrary world node or dynamic method name.
@@ -89,3 +89,15 @@ Refactor one subsystem at a time. After each extraction, run editor parsing, hea
 - Landmark creation remains behind explicit `Callable` ports supplied by the composition root. Builders do not hold a controller reference or use a dynamic world back-channel.
 - The composition root retains forwarding methods for existing scene/HUD contracts while the extracted modules own the spatial algorithms and geometry caches.
 
+
+
+## 2026-12-14 — Direct spatial chunk generation
+
+- Replaced full-world scene construction followed by serialization with a generator that creates only requested 72 m cells. A camera-frustum check and player safety radius decide which cells are loaded; remote cells have no scene nodes until requested.
+- The 36-cell city grid is derived from a pure coordinate plan. Residential house indices remain globally stable, while each individual house is assigned by its own position rather than the parent block centre to avoid omissions/duplicates at chunk boundaries.
+- The generator uses an identity chunk root and a narrow typed context, runs the local terrain/city/vegetation/furniture/lighting builders, then batches only that chunk's static mesh registry before handing the PackedScene to the streamer.
+- A single global ground collision shape and the boundary walls remain active. Rendered ground, road strips, sidewalks, curbs, markings and crosswalks are clipped/owned by individual cells.
+- Static lamp poles and traffic housings are now merged per chunk/material. Dynamic signal lenses and actual OmniLight nodes remain individual runtime objects. Semantic groups are propagated to the merged batches.
+- Residential exterior wall faces use outward winding and single-sided back-face culling; no interior room/floor/ceiling geometry is generated. Roof geometry is checked across flat, shed and pitched styles.
+- Android startup no longer instantiates a second copy of a just-saved chunk to verify the cache. Headless CI continues to verify every saved PackedScene. Cache format is versioned under user://world_chunks/v17.
+- This is a structural performance improvement, not a measured FPS claim. Real-device sustained frame time, memory, thermal and camera-turn behaviour are measured separately in PR18.

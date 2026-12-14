@@ -245,7 +245,7 @@ The Android workflow runs the full Godot import/parse pass, LOD smoke test, full
 
 # Opaque residential shells and smooth rain — 2026-12-13
 
-- Exterior house walls use two-sided opaque material culling so incorrect face winding or mobile view-angle differences cannot expose a missing facade. Window panes are explicitly opaque and no room/interior meshes are authored.
+- Exterior house walls are outward-wound, opaque single-sided surfaces using CULL_BACK. Window panes are explicitly opaque. No room/interior meshes or textures are authored; the two-sided setting has been removed because it allowed the reverse side of exterior walls to appear like an interior skin.
 - Rain shader now uses derivative-based antialiasing and softer streak widths across three depth layers. Screen distortion/highlight strength is reduced so rain remains visible without the pixel-grid look.
 - Headless CI validates material policy and shader source structure; final facade visibility and rain appearance still need handset inspection.
 
@@ -296,3 +296,26 @@ The procedural city is still generated and statically batched in full once at st
 - Added deterministic-plan smoke tests to CI. Full runtime scene smoke and Android export remain mandatory.
 - Initial whole-map generation is unchanged; on-demand chunk generation remains the separately scoped PR17.
 
+
+
+# True spatial chunk generation — 2026-12-14
+
+- Startup now builds a 36-cell spatial manifest and procedurally creates only the chunks that intersect the camera frustum or player safety radius. The earlier full-world generate → full-world batch → chunk serialization path is no longer called from WorldController._ready().
+- Chunk size is 72 m; each culling AABB has an 18 m safety margin, the player always retains a 24 m radius, unload hysteresis is 14 m, refresh cadence is 0.20 s and post-start streaming adds no more than two chunks per update.
+- House placements route by each house's own stable world-coordinate index, not by the parent block centre. Trees, lamps, signals, props and road geometry also use coordinate-based chunk ownership.
+- Ground/boundary collision is global and created once. Terrain render geometry and static batches are chunk-local. Each chunk clears the static batcher's source registry after combining.
+- Static lamp poles and signal housings are now eligible for material-based chunk batching. The dynamic red/amber/green lenses remain preserved as separate nodes so the day/night controller can resolve their named NodePaths; OmniLights remain separate.
+- Per-chunk batches propagate semantic support, roof, facade and receiver groups so runtime diagnostics can inspect the rendered merged geometry.
+- The outer shell remains opaque and contains only four exterior walls (8 triangles). The wall material uses outward-face back-face culling. Roof style regression tests cover pitched, flat and shed roofs.
+- The streamer no longer instantiates a second PackedScene during Android startup solely to verify a just-saved chunk. Headless CI still does this verification. Failed saves are counted and the scene remains active in memory.
+- user://world_chunks/v17 isolates the new spatial cache layout from the older post-build chunk cache.
+- The full headless integration test forces all 36 cells to load; a camera-culling probe unloads and restores cells. A normal mobile renderer uses camera visibility and safety radius instead.
+- CI can prove code paths, full-world correctness and static geometry ownership. It cannot prove sustained FPS or GPU/thermal behaviour on the phone. PR18 adds device telemetry; handset measurements remain necessary.
+
+# Texture format audit — 2026-12-14
+
+- world_surface_atlas.png: indexed 128×128 PNG, approximately 13.5 KB. Converting this file would not materially affect GPU memory or rendering throughput.
+- Character animation sheets: RGBA PNG sprite sheets, including 1,448×1,086, 1,536×1,024 and 1,774×887 source resolutions. Their alpha edges and line work are quality-sensitive.
+- The project already uses the Mobile renderer and enables textures/vram_compression/import_etc2_astc=true. Godot performs platform-specific VRAM compression at import; a lossless source-image conversion does not replace GPU texture compression.
+- No source images or import flags were changed. PNG → lossless WebP can save packaged disk space, but it does not reduce GPU residency when imported losslessly. ETC2/ASTC VRAM formats are GPU-efficient but can be lossy depending on settings, so they are not described as visually lossless.
+- Texture re-encoding was excluded from this change because no lossless conversion was shown to lower runtime GPU memory or frame time without changing visual output.

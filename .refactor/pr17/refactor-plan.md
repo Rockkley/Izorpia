@@ -91,6 +91,10 @@ The following 52 tracked paths are frozen. They must remain byte-for-byte / Git-
 - `gradle.properties`
 - `settings.gradle`
 
+## Implementation status — 2026-12-14
+
+The direct chunk-generation pipeline is implemented on the branch. The full-world build/serialize phase is no longer called by the startup path. Final acceptance remains blocked on the current CI/runtime/roof tests and Android ARM64 export. All changes stay inside the allowlist below.
+
 ## Scope objective
 
 Replace the generate-whole-world → batch-whole-world → serialize-to-chunks pipeline with direct deterministic per-chunk generation. Preserve the established coordinate plan and spawn location. Generate global collision/boundary resources once; generate render geometry, houses, landmarks, trees, props, local lights, traffic signals and material batches in the owning chunk. Do not create remote chunk scene nodes at startup. Generate/cache chunks as they enter the requested view volume and release them on unload.
@@ -125,3 +129,14 @@ Replace the generate-whole-world → batch-whole-world → serialize-to-chunks p
 ## Baseline caveat
 
 GitHub's tree API returns per-file Git blob SHA-1, not SHA-256. This session has no local Git working tree, so a local `git status` and tag could not be created. The immutable commit/tree IDs plus the recorded per-file Git blob hashes are the source of truth for frozen-file checks.
+
+
+## PR17 implementation notes
+
+- House roots carry the original global house_index so frontage props preserve their previous modulo placement distribution when houses are split across cells.
+- A house is routed by its own world position, not the 72 m block anchor. This handles blocks whose centre lies exactly on a cell boundary.
+- Only the three traffic lenses and actual live OmniLights remain individual. Static lamp poles and signal housings join per-chunk material batches; support group metadata is copied to their merged surface.
+- Glow material caches are cleared between chunk builds so unloading one cell cannot remove a material still used by another cell from the day/night registry.
+- The streetlamp MultiMesh is generated from the local cell's filtered lamp list; each chunk no longer receives all 224 ground-glow instances.
+- Android startup skips the immediate duplicate PackedScene reload used by headless verification, preventing an avoidable temporary second copy of each chunk from increasing the startup memory peak.
+- Source textures remain unchanged. Texture import policy and reasons are recorded in godot/QUALITY_AUDIT.md.

@@ -401,3 +401,16 @@
 - Preserved existing layout, ordering, collision and interaction behavior, visual material parameters and node-group metadata.
 - Added deterministic planning smoke tests and architecture-boundary assertions to Android CI.
 
+
+
+## 2026-12-14 — True streamed chunk generation and exterior shell repair
+
+- Replaced whole-world generation followed by chunk serialization with deterministic on-demand generation of camera-visible/safety-radius chunks.
+- The city now has 36 spatial cells at 72 m each. Each chunk locally builds its terrain render surfaces, assigned houses/landmarks, trees, street props, lamps, traffic signals and material batches.
+- Ground and boundary collision are generated once globally. The static batcher registry is cleared after every chunk; a chunk's merged meshes live under that chunk root.
+- Static lamp poles and traffic-light housings now batch by local material group. Dynamic signal lenses and active light nodes remain individual objects to preserve day/night and runtime controls.
+- House exterior masonry uses outward face winding with single-sided opaque CULL_BACK; no interior room surfaces are built. Roofs are checked for all five style variants (flat, shed and three pitched variants).
+- Added deterministic chunk ownership and roof/shell geometry tests plus full-world headless runtime validation. Android startup avoids verifying the same saved PackedScene by loading a duplicate copy; headless CI retains the cache round-trip test.
+- Audited texture sources and import policy. Kept existing PNGs and Mobile ETC2/ASTC VRAM compression because a lossless file conversion alone would not reduce runtime GPU memory or improve FPS.
+- Real-device FPS/memory/thermal measurements remain part of PR18, not inferred from a headless CI pass.
+

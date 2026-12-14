@@ -285,7 +285,8 @@ func _process_generation_queue() -> void:
             continue
 
         var coordinates: Vector2i = record["coordinates"]
-        var root := await _chunk_generator.call(coordinates) as Node3D
+        var generated_value = await _chunk_generator.call(coordinates)
+        var root := generated_value as Node3D
         if not is_instance_valid(root):
             push_warning("Procedural generator returned no root for chunk " + key)
             _load_failure_count += 1

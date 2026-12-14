@@ -176,6 +176,10 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
             _chunks[key] = {
                 "coordinates": coordinate,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
+                "content_bounds": AABB(
+                    Vector3(float(coordinate.x) * CHUNK_SIZE, -4.0, float(coordinate.y) * CHUNK_SIZE),
+                    Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE)
+                ),
                 "path": "",
                 "loaded_root": chunk_root,
                 "fallback": true

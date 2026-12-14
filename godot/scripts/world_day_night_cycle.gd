@@ -115,11 +115,11 @@ func _create_lamp_bulb_glow_batch() -> void:
     _lamp_bulb_glow_multimesh.mesh = bulb_mesh
     _lamp_bulb_glow_multimesh.instance_count = LAMP_LOCAL_LIGHT_BUDGET
     _lamp_bulb_glow_multimesh.visible_instance_count = 0
-    # Dynamic instances move across the full playable city. Give the single
-    # overlay batch conservative world bounds so Mobile culling never drops it.
+    # The overlay follows the player, so its local bounds only need to
+    # cover the active-light radius and the height of a streetlamp bulb.
     _lamp_bulb_glow_multimesh.custom_aabb = AABB(
-        Vector3(-180.0, -5.0, -180.0),
-        Vector3(360.0, 20.0, 360.0)
+        Vector3(-16.0, -6.0, -16.0),
+        Vector3(32.0, 24.0, 32.0)
     )
 
     var glow_shader := Shader.new()
@@ -159,6 +159,11 @@ func _update_lamp_bulb_glows(selected_lamp_ids: Dictionary, night_amount: float)
     if not is_instance_valid(_lamp_bulb_glow_instance) or _lamp_bulb_glow_multimesh == null:
         return
     var count := 0
+    if _player != null:
+        # Keep the MultiMesh origin at the player and store every bulb offset
+        # relative to that origin. This avoids stale/world-root transforms when
+        # streamed streetlights are reparented into their owning chunk.
+        _lamp_bulb_glow_instance.global_position = _player.global_position
     if night_amount > 0.01 and _player != null:
         for lamp in _lamps:
             if count >= LAMP_LOCAL_LIGHT_BUDGET:
@@ -172,9 +177,10 @@ func _update_lamp_bulb_glows(selected_lamp_ids: Dictionary, night_amount: float)
                 lamp.global_position.z - _player.global_position.z
             ).length()
             var fade := 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
-            var instance_transform := _lamp_bulb_glow_instance.global_transform.affine_inverse() * Transform3D(
+            var local_bulb_position := lamp.global_position - _lamp_bulb_glow_instance.global_position
+            var instance_transform := Transform3D(
                 Basis.IDENTITY.scaled(Vector3.ONE * 1.45),
-                lamp.global_position
+                local_bulb_position
             )
             _lamp_bulb_glow_multimesh.set_instance_transform(count, instance_transform)
             _lamp_bulb_glow_multimesh.set_instance_custom_data(

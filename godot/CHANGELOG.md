@@ -1,3 +1,7 @@
+## 2026-12-14 — Streamed lamp material registration
+
+- Keep the world-level lamp emissive-material reference synchronized when each spatial chunk generates its streetlamps. The day/night controller already registers each chunk's material; this restores the scene-level reference used by runtime diagnostics and lighting controls.
+
 ## 2026-12-14 — Chunk boundary ownership
 
 - Made regional lamp and traffic-signal selection half-open on each axis, matching city-block and vegetation ownership. This prevents duplicate fixtures when a position lies exactly on a shared chunk edge.

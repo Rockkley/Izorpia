@@ -218,8 +218,8 @@ func _run() -> void:
             push_error("House shell must retain all four complete exterior walls with no redundant interior faces: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
             quit(1)
             return
-        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_DISABLED:
-            push_error("House exterior walls must remain opaque and visible from all exterior camera angles: " + house.name)
+        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_BACK:
+            push_error("House exterior walls must use opaque front-face rendering so reverse interior-facing surfaces are culled: " + house.name)
             quit(1)
             return
         if int(house.get_meta("house_window_transparency", -1)) != BaseMaterial3D.TRANSPARENCY_DISABLED or int(house.get_meta("house_interior_mesh_count", -1)) != 0:

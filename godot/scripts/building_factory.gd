@@ -117,7 +117,16 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
     var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
     var roof_wall_overlap := 0.08 if roof_style == 1 else 0.04
+    var shell_faces := masonry_mesh.get_faces()
+    var shell_max_y := -100000.0
+    for vertex in shell_faces:
+        shell_max_y = maxf(shell_max_y, vertex.y)
     root.set_meta("house_shell_triangle_count", shell_triangles)
+    # Capture source geometry before StaticGeometryBatcher consumes its
+    # temporary MeshInstance3D nodes. Runtime audits read these measurements
+    # from the house root after the meshes have been merged.
+    root.set_meta("house_shell_max_y", shell_max_y)
+    root.set_meta("house_roof_audit_captured", false)
     root.set_meta("house_shell_profile", "shed" if roof_style == 3 else "rectangular")
     root.set_meta("house_roof_style", roof_style)
     root.set_meta("house_roof_wall_gap", 0.0)
@@ -173,6 +182,10 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         var flat_deck := _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
             roof, "FlatRoofDeck")
         roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(flat_deck.mesh)
+        root.set_meta("house_roof_flat_position", flat_deck.position)
+        root.set_meta("house_roof_flat_scale", flat_deck.scale)
+        root.set_meta("house_roof_flat_box_mesh", flat_deck.mesh is BoxMesh)
+        root.set_meta("house_roof_audit_captured", true)
         _box(root, Vector3(0, roof_y + 0.20, -depth * 0.5 - 0.10),
             Vector3(width + 0.48, 0.52, 0.22), stone, "FrontRoofParapet")
         _box(root, Vector3(0, roof_y + 0.20, depth * 0.5 + 0.10),
@@ -187,6 +200,11 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
             Vector3(width + 0.55, 0.18, depth + 0.72), roof, "ShedRoof")
         shed.rotation.z = -roof_slope
         roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(shed.mesh)
+        root.set_meta("house_roof_shed_position", shed.position)
+        root.set_meta("house_roof_shed_scale", shed.scale)
+        root.set_meta("house_roof_shed_rotation", shed.rotation.z)
+        root.set_meta("house_roof_shed_box_mesh", shed.mesh is BoxMesh)
+        root.set_meta("house_roof_audit_captured", true)
         _box(root, Vector3(0, roof_y - 0.20, -depth * 0.5),
             Vector3(width + 0.12, 0.30, 0.16), dark_stone, "ShedEave")
     else:
@@ -196,6 +214,15 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         var right := _box(root, Vector3(width * 0.235, roof_y, 0),
             Vector3(roof_panel_width, 0.18, depth + 0.72), roof, "RoofRight")
         right.rotation.z = -roof_slope
+        root.set_meta("house_roof_left_position", left.position)
+        root.set_meta("house_roof_left_scale", left.scale)
+        root.set_meta("house_roof_left_rotation", left.rotation.z)
+        root.set_meta("house_roof_left_box_mesh", left.mesh is BoxMesh)
+        root.set_meta("house_roof_right_position", right.position)
+        root.set_meta("house_roof_right_scale", right.scale)
+        root.set_meta("house_roof_right_rotation", right.rotation.z)
+        root.set_meta("house_roof_right_box_mesh", right.mesh is BoxMesh)
+        root.set_meta("house_roof_audit_captured", true)
         roof_triangle_count = (
             HOUSE_MESH_FACTORY.get_triangle_count(left.mesh)
             + HOUSE_MESH_FACTORY.get_triangle_count(right.mesh)

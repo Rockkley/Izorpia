@@ -51,6 +51,7 @@ func add_city_house(position_2d: Vector2, index: int) -> void:
     house.name = "House_%02d" % index
     house.add_to_group("city_house")
     house.set_meta("footprint", Vector2(widths[index % widths.size()], depths[index % depths.size()]))
+    house.set_meta("house_index", index)
     house.position = Vector3(position_2d.x, 0, position_2d.y)
     var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12, PI * 0.25, -PI * 0.25]
     house.rotation.y = rotations[index % rotations.size()]

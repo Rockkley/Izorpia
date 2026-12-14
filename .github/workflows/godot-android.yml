@@ -2,7 +2,7 @@ name: Godot Android prototype
 
 on:
   push:
-    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders, refactor/17-roof-shell-culling]
+    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders, refactor/17-roof-shell-culling, refactor/18-mobile-performance-capture]
     paths:
       - 'godot/**'
       - '.github/workflows/godot-android.yml'
@@ -90,6 +90,16 @@ jobs:
             exit 1
           fi
           grep -q 'WORLD_LOD_GLASSES_RUNTIME_OK' /tmp/godot-smoke-test.log
+
+      - name: Mobile frame-time benchmark smoke test
+        run: |
+          set -o pipefail
+          timeout 180s godot --headless --path godot --script res://tests/mobile_performance_benchmark.gd 2>&1 | tee /tmp/godot-mobile-performance.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script|Invalid call|Invalid type' /tmp/godot-mobile-performance.log; then
+            echo 'Mobile frame-time benchmark failed.'
+            exit 1
+          fi
+          grep -q 'MOBILE_PERFORMANCE_BENCHMARK_OK' /tmp/godot-mobile-performance.log
 
       - name: Deterministic world generation plan smoke test
         run: |

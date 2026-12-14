@@ -70,7 +70,7 @@ func _run() -> void:
         await process_frame
         streaming_waited_frames += 1
         streamer = world.get_node_or_null("WorldChunkStreamer") as WorldChunkStreamer
-    if streamer == null or not streamer.build_complete or streamer.total_chunk_count < 8:
+    if streamer == null or not streamer.build_complete or streamer.total_chunk_count != 36:
         push_error("World chunk streaming did not build and verify its expected chunk set.")
         quit(1)
         return
@@ -155,7 +155,7 @@ func _run() -> void:
     var light_supports: int = world.get_tree().get_nodes_in_group("street_light_support").size()
     var signal_supports: int = world.get_tree().get_nodes_in_group("traffic_light_support").size()
     var signal_models: Array = world.get_tree().get_nodes_in_group("traffic_signal_model")
-    var signal_groups: Array = world.get("traffic_signal_groups")
+    var signal_groups: Array = (world.get("day_night_cycle") as WorldDayNightCycle).get("_traffic_signal_groups")
     if signal_models.size() != 36 or signal_groups.size() != 36:
         push_error("All 36 traffic signal models must be generated at the nine central junctions.")
         quit(1)
@@ -204,13 +204,37 @@ func _run() -> void:
         return
 
     var city_houses: Array = world.get_tree().get_nodes_in_group("city_house")
+    if streamer.get_loaded_chunk_count() != 36:
+        push_error("Headless full-world runtime verification must load all 36 chunks.")
+        quit(1)
+        return
+    var unique_chunk_roots := world.get_tree().get_nodes_in_group("world_chunk")
+    if unique_chunk_roots.size() != 36:
+        push_error("Expected 36 independently generated chunk roots; found %d." % unique_chunk_roots.size())
+        quit(1)
+        return
     if city_houses.size() < 100:
         push_error("The generated city is missing its expected house population.")
         quit(1)
         return
     var total_house_shell_triangles := 0
     var total_house_roof_triangles := 0
+    var unique_house_indices := {}
     for house in city_houses:
+        var house_index := int(house.get_meta("house_index", -1))
+        if house_index < 0 or unique_house_indices.has(house_index):
+            push_error("Each generated house must retain a unique deterministic placement index.")
+            quit(1)
+            return
+        unique_house_indices[house_index] = true
+        if not bool(house.get_meta("house_exterior_only", false)) or int(house.get_meta("house_interior_mesh_count", -1)) != 0:
+            push_error("Interior geometry was found or exterior-only house metadata is missing: " + house.name)
+            quit(1)
+            return
+        if int(house.get_meta("house_roof_detail_count", 0)) <= 0:
+            push_error("A house has no roof geometry: " + house.name)
+            quit(1)
+            return
         var shell_triangles := int(house.get_meta("house_shell_triangle_count", 0))
         var roof_triangles := int(house.get_meta("house_roof_triangle_count", 999))
         var legacy_shingle_meshes := int(house.get_meta("house_roof_shingle_mesh_count", -1))
@@ -218,7 +242,7 @@ func _run() -> void:
             push_error("House shell must retain all four complete exterior walls with no redundant interior faces: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
             quit(1)
             return
-        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_DISABLED:
+        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_BACK:
             push_error("House exterior walls must remain opaque and visible from all exterior camera angles: " + house.name)
             quit(1)
             return
@@ -244,9 +268,9 @@ func _run() -> void:
         return
     print("HOUSE_FACADE_INTEGRITY_OK houses=%d shell_triangles=%d roof_triangles=%d old_roof_tile_boxes_per_house=50" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles])
 
-    var world_lamps: Array = world.get("lamps")
-    if world_lamps.size() != 224 or int(world.get("lamp_bulb_count")) != world_lamps.size():
-        push_error("Not all generated street lamps have a complete light source. lamps=%d bulbs=%d" % [world_lamps.size(), int(world.get("lamp_bulb_count"))])
+    var world_lamps: Array = world.get_tree().get_nodes_in_group("world_street_lamp_light")
+    if world_lamps.size() != 224:
+        push_error("Not all generated street lamps have a complete light source. lamps=%d bulbs=%d" % [world_lamps.size(), world_lamps.size()])
         quit(1)
         return
     var saved_lighting_time: float = float(world.get("world_time"))
@@ -259,7 +283,7 @@ func _run() -> void:
     day_night_cycle.set_camera(test_camera)
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
-    var lamp_material := world.get("lamp_glow_material") as StandardMaterial3D
+    var lamp_material := (world.get("street_lighting_builder") as StreetLightingBuilder).lamp_glow_material
     var active_lamp_points := 0
     for lamp_value in world_lamps:
         var lamp := lamp_value as OmniLight3D
@@ -297,13 +321,18 @@ func _run() -> void:
         push_error("Distant panorama is not darkened together with the night cycle.")
         quit(1)
         return
-    var lamp_pool := world.get_node_or_null("StreetLampGroundGlowPools") as MultiMeshInstance3D
-    var lamp_pool_material := world.get("streetlamp_pool_material") as ShaderMaterial
-    if lamp_pool == null or lamp_pool.multimesh == null or lamp_pool.multimesh.instance_count != 224:
+    var lamp_pools: Array = world.get_tree().get_nodes_in_group("streetlamp_ground_pool")
+    var lamp_pool_material := (world.get("street_lighting_builder") as StreetLightingBuilder).get_shared_pool_material()
+    var lamp_pool_instances := 0
+    for lamp_pool_value in lamp_pools:
+        var lamp_pool := lamp_pool_value as MultiMeshInstance3D
+        if lamp_pool != null and lamp_pool.multimesh != null:
+            lamp_pool_instances += lamp_pool.multimesh.instance_count
+    if lamp_pools.is_empty() or lamp_pool_instances != 224:
         push_error("Every streetlamp must have a pooled ground-light projection.")
         quit(1)
         return
-    if int(world.get("streetlamp_pool_count")) != 224 or lamp_pool_material == null:
+    if lamp_pool_instances != 224 or lamp_pool_material == null:
         push_error("The all-map streetlamp ground-glow material or instance count is missing.")
         quit(1)
         return
@@ -312,6 +341,7 @@ func _run() -> void:
         quit(1)
         return
     var pool_shader_code: String = lamp_pool_material.shader.code
+    var lamp_pool := lamp_pools[0] as MultiMeshInstance3D
     var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
     var first_pool_world_transform: Transform3D = lamp_pool.global_transform * first_pool_transform
     var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
@@ -324,12 +354,17 @@ func _run() -> void:
         push_error("Streetlamp MultiMesh culling bounds do not contain the full footprint of its instances.")
         quit(1)
         return
-    for pool_index in range(lamp_pool.multimesh.instance_count):
-        var pool_origin: Vector3 = lamp_pool.multimesh.get_instance_transform(pool_index).origin
-        if not pool_bounds.has_point(pool_origin):
-            push_error("Streetlamp MultiMesh culling bounds exclude instance %d." % pool_index)
-            quit(1)
-            return
+    for lamp_pool_value in lamp_pools:
+        var chunk_pool := lamp_pool_value as MultiMeshInstance3D
+        if chunk_pool == null or chunk_pool.multimesh == null:
+            continue
+        var chunk_pool_bounds := chunk_pool.multimesh.custom_aabb
+        for pool_index in range(chunk_pool.multimesh.instance_count):
+            var pool_origin: Vector3 = chunk_pool.multimesh.get_instance_transform(pool_index).origin
+            if not chunk_pool_bounds.has_point(pool_origin):
+                push_error("Chunk-local streetlamp MultiMesh bounds exclude instance %d." % pool_index)
+                quit(1)
+                return
     if active_lamp_points != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
         push_error("The active street-light count does not match the safe Mobile renderer budget. active=%d expected=%d" % [
             active_lamp_points, WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET
@@ -337,7 +372,7 @@ func _run() -> void:
         quit(1)
         return
     var active_accent_points := 0
-    for accent_value in world.get("accent_lights"):
+    for accent_value in world.get_tree().get_nodes_in_group("world_accent_light"):
         var accent := accent_value as OmniLight3D
         if accent != null and accent.light_energy > 0.01:
             active_accent_points += 1
@@ -350,7 +385,7 @@ func _run() -> void:
             quit(1)
             return
     var active_signal_points := 0
-    for signal_group in world.get("traffic_signal_groups"):
+    for signal_group in signal_groups:
         var signal_light := signal_group.get("point_light") as OmniLight3D
         if signal_light != null and signal_light.light_energy > 0.01:
             active_signal_points += 1
@@ -1407,7 +1442,7 @@ func _run() -> void:
     world.call("_update_sun", 1.0)
     var floor_texture_families := ["grass", "asphalt", "paving", "road_marking", "crosswalk"]
     var active_lamp_floor_coverage := 0
-    for lamp_value in world.get("lamps"):
+    for lamp_value in world.get_tree().get_nodes_in_group("world_street_lamp_light"):
         var lamp := lamp_value as OmniLight3D
         if lamp == null or lamp.light_energy <= 0.01:
             continue

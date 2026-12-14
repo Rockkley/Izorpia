@@ -8,9 +8,11 @@ const MOBILE_MAX_OMNI_LIGHTS_PER_MESH := 8
 const MOBILE_MAX_SPOT_LIGHTS_PER_MESH := 8
 const TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET := 1
 const ACCENT_LOCAL_LIGHT_BUDGET := 1
-# Real-time Omni shadows cost considerably more than lighting alone. Keep a
-# small camera-directed shadow budget; the player flashlight is a separate SpotLight.
-const MOBILE_LOCAL_OMNI_SHADOW_BUDGET := 2
+# Nighttime local shadow maps are intentionally disabled on the Mobile renderer.
+const MOBILE_LOCAL_OMNI_SHADOW_BUDGET := 0
+const STREET_LAMP_ACTIVATE_RADIUS := 10.0
+const STREET_LAMP_DEACTIVATE_RADIUS := 12.0
+const STREET_LAMP_FULL_INTENSITY_RADIUS := 6.0
 # Allocate the complete, known world Omni budget instead of globally turning
 # most nearby street lamps off. The player contributes two SpotLights separately.
 const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET - ACCENT_LOCAL_LIGHT_BUDGET
@@ -30,6 +32,9 @@ var _window_glow_materials: Array[StandardMaterial3D] = []
 var _sign_glow_materials: Array[StandardMaterial3D] = []
 var _lamp_glow_material: StandardMaterial3D
 var _lamp_glow_materials: Array[StandardMaterial3D] = []
+var _active_lamp_ids: Dictionary = {}
+var _lamp_bulb_glow_instance: MultiMeshInstance3D
+var _lamp_bulb_glow_multimesh: MultiMesh
 var _streetlamp_pool_material: ShaderMaterial
 var _traffic_signal_groups: Array[Dictionary] = []
 var _traffic_signal_clock := 0.0
@@ -67,6 +72,7 @@ func configure(
         _lamp_glow_materials.append(lamp_glow_material)
     _streetlamp_pool_material = streetlamp_pool_material
     _traffic_signal_groups = traffic_signal_groups
+    _create_lamp_bulb_glow_batch()
     clock_hours = fposmod(initial_time_hours, 24.0)
     update_sun_shadow_transform()
     update_visual_state(1.0)
@@ -94,6 +100,98 @@ func _lamp_screen_score(lamp: OmniLight3D) -> float:
     return distance + (1.0 - facing) * 18.0 + player_distance * 0.08
 
 
+func _create_lamp_bulb_glow_batch() -> void:
+    if is_instance_valid(_lamp_bulb_glow_instance):
+        return
+    var bulb_mesh := SphereMesh.new()
+    bulb_mesh.radius = 0.11
+    bulb_mesh.height = 0.22
+    bulb_mesh.radial_segments = 8
+    bulb_mesh.rings = 5
+
+    _lamp_bulb_glow_multimesh = MultiMesh.new()
+    _lamp_bulb_glow_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+    _lamp_bulb_glow_multimesh.use_custom_data = true
+    _lamp_bulb_glow_multimesh.mesh = bulb_mesh
+    _lamp_bulb_glow_multimesh.instance_count = LAMP_LOCAL_LIGHT_BUDGET
+    _lamp_bulb_glow_multimesh.visible_instance_count = 0
+    # Dynamic instances move across the full playable city. Give the single
+    # overlay batch conservative world bounds so Mobile culling never drops it.
+    _lamp_bulb_glow_multimesh.custom_aabb = AABB(
+        Vector3(-180.0, -5.0, -180.0),
+        Vector3(360.0, 20.0, 360.0)
+    )
+
+    var glow_shader := Shader.new()
+    glow_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+
+varying vec4 bulb_color_energy;
+
+void vertex() {
+    bulb_color_energy = INSTANCE_CUSTOM;
+}
+
+void fragment() {
+    vec3 bulb_color = bulb_color_energy.rgb;
+    float glow_energy = clamp(bulb_color_energy.a, 0.0, 1.0);
+    ALBEDO = bulb_color;
+    EMISSION = bulb_color * glow_energy * 2.2;
+    ALPHA = glow_energy * 0.82;
+}
+"""
+    var glow_material := ShaderMaterial.new()
+    glow_material.shader = glow_shader
+
+    _lamp_bulb_glow_instance = MultiMeshInstance3D.new()
+    _lamp_bulb_glow_instance.name = "NearbyStreetLampBulbGlows"
+    _lamp_bulb_glow_instance.multimesh = _lamp_bulb_glow_multimesh
+    _lamp_bulb_glow_instance.material_override = glow_material
+    _lamp_bulb_glow_instance.layers = 1
+    _lamp_bulb_glow_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    _lamp_bulb_glow_instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+    _lamp_bulb_glow_instance.visible = false
+    add_child(_lamp_bulb_glow_instance)
+
+
+func _update_lamp_bulb_glows(selected_lamp_ids: Dictionary, night_amount: float) -> void:
+    if not is_instance_valid(_lamp_bulb_glow_instance) or _lamp_bulb_glow_multimesh == null:
+        return
+    var count := 0
+    if night_amount > 0.01 and _player != null:
+        for lamp in _lamps:
+            if count >= LAMP_LOCAL_LIGHT_BUDGET:
+                break
+            if not is_instance_valid(lamp) or lamp.light_energy <= 0.01:
+                continue
+            if not selected_lamp_ids.has(lamp.get_instance_id()):
+                continue
+            var distance := Vector2(
+                lamp.global_position.x - _player.global_position.x,
+                lamp.global_position.z - _player.global_position.z
+            ).length()
+            var fade := 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
+            var instance_transform := _lamp_bulb_glow_instance.global_transform.affine_inverse() * Transform3D(
+                Basis.IDENTITY.scaled(Vector3.ONE * 1.45),
+                lamp.global_position
+            )
+            _lamp_bulb_glow_multimesh.set_instance_transform(count, instance_transform)
+            _lamp_bulb_glow_multimesh.set_instance_custom_data(
+                count,
+                Color(lamp.light_color.r, lamp.light_color.g, lamp.light_color.b, night_amount * fade)
+            )
+            count += 1
+    _lamp_bulb_glow_multimesh.visible_instance_count = count
+    _lamp_bulb_glow_instance.visible = count > 0
+
+
+func get_active_lamp_bulb_glow_count() -> int:
+    if _lamp_bulb_glow_multimesh == null:
+        return 0
+    return _lamp_bulb_glow_multimesh.visible_instance_count
+
+
 func _update_local_lights() -> void:
     if _player == null:
         return
@@ -101,22 +199,38 @@ func _update_local_lights() -> void:
     for lamp in _lamps:
         if not is_instance_valid(lamp):
             continue
-        var score := _lamp_screen_score(lamp)
-        if is_finite(score):
-            ranked.append({"light": lamp, "score": score})
+        var distance := Vector2(
+            lamp.global_position.x - _player.global_position.x,
+            lamp.global_position.z - _player.global_position.z
+        ).length()
+        var was_active := _active_lamp_ids.has(lamp.get_instance_id())
+        var admission_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_active else STREET_LAMP_ACTIVATE_RADIUS
+        if distance <= admission_radius:
+            ranked.append({"light": lamp, "distance": distance})
     ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["score"]) < float(b["score"])
+        return float(a["distance"]) < float(b["distance"])
     )
     var selected: Dictionary = {}
     for index in range(mini(LAMP_LOCAL_LIGHT_BUDGET, ranked.size())):
-        selected[(ranked[index]["light"] as OmniLight3D).get_instance_id()] = true
+        var selected_light := ranked[index]["light"] as OmniLight3D
+        selected[selected_light.get_instance_id()] = true
+    _active_lamp_ids = selected
+
     var night := 1.0 - daylight_level
     for lamp in _lamps:
         if not is_instance_valid(lamp):
             continue
-        var active := selected.has(lamp.get_instance_id()) and night > 0.01
+        var instance_id := lamp.get_instance_id()
+        var distance := Vector2(
+            lamp.global_position.x - _player.global_position.x,
+            lamp.global_position.z - _player.global_position.z
+        ).length()
+        var fade := 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
+        var energy := 2.35 * night * fade
+        var active := selected.has(instance_id) and night > 0.01 and energy > 0.01
         lamp.visible = active
-        lamp.light_energy = 2.35 * night if active else 0.0
+        lamp.light_energy = energy if active else 0.0
+    _update_lamp_bulb_glows(selected, night)
 
 
 func clear_streamed_world() -> void:
@@ -126,8 +240,11 @@ func clear_streamed_world() -> void:
     _window_glow_materials.clear()
     _sign_glow_materials.clear()
     _lamp_glow_materials.clear()
-    if is_instance_valid(_lamp_glow_material):
-        _lamp_glow_materials.append(_lamp_glow_material)
+    _active_lamp_ids.clear()
+    if _lamp_bulb_glow_multimesh != null:
+        _lamp_bulb_glow_multimesh.visible_instance_count = 0
+    if is_instance_valid(_lamp_bulb_glow_instance):
+        _lamp_bulb_glow_instance.visible = false
 
 
 func register_streamed_root(chunk_root: Node3D) -> void:
@@ -140,8 +257,10 @@ func register_streamed_root(chunk_root: Node3D) -> void:
             var light := node as OmniLight3D
             if light.is_in_group("world_street_lamp_light") and not _lamps.has(light):
                 _lamps.append(light)
+                light.shadow_enabled = false
             elif light.is_in_group("world_accent_light") and not _accent_lights.has(light):
                 _accent_lights.append(light)
+                light.shadow_enabled = false
         if node is MeshInstance3D:
             var mesh_node := node as MeshInstance3D
             var material := mesh_node.material_override as StandardMaterial3D
@@ -165,6 +284,10 @@ func unregister_streamed_root(chunk_root: Node3D) -> void:
         if node is OmniLight3D:
             var light := node as OmniLight3D
             light.shadow_enabled = false
+            light.light_energy = 0.0
+            light.visible = false
+            var instance_id := light.get_instance_id()
+            _active_lamp_ids.erase(instance_id)
             _lamps.erase(light)
             _accent_lights.erase(light)
         if node is MeshInstance3D:
@@ -175,6 +298,8 @@ func unregister_streamed_root(chunk_root: Node3D) -> void:
                 _lamp_glow_materials.erase(material)
         if node.is_in_group("traffic_signal_model"):
             _unregister_traffic_signal(node)
+    _update_local_lights()
+    _update_player_local_light()
 
 
 func get_loaded_lamp_count() -> int:
@@ -332,13 +457,10 @@ func update_visual_state(delta: float) -> void:
         light.visible = accent_is_active
         light.light_energy = source_energy * night if accent_is_active else 0.0
 
-    for material in _lamp_glow_materials:
-        if is_instance_valid(material):
-            material.emission_energy_multiplier = night * 3.8
-    if is_instance_valid(_lamp_glow_material) and not _lamp_glow_materials.has(_lamp_glow_material):
-        _lamp_glow_material.emission_energy_multiplier = night * 3.8
+    # Bulb emission is toggled per fixture by _update_local_lights().
+    # No city-wide emissive pool or global lamp material is enabled at night.
     if _streetlamp_pool_material != null:
-        _streetlamp_pool_material.set_shader_parameter("night_amount", night)
+        _streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
     for material in _window_glow_materials:
         if is_instance_valid(material):
             material.emission_energy_multiplier = lerpf(0.10, 2.8, night)
@@ -360,7 +482,7 @@ func _update_player_local_light() -> void:
             continue
         var distance_to_player := lamp.global_position.distance_to(_player.global_position)
         var influence := clampf(1.0 - distance_to_player / maxf(0.1, lamp.omni_range), 0.0, 1.0)
-        var strength := lamp.light_energy * influence * influence
+        var strength := lamp.light_energy * influence
         if strength > best_energy:
             best_energy = strength
             best_color = lamp.light_color
@@ -370,7 +492,7 @@ func _update_player_local_light() -> void:
             continue
         var distance_to_player := light.global_position.distance_to(_player.global_position)
         var influence := clampf(1.0 - distance_to_player / maxf(0.1, light.omni_range), 0.0, 1.0)
-        var strength := light.light_energy * influence * influence
+        var strength := light.light_energy * influence
         if strength > best_energy:
             best_energy = strength
             best_color = light.light_color
@@ -381,7 +503,7 @@ func _update_player_local_light() -> void:
             continue
         var distance_to_player := signal_light.global_position.distance_to(_player.global_position)
         var influence := clampf(1.0 - distance_to_player / maxf(0.1, signal_light.omni_range), 0.0, 1.0)
-        var strength := signal_light.light_energy * influence * influence
+        var strength := signal_light.light_energy * influence
         if strength > best_energy:
             best_energy = strength
             best_color = signal_light.light_color
@@ -465,47 +587,37 @@ func _get_registered_local_omni_lights() -> Array[OmniLight3D]:
 
 
 func _update_local_light_shadows() -> void:
-    var registered_lights := _get_registered_local_omni_lights()
-    var night_amount := 1.0 - daylight_level
-    if night_amount <= 0.01:
-        for light in registered_lights:
-            if light.shadow_enabled:
-                light.shadow_enabled = false
-        return
-
-    var candidates: Array[Dictionary] = []
-    for light in registered_lights:
-        if not light.visible or light.light_energy <= 0.01:
-            continue
-        var score := _lamp_screen_score(light)
-        if is_finite(score):
-            candidates.append({"light": light, "score": score})
-
-    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["score"]) < float(b["score"])
-    )
-
-    var selected_ids: Dictionary = {}
-    for index in range(mini(MOBILE_LOCAL_OMNI_SHADOW_BUDGET, candidates.size())):
-        var selected_light := candidates[index]["light"] as OmniLight3D
-        if is_instance_valid(selected_light):
-            selected_ids[selected_light.get_instance_id()] = true
-
-    # Keep the shadow workload bounded independently from the eight-light
-    # illumination budget. The chosen pair changes with the active camera.
-    for light in registered_lights:
-        var should_cast := (
-            light.visible
-            and light.light_energy > 0.01
-            and selected_ids.has(light.get_instance_id())
-        )
-        if light.shadow_enabled != should_cast:
-            light.shadow_enabled = should_cast
+    # Local Omni and player SpotLight shadow maps caused detached-looking
+    # night silhouettes and unstable mobile frame times. Keep local sources
+    # unshadowed; directional sunlight remains the only world shadow source.
+    for light in _get_registered_local_omni_lights():
+        if is_instance_valid(light):
+            light.shadow_enabled = false
+    if _player != null and is_instance_valid(_player.flashlight):
+        _player.flashlight.shadow_enabled = false
 
 
 func get_active_shadowed_local_light_count() -> int:
+    return 0
+
+
+func get_active_lamp_count() -> int:
     var count := 0
-    for light in _get_registered_local_omni_lights():
-        if is_instance_valid(light) and light.visible and light.light_energy > 0.01 and light.shadow_enabled:
+    for lamp in _lamps:
+        if is_instance_valid(lamp) and lamp.visible and lamp.light_energy > 0.01:
             count += 1
     return count
+
+
+func get_nearest_lamp_distance() -> float:
+    if _player == null:
+        return INF
+    var nearest := INF
+    for lamp in _lamps:
+        if is_instance_valid(lamp):
+            var distance := Vector2(
+                lamp.global_position.x - _player.global_position.x,
+                lamp.global_position.z - _player.global_position.z
+            ).length()
+            nearest = minf(nearest, distance)
+    return nearest

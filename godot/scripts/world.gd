@@ -251,15 +251,11 @@ func _ready() -> void:
     add_child(weather_controller)
     weather_controller.call("configure", player, sun, world_environment, surface_library)
 
-    # Lamp glow pools are a single low-cost MultiMesh across the map. Actual
-    # lamp models/lights are built later only in generated spatial cells.
-    var all_lamp_specs: Array[Dictionary] = WorldGenerationPlanScript.street_lamp_specs(
-        WorldGenerationPlanScript.CITY_LANES, WorldGenerationPlanScript.LOT_CENTERS
-    )
-    street_lighting_builder._create_streetlamp_ground_pools(all_lamp_specs)
-    streetlamp_pool_material = street_lighting_builder.streetlamp_pool_material
-    streetlamp_pool_instance = street_lighting_builder.streetlamp_pool_instance
-    streetlamp_pool_count = street_lighting_builder.streetlamp_pool_count
+    # No city-wide night glow plane: only actual lamps within the player's
+    # activation radius illuminate the street and the character.
+    streetlamp_pool_material = null
+    streetlamp_pool_instance = null
+    streetlamp_pool_count = 0
 
     lamps = street_lighting_builder.lamps
     accent_lights = building_factory.accent_lights
@@ -399,10 +395,45 @@ func get_diagnostics_snapshot() -> Dictionary:
             flashlight_info["fill_specular"] = fill.light_specular
             flashlight_info["fill_mask"] = fill.light_cull_mask
 
-    var active_lamps := 0
-    for lamp in lamps:
-        if is_instance_valid(lamp) and lamp.light_energy > 0.01:
-            active_lamps += 1
+    var active_lamps := (
+        day_night_cycle.get_active_lamp_count()
+        if is_instance_valid(day_night_cycle) else 0
+    )
+    var nearest_lamp_distance := (
+        day_night_cycle.get_nearest_lamp_distance()
+        if is_instance_valid(day_night_cycle) else -1.0
+    )
+    if not is_finite(nearest_lamp_distance):
+        nearest_lamp_distance = -1.0
+    var character_fill: Dictionary = {}
+    var player_sprite_state: Dictionary = {}
+    if player != null and is_instance_valid(player.local_light_fill):
+        character_fill = {
+            "visible": player.local_light_fill.visible,
+            "energy": player.local_light_fill.light_energy,
+            "color": str(player.local_light_fill.light_color),
+            "range": player.local_light_fill.omni_range,
+            "mask": player.local_light_fill.light_cull_mask
+        }
+    if player != null and is_instance_valid(player.sprite):
+        player_sprite_state = {
+            "shaded": player.sprite.shaded,
+            "cast_shadow": player.sprite.cast_shadow,
+            "layers": player.sprite.layers,
+            "modulate": str(player.sprite.modulate)
+        }
+    var sun_shadow_enabled := is_instance_valid(sun) and sun.shadow_enabled
+    var stream_metrics: Dictionary = {}
+    if is_instance_valid(world_chunk_streamer) and world_chunk_streamer.has_method("get_streaming_metrics"):
+        stream_metrics = world_chunk_streamer.call("get_streaming_metrics")
+    var local_shadowed_lights := (
+        day_night_cycle.get_active_shadowed_local_light_count()
+        if is_instance_valid(day_night_cycle) else 0
+    )
+    var flashlight_shadow_enabled := (
+        player.flashlight.shadow_enabled
+        if player != null and is_instance_valid(player.flashlight) else false
+    )
     var active_accents := 0
     for light in accent_lights:
         if is_instance_valid(light) and light.light_energy > 0.01:
@@ -417,9 +448,36 @@ func get_diagnostics_snapshot() -> Dictionary:
         "flashlight": flashlight_info, "ground_layers": ground_layers,
         "road_layers": road_layers, "ground_diffuse_mode": ground_diffuse,
         "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
-        "active_accent_lights": active_accents, "total_lamps": lamps.size(),
+        "nearest_street_lamp_distance": nearest_lamp_distance,
+        "character_fill": character_fill,
+        "player_sprite": player_sprite_state,
+        "sun_shadow_enabled": sun_shadow_enabled,
+        "active_accent_lights": active_accents,
+        "total_lamps": day_night_cycle.get_loaded_lamp_count() if is_instance_valid(day_night_cycle) else 0,
         "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET,
+        "lamp_activate_radius": WorldDayNightCycle.STREET_LAMP_ACTIVATE_RADIUS,
+        "lamp_deactivate_radius": WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS,
+        "active_lamp_bulb_glows": day_night_cycle.get_active_lamp_bulb_glow_count() if is_instance_valid(day_night_cycle) else 0,
         "lamp_ground_pools": streetlamp_pool_count,
+        "loaded_chunks": int(stream_metrics.get("loaded_chunks", 0)),
+        "total_chunks": int(stream_metrics.get("total_chunks", 0)),
+        "generation_queue": int(stream_metrics.get("generation_queue", 0)),
+        "generation_queue_high_water": int(stream_metrics.get("queue_high_water", 0)),
+        "generation_busy": bool(stream_metrics.get("generation_busy", false)),
+        "generated_chunks": int(stream_metrics.get("generated_chunks", 0)),
+        "last_chunk_generation_ms": float(stream_metrics.get("last_chunk_generation_ms", 0.0)),
+        "last_chunk_cache_save_ms": float(stream_metrics.get("last_chunk_cache_save_ms", 0.0)),
+        "last_chunk_cache_load_ms": float(stream_metrics.get("last_chunk_cache_load_ms", 0.0)),
+        "chunk_cache_failures": int(stream_metrics.get("cache_failures", 0)),
+        "local_shadowed_lights": local_shadowed_lights,
+        "flashlight_shadow_enabled": flashlight_shadow_enabled,
+        "fps": Performance.get_monitor(Performance.TIME_FPS),
+        "frame_process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+        "frame_physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+        "draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+        "render_objects": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+        "render_primitives": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+        "static_memory_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
         "total_accent_lights": accent_lights.size(), "static_batches": _static_batch_count,
         "static_shadow_batches": _static_shadow_batch_count,
         "initial_static_batches": _static_initial_batch_count,
@@ -436,7 +494,14 @@ func get_diagnostics_snapshot() -> Dictionary:
         "ground_tiles": ground_tile_count,
         "boundary_blur_start": float(post_effect_material.get_shader_parameter("depth_blur_start")) if is_instance_valid(post_effect_material) else -1.0,
         "boundary_blur_end": float(post_effect_material.get_shader_parameter("depth_blur_end")) if is_instance_valid(post_effect_material) else -1.0,
-        "glasses_blur": glasses_blur_current, "scene_children": get_child_count()
+        "glasses_blur": glasses_blur_current, "scene_children": get_child_count(),
+        "fps": Performance.get_monitor(Performance.TIME_FPS),
+        "frame_process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+        "frame_physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+        "draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+        "render_objects": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+        "render_primitives": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+        "static_memory_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
     }
 
 func _process(delta: float) -> void:
@@ -1354,13 +1419,7 @@ func _make_lamps() -> void:
     await street_lighting_builder.build_street_lamps()
     lamps = street_lighting_builder.lamps
     lamp_glow_material = street_lighting_builder.lamp_glow_material
-    streetlamp_pool_material = street_lighting_builder.streetlamp_pool_material
-    streetlamp_pool_instance = street_lighting_builder.streetlamp_pool_instance
-    streetlamp_pool_count = street_lighting_builder.streetlamp_pool_count
     lamp_bulb_count = street_lighting_builder.lamp_bulb_count
-
-func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
-    street_lighting_builder._create_streetlamp_ground_pools(lamp_specs)
 
 func _make_traffic_lights() -> void:
     await street_lighting_builder.build_traffic_lights()
@@ -1522,7 +1581,7 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
 
     await city_block_builder.build_region(region)
     await vegetation_builder.build_region(region)
-    await street_lighting_builder.build_street_lamps(region, false)
+    await street_lighting_builder.build_street_lamps(region)
     # Keep the world's public lighting reference in sync with the shared
     # emissive material created for streamed lamp models. Day/night registration
     # discovers every chunk material, while the reference is also used by

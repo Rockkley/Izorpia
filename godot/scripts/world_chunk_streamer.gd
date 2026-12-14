@@ -5,7 +5,11 @@ const WorldChunkBuilderScript = preload("res://scripts/world_chunk_builder.gd")
 const CHUNK_SIZE := 72.0
 const ALWAYS_KEEP_RADIUS := 24.0
 const UNLOAD_HYSTERESIS_RADIUS := 14.0
-const UPDATE_INTERVAL := 0.20
+const UPDATE_INTERVAL := 0.50
+const MAX_FRAME_DELTA_TO_START_STREAMING := 0.045
+const MIN_FPS_TO_START_STREAMING := 24.0
+const MAX_FRAME_BUDGET_DEFERRAL_USEC := 1000000
+const MAX_PENDING_GENERATION_CELLS := 2
 const INITIAL_LOADS_PER_UPDATE := 1
 const MAX_LOADS_PER_UPDATE := 1
 
@@ -48,6 +52,12 @@ var _last_streamed_wetness := -1.0
 var _chunk_generator: Callable
 var _generation_queue: Array[Dictionary] = []
 var _generation_busy := false
+var generated_chunk_count := 0
+var last_chunk_generation_ms := 0.0
+var last_chunk_cache_save_ms := 0.0
+var last_chunk_cache_load_ms := 0.0
+var generation_queue_high_water := 0
+var _last_frame_delta := 0.0
 
 
 func configure(
@@ -77,6 +87,21 @@ func get_stream_load_budget(startup: bool = false) -> int:
 
 func get_generation_queue_size() -> int:
     return _generation_queue.size()
+
+
+func get_streaming_metrics() -> Dictionary:
+    return {
+        "loaded_chunks": get_loaded_chunk_count(),
+        "total_chunks": total_chunk_count,
+        "generation_queue": _generation_queue.size(),
+        "generation_busy": _generation_busy,
+        "generated_chunks": generated_chunk_count,
+        "last_chunk_generation_ms": last_chunk_generation_ms,
+        "last_chunk_cache_save_ms": last_chunk_cache_save_ms,
+        "last_chunk_cache_load_ms": last_chunk_cache_load_ms,
+        "queue_high_water": generation_queue_high_water,
+        "cache_failures": _load_failure_count
+    }
 
 
 func get_total_group_count(group_name: String) -> int:
@@ -139,8 +164,9 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
         return _coordinate_distance(a) < _coordinate_distance(b)
     )
 
-    # First pass only packs and verifies scenes; the complete live world remains
-    # visible until every chunk has a valid reloadable cache.
+    # First pass packs each chunk; the complete live world remains visible until
+    # every cache file has been written successfully. Actual reload is exercised
+    # when a cell is later requested, not by decoding a duplicate at write time.
     for coordinate in coordinates:
         var key := WorldChunkBuilderScript.chunk_key(coordinate)
         var chunk_root := Node3D.new()
@@ -153,11 +179,7 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
 
         var path := WorldChunkBuilderScript.chunk_path(coordinate)
         var save_error: Error = WorldChunkBuilderScript.save_chunk(chunk_root, path)
-        var verified_root: Node3D = null
-        if save_error == OK:
-            verified_root = WorldChunkBuilderScript.instantiate_chunk(path)
-        if is_instance_valid(verified_root):
-            verified_root.free()
+        if save_error == OK and FileAccess.file_exists(path):
             _chunks[key] = {
                 "coordinates": coordinate,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
@@ -171,7 +193,7 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
             }
         else:
             var error_code := save_error if save_error != OK else ERR_CANT_OPEN
-            push_warning("World chunk %s could not be saved and verified (error %d); keeping it loaded." % [key, error_code])
+            push_warning("World chunk %s could not be saved (error %d); keeping it loaded." % [key, error_code])
             _load_failure_count += 1
             _chunks[key] = {
                 "coordinates": coordinate,
@@ -291,9 +313,12 @@ func _count_generated_groups(root: Node3D) -> void:
 func _queue_generated_chunk(key: String, record: Dictionary) -> void:
     if bool(record.get("queued", false)) or not _chunk_generator.is_valid():
         return
+    if _generation_queue.size() >= MAX_PENDING_GENERATION_CELLS:
+        return
     record["queued"] = true
     _chunks[key] = record
     _generation_queue.append({"key": key, "record": record})
+    generation_queue_high_water = maxi(generation_queue_high_water, _generation_queue.size())
     if not _generation_busy:
         call_deferred("_process_generation_queue")
 
@@ -303,6 +328,7 @@ func _process_generation_queue() -> void:
         return
     _generation_busy = true
     while not _generation_queue.is_empty():
+        await _wait_for_generation_frame_budget()
         var item: Dictionary = _generation_queue.pop_front()
         var key := String(item["key"])
         var record: Dictionary = _chunks.get(key, {})
@@ -312,7 +338,9 @@ func _process_generation_queue() -> void:
             continue
 
         var coordinates: Vector2i = record["coordinates"]
+        var generation_started_usec := Time.get_ticks_usec()
         var generated_value = await _chunk_generator.call(coordinates)
+        last_chunk_generation_ms = float(Time.get_ticks_usec() - generation_started_usec) / 1000.0
         var root := generated_value as Node3D
         if not is_instance_valid(root):
             push_warning("Procedural generator returned no root for chunk " + key)
@@ -338,29 +366,32 @@ func _process_generation_queue() -> void:
             else:
                 add_child(root)
 
+        # Let the frame recover after geometry generation before packing the
+        # scene cache. The wait is bounded so a permanently slow device does not
+        # starve streaming forever; it simply progresses at a reduced cadence.
+        await _wait_for_generation_frame_budget()
         var path := WorldChunkBuilderScript.chunk_path(coordinates)
+        var cache_started_usec := Time.get_ticks_usec()
         var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)
-        var verified_root: Node3D = null
-        if save_error == OK:
-            verified_root = WorldChunkBuilderScript.instantiate_chunk(path)
-        # save_chunk prepares the packed scene by replacing Node references
-        # in metadata with relative paths. Restore those links on the still-live
-        # generated tree too; otherwise chunks that remain loaded lose their
-        # interactable indicator/target references before the first unload.
+        last_chunk_cache_save_ms = float(Time.get_ticks_usec() - cache_started_usec) / 1000.0
+        # Packing/compressing the full cell is already expensive. Do not also
+        # instantiate and decode a second copy during gameplay just to verify
+        # the file we have just written. The actual unload/reload probe covers
+        # restoration, while save errors still fall back to a resident chunk.
         _restore_chunk_runtime_links(root)
-        if is_instance_valid(verified_root):
-            verified_root.free()
+        if save_error == OK and FileAccess.file_exists(path):
             record["path"] = path
             record["fallback"] = false
         else:
             var error_code := save_error if save_error != OK else ERR_CANT_OPEN
-            push_warning("Generated chunk %s could not be cached and verified (error %d); keeping it resident." % [key, error_code])
+            push_warning("Generated chunk %s could not be cached (error %d); keeping it resident." % [key, error_code])
             _load_failure_count += 1
             record["path"] = ""
             record["fallback"] = true
 
         record["loaded_root"] = root
         _chunks[key] = record
+        generated_chunk_count += 1
         _count_generated_groups(root)
         total_streamable_root_count += root.find_children("*", "Node3D", true, false).size()
         total_merged_batch_count += root.get_tree().get_nodes_in_group("static_merged_batch").filter(
@@ -376,14 +407,33 @@ func _process_generation_queue() -> void:
 
 
 func tick(delta: float) -> void:
+    _last_frame_delta = delta
     if not build_complete or delta <= 0.0:
         return
-    _update_accumulator += delta
+    _update_accumulator = minf(_update_accumulator + delta, UPDATE_INTERVAL)
     if _update_accumulator < UPDATE_INTERVAL:
         return
+    if not _force_full_load:
+        var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
+        # Do not start another whole 72 m cell when the last frame was already
+        # slow. Keep the accumulator so loading resumes on a healthier frame.
+        if delta >= MAX_FRAME_DELTA_TO_START_STREAMING or (current_fps > 0.0 and current_fps < MIN_FPS_TO_START_STREAMING):
+            return
     _update_accumulator = 0.0
     _refresh_chunks(false)
     _apply_weather_to_loaded_chunks(false)
+
+
+func _wait_for_generation_frame_budget() -> void:
+    if _force_full_load:
+        return
+    var wait_started_usec := Time.get_ticks_usec()
+    while Time.get_ticks_usec() - wait_started_usec < MAX_FRAME_BUDGET_DEFERRAL_USEC:
+        var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
+        if _last_frame_delta < MAX_FRAME_DELTA_TO_START_STREAMING \
+                and (current_fps <= 0.0 or current_fps >= MIN_FPS_TO_START_STREAMING):
+            return
+        await get_tree().process_frame
 
 
 func _append_chunk_node(grouped_nodes: Dictionary, node: Node3D) -> void:
@@ -471,7 +521,9 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
     var path := String(record.get("path", ""))
     if path.is_empty():
         return false
+    var cache_load_started_usec := Time.get_ticks_usec()
     var root := WorldChunkBuilderScript.instantiate_chunk(path)
+    last_chunk_cache_load_ms = float(Time.get_ticks_usec() - cache_load_started_usec) / 1000.0
     if root == null:
         push_warning("Could not load previously verified world chunk: " + key)
         _load_failure_count += 1

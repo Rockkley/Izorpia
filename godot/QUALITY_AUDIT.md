@@ -1,10 +1,18 @@
+# Izorpia quality audit — current mobile rendering corrections (2026-12-14)
+
+- No dynamic local-light shadow maps are enabled at night. The flashlight SpotLight is unshadowed, and the capsule shadow-only player proxy has been removed. The actual alpha-cut Sprite3D casts the character silhouette for directional daylight shadows; directional sunlight is the only world shadow source.
+- Streetlamp activation is based on player distance, not camera visibility: six nearest candidates are admitted within 10 m and released beyond 12 m. One six-instance custom-data MultiMesh draws only those nearby bulb glows; the former 224-instance city-wide ground-glow pool and per-bulb unique materials are removed.
+- The player sprite keeps neutral albedo and receives an isolated layer-2 character fill. The handheld flashlight activates a soft white fill on the sprite without illuminating world geometry or allocating a shadow map.
+- Residential pitched roofs are thick BoxMesh slabs aligned to the outside wall eaves and overlapping at the ridge. Shed-roof shells follow the same sloped plane. Runtime tests inspect actual roof transforms and ensure merged roof meshes survive batching.
+- Streaming no longer compresses each temporary chunk cache on the main thread or immediately decodes every freshly written cache. A two-cell queue cap and frame-time/FPS gate defer further generation while frame pacing is poor.
+- Diagnostics capture FPS, process/physics frame time, draw calls, render objects/primitives, static memory, loaded chunks, generation queue, and per-chunk generation/cache timings. Headless CI validates logic and export; target-handset FPS still requires a fresh device log.
+
 # Izorpia quality audit — 1.13.0
 
-- Residential shells are now generated as four facade/side surfaces with real cut-outs for front/rear windows and doors; the old full solid wall box no longer sits behind the openings.
-- Pitched roofs use two UV-mapped continuous panels instead of 50 individual shingle boxes per house. This removes 50 roof MeshInstance nodes and about 596 roof triangles per pitched house before static batching.
-- House gable ends use explicitly wound front/rear triangles. House wall and roof materials explicitly use back-face culling.
-- Runtime smoke checks enforce per-house shell and roof triangle budgets and verify that no legacy shingle boxes are requested.
-- The static geometry batcher and LOD policy are unchanged; final visual confirmation still requires an Android device using the Mobile renderer.
+- House shells remain exterior-only four-wall geometry; there are no room interiors, floor or ceiling meshes.
+- Pitched roofs use continuous, UV-mapped geometry only where used by the distant-city renderer; residential roof coverage is now validated separately using the actual thick roof slabs.
+- Gable ends have explicitly wound front/rear triangles. Opaque residential wall/roof materials render from both sides to avoid dropped facades on the Mobile renderer.
+- Runtime smoke checks enforce per-house shell and roof triangle budgets, roof/wall coverage and the absence of legacy shingle boxes.
 
 # Izorpia quality audit — 1.12.0
 

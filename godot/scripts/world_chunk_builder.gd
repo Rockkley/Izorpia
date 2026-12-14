@@ -42,7 +42,10 @@ static func save_chunk(root: Node3D, path: String) -> Error:
     var pack_error := packed.pack(root)
     if pack_error != OK:
         return pack_error
-    return ResourceSaver.save(packed, path, ResourceSaver.FLAG_COMPRESS)
+    # Chunk caches are temporary local assets. Avoid compression on the
+    # main thread: it costs CPU during streaming and the extra bytes are
+    # preferable to a long frame hitch when a cell is packed.
+    return ResourceSaver.save(packed, path)
 
 
 static func instantiate_chunk(path: String) -> Node3D:

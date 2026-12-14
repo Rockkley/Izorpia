@@ -73,22 +73,26 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var roof_panel_width := 0.0
     var roof_slope := 0.30
     var roof_y: float = height + 0.03
-    var shed_wall_eave_y: float = height + 0.06
+    var shed_wall_eave_y: float = height - 0.04
+    var pitched_eave_y: float = height - 0.04
     if roof_style == 3:
-        # The shed roof rises across the full facade width. Align its lower
-        # plane with the low wall edge; the shell closes the high-side wedge.
-        roof_y = height + 0.02 + sin(roof_slope) * width * 0.5 + 0.09 * cos(roof_slope) - 0.18
+        # Match the rotated slab's actual lower plane at both wall eaves.
+        var shed_center_y := shed_wall_eave_y + tan(roof_slope) * width * 0.5 + 0.09 / cos(roof_slope)
+        roof_y = shed_center_y - 0.18
     elif roof_style != 1:
-        roof_panel_width = width * (0.61 if index % 3 == 0 else 0.68)
         roof_slope = [0.46, 0.60, 0.76][posmod(index, 3)]
-        # Roof panels overhang the wall edge. Position their underside just
-        # inside the wall top so the eave cannot expose a strip of sky.
-        roof_y = height + sin(roof_slope) * (width * 0.265) + 0.09 * cos(roof_slope) - 0.04
+        # The roof slabs reach the outside wall edges and overlap at the ridge.
+        roof_panel_width = width * 0.53 / cos(roof_slope)
+        roof_y = pitched_eave_y + sin(roof_slope) * roof_panel_width * 0.5 + cos(roof_slope) * 0.09
 
     var masonry_mesh: ArrayMesh
     if roof_style == 3:
         masonry_mesh = HOUSE_MESH_FACTORY.create_shed_house_shell(
             width, height, depth, roof_slope, shed_wall_eave_y
+        )
+    elif roof_style != 1:
+        masonry_mesh = HOUSE_MESH_FACTORY.create_house_shell(
+            width, height, depth, pitched_eave_y
         )
     else:
         masonry_mesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth)
@@ -116,7 +120,15 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     root.set_meta("house_shell_triangle_count", shell_triangles)
     root.set_meta("house_shell_profile", "shed" if roof_style == 3 else "rectangular")
     root.set_meta("house_roof_style", roof_style)
-    root.set_meta("house_roof_wall_gap", -roof_wall_overlap)
+    root.set_meta("house_roof_wall_gap", 0.0)
+    root.set_meta("house_roof_overlap", roof_wall_overlap)
+    root.set_meta("house_width", width)
+    root.set_meta("house_height", height)
+    root.set_meta("house_depth", depth)
+    root.set_meta("house_roof_slope", roof_slope)
+    root.set_meta("house_roof_panel_width", roof_panel_width)
+    root.set_meta("house_roof_eave_y", pitched_eave_y)
+    root.set_meta("house_roof_center_y", roof_y)
     root.set_meta("house_wall_cull_mode", wall.cull_mode)
     root.set_meta("house_window_transparency", BaseMaterial3D.TRANSPARENCY_DISABLED)
     root.set_meta("house_interior_mesh_count", 0)
@@ -158,8 +170,9 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
 
     var roof_triangle_count := 0
     if roof_style == 1:
-        _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
+        var flat_deck := _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
             roof, "FlatRoofDeck")
+        roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(flat_deck.mesh)
         _box(root, Vector3(0, roof_y + 0.20, -depth * 0.5 - 0.10),
             Vector3(width + 0.48, 0.52, 0.22), stone, "FrontRoofParapet")
         _box(root, Vector3(0, roof_y + 0.20, depth * 0.5 + 0.10),
@@ -173,26 +186,36 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         var shed := _box(root, Vector3(0, roof_y + 0.18, 0),
             Vector3(width + 0.55, 0.18, depth + 0.72), roof, "ShedRoof")
         shed.rotation.z = -roof_slope
+        roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(shed.mesh)
         _box(root, Vector3(0, roof_y - 0.20, -depth * 0.5),
             Vector3(width + 0.12, 0.30, 0.16), dark_stone, "ShedEave")
     else:
-        var roof_panel_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_roof_panel(roof_panel_width, depth + 0.72)
-        var left := _mesh(root, roof_panel_mesh, Vector3(-width * 0.235, roof_y, 0), roof, "RoofLeft")
+        var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
+            Vector3(roof_panel_width, 0.18, depth + 0.72), roof, "RoofLeft")
         left.rotation.z = roof_slope
-        var right := _mesh(root, roof_panel_mesh, Vector3(width * 0.235, roof_y, 0), roof, "RoofRight")
+        var right := _box(root, Vector3(width * 0.235, roof_y, 0),
+            Vector3(roof_panel_width, 0.18, depth + 0.72), roof, "RoofRight")
         right.rotation.z = -roof_slope
-        roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(roof_panel_mesh) * 2
-        var ridge_y: float = roof_y + sin(roof_slope) * roof_panel_width * 0.5
+        roof_triangle_count = (
+            HOUSE_MESH_FACTORY.get_triangle_count(left.mesh)
+            + HOUSE_MESH_FACTORY.get_triangle_count(right.mesh)
+        )
+        var eave_y: float = height - 0.04
+        var ridge_y: float = roof_y + sin(roof_slope) * roof_panel_width * 0.5 + cos(roof_slope) * 0.09
+        root.set_meta("house_roof_left_rotation", left.rotation.z)
+        root.set_meta("house_roof_right_rotation", right.rotation.z)
+        root.set_meta("house_roof_ridge_y", ridge_y)
         _box(root, Vector3(0, ridge_y + 0.08, 0),
             Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
-        var eave_y: float = roof_y - sin(roof_slope) * (width * 0.305) - 0.09 * cos(roof_slope)
         _add_gable_end(root, width * 1.08, eave_y, ridge_y, depth + 0.62, wall)
+        roof_triangle_count += 2
 
     _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
         1.00, 2.02, wood, stone, metal)
 
     root.set_meta("garage_side", garage_side)
     root.set_meta("house_roof_triangle_count", roof_triangle_count)
+    root.set_meta("house_roof_mesh_visible_geometry", roof_triangle_count > 0)
     var garage_root := Node3D.new()
     garage_root.name = "AttachedGarage_%02d" % index
     garage_root.position.x = garage_side * width * 0.23
@@ -324,11 +347,10 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var chimney_roof_y: float = roof_y + 0.11
     if roof_style == 3:
         chimney_x = -width * 0.20
-        chimney_roof_y = roof_y + 0.18 + 0.09 * cos(0.30) - sin(0.30) * chimney_x
+        chimney_roof_y = roof_y + 0.18 - tan(roof_slope) * chimney_x + 0.09 / cos(roof_slope)
     elif roof_style != 1:
-        var chimney_slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
         var chimney_panel_dx: float = chimney_x - width * 0.235
-        chimney_roof_y = roof_y + 0.09 * cos(chimney_slope) - sin(chimney_slope) * chimney_panel_dx
+        chimney_roof_y = roof_y - tan(roof_slope) * chimney_panel_dx + 0.09 / cos(roof_slope)
 
     var chimney_stack_height := 0.76
     var chimney_base_y: float = chimney_roof_y - 0.035
@@ -407,7 +429,6 @@ func _create_accent_light(parent: Node3D, local_position: Vector3, color: Color,
     light.omni_range = light_range
     light.omni_attenuation = 1.45
     light.light_specular = 0.22
-    light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
     light.shadow_enabled = false
     light.set_meta("night_energy", night_energy)
     parent.add_child(light)

@@ -44,7 +44,7 @@ func get_tree() -> SceneTree:
     return context.world_root.get_tree()
 
 
-func build_street_lamps() -> void:
+func build_street_lamps(region: AABB = AABB(), create_pools: bool = true) -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
     var metal_edge := _mat(Color("#66706a"), 0.50, 0.45)
     var glass := _mat(Color("#f1c987"), 0.26)
@@ -54,12 +54,22 @@ func build_street_lamps() -> void:
     glass.emission_energy_multiplier = 1.35
     lamp_glow_material = glass
 
-    var lamp_specs: Array[Dictionary] = WorldGenerationPlan.street_lamp_specs(
+    var all_lamp_specs: Array[Dictionary] = WorldGenerationPlan.street_lamp_specs(
         WorldGenerationPlan.CITY_LANES, WorldGenerationPlan.LOT_CENTERS
     )
+    var lamp_specs: Array[Dictionary] = []
+    for source_index in all_lamp_specs.size():
+        var source_spec: Dictionary = all_lamp_specs[source_index]
+        var source_position: Vector2 = source_spec["position"]
+        if region.size != Vector3.ZERO and not region.has_point(Vector3(source_position.x, 0.0, source_position.y)):
+            continue
+        var selected_spec := source_spec.duplicate()
+        selected_spec["source_index"] = source_index
+        lamp_specs.append(selected_spec)
 
-    for i in lamp_specs.size():
-        var spec: Dictionary = lamp_specs[i]
+    for local_index in lamp_specs.size():
+        var spec: Dictionary = lamp_specs[local_index]
+        var i: int = int(spec.get("source_index", local_index))
         var p: Vector2 = spec["position"]
         var post := Node3D.new()
         post.name = "DetailedStreetLamp_%02d" % i
@@ -167,11 +177,13 @@ func build_street_lamps() -> void:
             _add_world_interactable(post, Vector3(0.64, 2.72, -0.34),
                 "street_lamp", "Уличный фонарь", "Фонарь исправен, стекло ещё тёплое.", light)
 
-        if (i + 1) % 12 == 0 or i == lamp_specs.size() - 1:
-            _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(i + 1) / float(lamp_specs.size()))
+        if (local_index + 1) % 8 == 0:
+            if region.size == Vector3.ZERO:
+                _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(local_index + 1) / float(maxi(1, lamp_specs.size())))
             await get_tree().process_frame
 
-    _create_streetlamp_ground_pools(lamp_specs)
+    if create_pools and not lamp_specs.is_empty():
+        _create_streetlamp_ground_pools(lamp_specs)
 
 func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
     # One additive MultiMesh projects a soft night pool beneath every lamp.
@@ -231,7 +243,7 @@ void fragment() {
     context.world_root.add_child(streetlamp_pool_instance)
     streetlamp_pool_count = multi.instance_count
 
-func build_traffic_lights() -> void:
+func build_traffic_lights(region: AABB = AABB()) -> void:
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
     var housing_material := _mat(Color("#202827"), 0.46, 0.30)
     var trim_material := _mat(Color("#66716c"), 0.48, 0.45)
@@ -250,13 +262,16 @@ func build_traffic_lights() -> void:
         for lane_z in lanes:
             for sx in [-1.0, 1.0]:
                 for sz in [-1.0, 1.0]:
+                    var signal_position := Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
+                    if region.size != Vector3.ZERO and not region.has_point(signal_position):
+                        continue
                     var root := Node3D.new()
                     root.name = "TrafficSignal_%d_%d_%d_%d" % [
                         int(lane_x), int(lane_z), int(sx), int(sz)
                     ]
                     root.add_to_group("traffic_signal_model")
                     root.add_to_group("world_streamable_root")
-                    root.position = Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
+                    root.position = signal_position
 
                     var face_yaw: float
                     var phase_offset: float
@@ -339,8 +354,9 @@ func build_traffic_lights() -> void:
                         "phase_offset": phase_offset
                     })
                     signal_count += 1
-                    if signal_count % 8 == 0 or signal_count == total_signals:
-                        _set_loading_progress("Установка светофоров...", 0.73 + 0.14 * float(signal_count) / float(total_signals))
+                    if signal_count % 8 == 0:
+                        if region.size == Vector3.ZERO:
+                            _set_loading_progress("Установка светофоров...", 0.73 + 0.14 * float(signal_count) / float(maxi(1, total_signals)))
                         await get_tree().process_frame
 
 func _make_signal_emission_material(color: Color) -> StandardMaterial3D:

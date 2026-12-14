@@ -303,6 +303,11 @@ func _process_generation_queue() -> void:
         var verified_root: Node3D = null
         if save_error == OK:
             verified_root = WorldChunkBuilderScript.instantiate_chunk(path)
+        # save_chunk prepares the packed scene by replacing Node references
+        # in metadata with relative paths. Restore those links on the still-live
+        # generated tree too; otherwise chunks that remain loaded lose their
+        # interactable indicator/target references before the first unload.
+        _restore_chunk_runtime_links(root)
         if is_instance_valid(verified_root):
             verified_root.free()
             record["path"] = path

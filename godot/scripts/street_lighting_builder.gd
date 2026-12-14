@@ -61,8 +61,14 @@ func build_street_lamps(region: AABB = AABB(), create_pools: bool = true) -> voi
     for source_index in all_lamp_specs.size():
         var source_spec: Dictionary = all_lamp_specs[source_index]
         var source_position: Vector2 = source_spec["position"]
-        if region.size != Vector3.ZERO and not region.has_point(Vector3(source_position.x, 0.0, source_position.y)):
-            continue
+        if region.size != Vector3.ZERO:
+            var region_end := region.position + region.size
+            # Use half-open bounds consistently with city/vegetation builders.
+            # AABB.has_point includes shared maximum edges, which duplicated
+            # fixtures at adjacent chunk boundaries.
+            if source_position.x < region.position.x or source_position.x >= region_end.x \
+                    or source_position.y < region.position.z or source_position.y >= region_end.z:
+                continue
         var selected_spec := source_spec.duplicate()
         selected_spec["source_index"] = source_index
         lamp_specs.append(selected_spec)
@@ -263,8 +269,11 @@ func build_traffic_lights(region: AABB = AABB()) -> void:
             for sx in [-1.0, 1.0]:
                 for sz in [-1.0, 1.0]:
                     var signal_position := Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
-                    if region.size != Vector3.ZERO and not region.has_point(signal_position):
-                        continue
+                    if region.size != Vector3.ZERO:
+                        var region_end := region.position + region.size
+                        if signal_position.x < region.position.x or signal_position.x >= region_end.x \
+                                or signal_position.z < region.position.z or signal_position.z >= region_end.z:
+                            continue
                     var root := Node3D.new()
                     root.name = "TrafficSignal_%d_%d_%d_%d" % [
                         int(lane_x), int(lane_z), int(sx), int(sz)

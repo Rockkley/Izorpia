@@ -385,7 +385,19 @@ func update_sun_shadow_transform() -> void:
         return
     var angle := (clock_hours - 6.0) / 24.0 * TAU
     var elevation := sin(angle)
-    _sun.rotation_degrees = Vector3(-65.0 * elevation, -35.0 + cos(angle) * 70.0, 0.0)
+    # Reuse the one directional shadow map as moonlight after sunset. Point
+    # the source back above the horizon instead of leaving the light below it;
+    # local Omni/Spot shadow maps remain disabled for the Mobile renderer.
+    var source_angle := angle
+    var source_elevation := elevation
+    if elevation < 0.0:
+        source_angle += PI
+        source_elevation = absf(elevation)
+    _sun.rotation_degrees = Vector3(
+        -65.0 * source_elevation,
+        -35.0 + cos(source_angle) * 70.0,
+        0.0
+    )
 
 
 func update_visual_state(delta: float) -> void:
@@ -399,6 +411,7 @@ func update_visual_state(delta: float) -> void:
     daylight_level = daylight
     var twilight := 1.0 - clampf(absf(elevation) / 0.48, 0.0, 1.0)
     var night := 1.0 - daylight
+    update_sun_shadow_transform()
 
     if is_instance_valid(_panorama):
         _panorama.set_day_night(twilight, night)
@@ -436,8 +449,11 @@ func update_visual_state(delta: float) -> void:
     _sun.light_color = (
         Color("#9ab7e8").lerp(Color("#e98d68"), twilight).lerp(Color("#fff0d0"), daylight)
     )
-    _sun.light_energy = 1.35 * daylight
-    _sun.shadow_enabled = daylight > 0.035
+    # Keep one low-energy directional source through the night so world
+    # geometry and the real alpha-cut player sprite retain coherent shadows.
+    # Local lights continue to use no shadow maps, preserving the mobile budget.
+    _sun.light_energy = lerpf(0.14, 1.35, daylight)
+    _sun.shadow_enabled = true
 
     _update_local_lights()
 

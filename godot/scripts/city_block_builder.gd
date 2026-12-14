@@ -53,26 +53,36 @@ func build_chunk(coordinates: Vector2i) -> int:
     var generated := 0
     for block in blocks:
         var center: Vector2 = block["center"]
-        if WorldGenerationPlan.chunk_coordinates(Vector3(center.x, 0.0, center.y)) != coordinates:
-            continue
-        match String(block["special"]):
-            "church":
-                _build_landmark("church", center)
-            "market":
-                _build_landmark("market", center)
-            "hospital":
-                _build_landmark("hospital", center)
-            "parking":
-                _build_landmark("parking", center)
-            "park_exclusion":
-                pass
-            _:
-                for house_spec in block["houses"]:
-                    building_factory.add_city_house(
-                        house_spec["position"], int(house_spec["index"])
-                    )
+        var special := String(block["special"])
+        if special.is_empty():
+            for house_spec in block["houses"]:
+                var house_position: Vector2 = house_spec["position"]
+                if WorldGenerationPlan.chunk_coordinates(Vector3(
+                        house_position.x, 0.0, house_position.y
+                )) != coordinates:
+                    continue
+                building_factory.add_city_house(
+                    house_position, int(house_spec["index"])
+                )
+                generated += 1
+        elif WorldGenerationPlan.chunk_coordinates(Vector3(
+                center.x, 0.0, center.y
+        )) == coordinates:
+            match special:
+                "church":
+                    _build_landmark("church", center)
                     generated += 1
-        generated += 1
+                "market":
+                    _build_landmark("market", center)
+                    generated += 1
+                "hospital":
+                    _build_landmark("hospital", center)
+                    generated += 1
+                "parking":
+                    _build_landmark("parking", center)
+                    generated += 1
+                "park_exclusion":
+                    pass
         context.set_loading_progress(
             "Загрузка квартала %d:%d..." % [coordinates.x, coordinates.y],
             0.08 + 0.22 * float(int(block["block_index"]) + 1) / float(blocks.size())

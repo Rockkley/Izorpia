@@ -101,6 +101,26 @@ jobs:
           fi
           grep -q 'WORLD_GENERATION_DETERMINISM_OK' /tmp/godot-generation-test.log
 
+      - name: Spatial chunk generation smoke test
+        run: |
+          set -o pipefail
+          godot --headless --path godot --script res://tests/world_chunk_generation_smoke.gd 2>&1 | tee /tmp/godot-chunk-plan-test.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-chunk-plan-test.log; then
+            echo 'Spatial chunk generation plan failed.'
+            exit 1
+          fi
+          grep -q 'WORLD_CHUNK_PLAN_OK' /tmp/godot-chunk-plan-test.log
+
+      - name: House shell and roof geometry smoke test
+        run: |
+          set -o pipefail
+          godot --headless --path godot --script res://tests/house_shell_roof_smoke.gd 2>&1 | tee /tmp/godot-house-shell-test.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-house-shell-test.log; then
+            echo 'House shell or roof geometry failed.'
+            exit 1
+          fi
+          grep -q 'HOUSE_SHELL_ROOF_OK' /tmp/godot-house-shell-test.log
+
       - name: Generate Android debug signing key
         run: |
           mkdir -p "$HOME/.android"

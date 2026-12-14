@@ -1,3 +1,11 @@
+## 2026-12-14 — Player-radius streaming and bounded startup generation
+
+- The first Android world build now queues one nearest chunk instead of every chunk inside the initial camera frustum. Further visible cells are generated incrementally, one per streaming step, to avoid concentrating world-generation work into the first playable frames.
+- Chunk admission distance is measured against the owned 72 m cell, not the expanded 18 m culling margin. New cells must be within the configured camera visibility distance and camera frustum (with a small close-player safety radius); already loaded cells use a 14 m radial unload hysteresis.
+- Chunks that become irrelevant while generation is in progress are discarded and their runtime references unregistered instead of being kept resident.
+- Unloaded chunk roots are hidden, removed from the day/night registries and queued for destruction. Cache files remain on disk for reload; the scene tree and its live Node resources are reclaimed.
+- Runtime smoke coverage now checks the exact visibility boundary, hysteresis, the one-cell startup/tick budgets, and that off-screen chunk roots are actually destroyed before restoration.
+
 ## 2026-12-14 — Preserve live interaction links during chunk caching
 
 - Restore Node references from their serialized relative paths on the still-live generated chunk immediately after cache packing. Previously the packing preparation removed indicator/target metadata from the live tree as a side effect, so interactables in chunks that stayed resident lost their sibling highlight reference.

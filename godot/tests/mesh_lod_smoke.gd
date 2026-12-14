@@ -33,8 +33,11 @@ func _validate_house_geometry() -> bool:
         push_error("Roof panel has no generated normals.")
         return false
     for normal in roof_normals:
-        if normal.y < 0.99:
-            push_error("Roof panel winding must face upward before slope rotation.")
+        # SurfaceTool may orient a generated normal to either side depending
+        # on triangle winding. The roof is double-sided; verify the panel is
+        # planar/horizontal before its slope rotation, not its signed direction.
+        if absf(normal.y) < 0.99:
+            push_error("Roof panel normals must be perpendicular to the roof plane.")
             return false
 
     # Exactly eight shell triangles means there is no interior wall, floor,

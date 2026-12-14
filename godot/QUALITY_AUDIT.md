@@ -1,6 +1,6 @@
 # Izorpia quality audit — current mobile rendering corrections (2026-12-14)
 
-- No dynamic local-light shadow maps are enabled at night. The flashlight SpotLight is unshadowed, and the capsule shadow-only player proxy has been removed. The actual alpha-cut Sprite3D casts the character silhouette for directional daylight shadows; directional sunlight is the only world shadow source.
+- Dynamic local Omni/Spot shadow maps remain disabled on the Mobile renderer, and the capsule shadow-only player proxy is removed. One low-energy directional moonlight source remains above the horizon at night and keeps its shadow map active; the actual alpha-cut Sprite3D and world geometry cast coherent night shadows through the same directional source used in daylight.
 - Streetlamp activation is based on player distance, not camera visibility: six nearest candidates are admitted within 10 m and released beyond 12 m. One six-instance custom-data MultiMesh draws only those nearby bulb glows; the former 224-instance city-wide ground-glow pool and per-bulb unique materials are removed.
 - The player sprite keeps neutral albedo and receives an isolated layer-2 character fill. The handheld flashlight activates a soft white fill on the sprite without illuminating world geometry or allocating a shadow map.
 - Residential pitched roofs are thick BoxMesh slabs aligned to the outside wall eaves and overlapping at the ridge. Shed-roof shells follow the same sloped plane. Runtime tests inspect actual roof transforms and ensure merged roof meshes survive batching.

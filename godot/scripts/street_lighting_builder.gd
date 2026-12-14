@@ -41,10 +41,12 @@ func _preserve_lod_critical_mesh(instance: MeshInstance3D, group_name: String) -
 
 
 func get_tree() -> SceneTree:
-    return context.world_root.get_tree()
+    return context.get_scene_tree()
 
 
-func build_street_lamps() -> void:
+func build_street_lamps(chunk_coordinates: Vector2i = Vector2i(2147483647, 2147483647)) -> void:
+    lamps.clear()
+    lamp_bulb_count = 0
     var metal := _mat(Color("#303938"), 0.42, 0.55)
     var metal_edge := _mat(Color("#66706a"), 0.50, 0.45)
     var glass := _mat(Color("#f1c987"), 0.26)
@@ -61,6 +63,8 @@ func build_street_lamps() -> void:
     for i in lamp_specs.size():
         var spec: Dictionary = lamp_specs[i]
         var p: Vector2 = spec["position"]
+        if chunk_coordinates != Vector2i(2147483647, 2147483647) and WorldGenerationPlan.chunk_coordinates(Vector3(p.x, 0.0, p.y)) != chunk_coordinates:
+            continue
         var post := Node3D.new()
         post.name = "DetailedStreetLamp_%02d" % i
         post.add_to_group("world_streamable_root")
@@ -174,10 +178,13 @@ func build_street_lamps() -> void:
     _create_streetlamp_ground_pools(lamp_specs)
 
 func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
+    if lamp_specs.is_empty():
+        return
     # One additive MultiMesh projects a soft night pool beneath every lamp.
     # This lights all streets without submitting 224 real-time OmniLights.
-    var pool_shader := Shader.new()
-    pool_shader.code = """
+    if streetlamp_pool_material == null:
+        var pool_shader := Shader.new()
+        pool_shader.code = """
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
 
@@ -193,9 +200,9 @@ void fragment() {
     ALPHA = radial_falloff * night_amount;
 }
 """
-    streetlamp_pool_material = ShaderMaterial.new()
-    streetlamp_pool_material.shader = pool_shader
-    streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
+        streetlamp_pool_material = ShaderMaterial.new()
+        streetlamp_pool_material.shader = pool_shader
+        streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
 
     var pool_mesh := PlaneMesh.new()
     pool_mesh.size = Vector2(12.0, 12.0)
@@ -211,12 +218,21 @@ void fragment() {
             Basis.IDENTITY,
             Vector3(p.x, 0.0, p.y)
         ))
-    # MultiMesh is culled as one object. Its default bounds do not cover
-    # instances distributed over the city, so the renderer can discard all
-    # 224 ground pools. Include every 12 m pool footprint in the local AABB.
+    # Bound the per-chunk MultiMesh tightly instead of retaining a city-wide
+    # AABB that keeps off-screen lamp pools alive.
+    var minimum_x := INF
+    var minimum_z := INF
+    var maximum_x := -INF
+    var maximum_z := -INF
+    for spec in lamp_specs:
+        var position: Vector2 = spec["position"]
+        minimum_x = minf(minimum_x, position.x)
+        minimum_z = minf(minimum_z, position.y)
+        maximum_x = maxf(maximum_x, position.x)
+        maximum_z = maxf(maximum_z, position.y)
     multi.custom_aabb = AABB(
-        Vector3(-WorldGenerationPlan.CITY_LIMIT - 6.0, -0.20, -WorldGenerationPlan.CITY_LIMIT - 6.0),
-        Vector3(WorldGenerationPlan.CITY_LIMIT * 2.0 + 12.0, 0.40, WorldGenerationPlan.CITY_LIMIT * 2.0 + 12.0)
+        Vector3(minimum_x - 6.0, -0.20, minimum_z - 6.0),
+        Vector3(maximum_x - minimum_x + 12.0, 0.40, maximum_z - minimum_z + 12.0)
     )
 
     streetlamp_pool_instance = MultiMeshInstance3D.new()
@@ -231,7 +247,8 @@ void fragment() {
     context.world_root.add_child(streetlamp_pool_instance)
     streetlamp_pool_count = multi.instance_count
 
-func build_traffic_lights() -> void:
+func build_traffic_lights(chunk_coordinates: Vector2i = Vector2i(2147483647, 2147483647)) -> void:
+    traffic_signal_groups.clear()
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
     var housing_material := _mat(Color("#202827"), 0.46, 0.30)
     var trim_material := _mat(Color("#66716c"), 0.48, 0.45)
@@ -250,13 +267,16 @@ func build_traffic_lights() -> void:
         for lane_z in lanes:
             for sx in [-1.0, 1.0]:
                 for sz in [-1.0, 1.0]:
+                    var signal_position := Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
+                    if chunk_coordinates != Vector2i(2147483647, 2147483647) and WorldGenerationPlan.chunk_coordinates(signal_position) != chunk_coordinates:
+                        continue
                     var root := Node3D.new()
                     root.name = "TrafficSignal_%d_%d_%d_%d" % [
                         int(lane_x), int(lane_z), int(sx), int(sz)
                     ]
                     root.add_to_group("traffic_signal_model")
                     root.add_to_group("world_streamable_root")
-                    root.position = Vector3(lane_x + sx * 5.35, 0.0, lane_z + sz * 5.35)
+                    root.position = signal_position
 
                     var face_yaw: float
                     var phase_offset: float
@@ -372,3 +392,10 @@ func _make_signal_bulb(parent: Node3D, position: Vector3,
     bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     parent.add_child(bulb)
     return bulb
+
+
+
+func build_chunk(coordinates: Vector2i) -> int:
+    await build_street_lamps(coordinates)
+    await build_traffic_lights(coordinates)
+    return lamp_bulb_count + traffic_signal_groups.size()

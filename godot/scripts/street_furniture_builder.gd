@@ -36,7 +36,7 @@ func _is_park_internal_street_segment(lane: float, segment: Vector2) -> bool:
 
 
 func get_tree() -> SceneTree:
-    return context.world_root.get_tree()
+    return context.get_scene_tree()
 
 
 func add_child(node: Node) -> void:
@@ -271,8 +271,8 @@ func get_level_layout_audit() -> Dictionary:
     }
 
 func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: float) -> bool:
-    for candidate in get_tree().get_nodes_in_group("city_house"):
-        if candidate == excluded_house or not (candidate is Node3D):
+    for candidate in context.world_root.find_children("*", "Node3D", true, false):
+        if candidate == excluded_house or not candidate.is_in_group("city_house"):
             continue
         var house := candidate as Node3D
         var footprint: Vector2 = house.get_meta("footprint", Vector2(6.0, 6.0))
@@ -282,42 +282,49 @@ func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: 
             return true
     return false
 
-func build() -> void:
+func build_chunk(coordinates: Vector2i) -> void:
     var metal := _mat(Color("#394746"), 0.48, 0.55)
     var stone := _mat(Color("#888477"), 0.95)
     var soil := _mat(Color("#493d30"), 1.0)
     var leaves := [_mat(Color("#476c3c")), _mat(Color("#5c8045")), _mat(Color("#718d4d"))]
-    var park_center := Vector2(54.0, 54.0)
-
-    # Park planters and bins remain on the lawn, away from the crossing paths.
-    var planter_positions: Array[Vector3] = [
-        Vector3(park_center.x + 8.2, 0.0, park_center.y + 3.0),
-        Vector3(park_center.x - 8.2, 0.0, park_center.y - 3.0),
-        Vector3(park_center.x - 3.0, 0.0, park_center.y + 8.2),
-        Vector3(park_center.x + 3.0, 0.0, park_center.y - 8.2)
-    ]
-    for prop_position in planter_positions:
-        if not _is_near_road_or_sidewalk(prop_position, 1.0):
-            _make_planter(prop_position, stone, soil, leaves)
-
-    var bin_positions: Array[Vector3] = [
-        Vector3(park_center.x + 2.8, 0.0, park_center.y + 8.2),
-        Vector3(park_center.x - 2.8, 0.0, park_center.y - 8.2),
-        Vector3(park_center.x + 8.2, 0.0, park_center.y - 2.8),
-        Vector3(park_center.x - 8.2, 0.0, park_center.y + 2.8)
-    ]
-    for prop_position in bin_positions:
-        if not _is_near_road_or_sidewalk(prop_position, 1.0):
-            _make_trash_bin(prop_position, metal, stone)
-
-    var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y - 8.6)
-    if not _is_near_road_or_sidewalk(board_position, 1.0):
-        _make_noticeboard(board_position)
-
+    if WorldGenerationPlan.chunk_coordinates(Vector3(54.0, 0.0, 54.0)) == coordinates:
+        var park_center := Vector2(54.0, 54.0)
+    
+        # Park planters and bins remain on the lawn, away from the crossing paths.
+        var planter_positions: Array[Vector3] = [
+            Vector3(park_center.x + 8.2, 0.0, park_center.y + 3.0),
+            Vector3(park_center.x - 8.2, 0.0, park_center.y - 3.0),
+            Vector3(park_center.x - 3.0, 0.0, park_center.y + 8.2),
+            Vector3(park_center.x + 3.0, 0.0, park_center.y - 8.2)
+        ]
+        for prop_position in planter_positions:
+            if not _is_near_road_or_sidewalk(prop_position, 1.0):
+                _make_planter(prop_position, stone, soil, leaves)
+    
+        var bin_positions: Array[Vector3] = [
+            Vector3(park_center.x + 2.8, 0.0, park_center.y + 8.2),
+            Vector3(park_center.x - 2.8, 0.0, park_center.y - 8.2),
+            Vector3(park_center.x + 8.2, 0.0, park_center.y - 2.8),
+            Vector3(park_center.x - 8.2, 0.0, park_center.y + 2.8)
+        ]
+        for prop_position in bin_positions:
+            if not _is_near_road_or_sidewalk(prop_position, 1.0):
+                _make_trash_bin(prop_position, metal, stone)
+    
+        var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y - 8.6)
+        if not _is_near_road_or_sidewalk(board_position, 1.0):
+            _make_noticeboard(board_position)
+    
     _make_residential_frontage_props()
 
+func build() -> void:
+    build_chunk(Vector2i(0, 0))
+
 func _make_residential_frontage_props() -> void:
-    var houses := get_tree().get_nodes_in_group("city_house")
+    var houses: Array[Node] = []
+    for candidate in context.world_root.find_children("*", "Node3D", true, false):
+        if candidate.is_in_group("city_house"):
+            houses.append(candidate)
     var mailbox_count := 0
     var bin_count := 0
     var hydrant_count := 0

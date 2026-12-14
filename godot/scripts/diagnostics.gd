@@ -13,7 +13,11 @@ var _sample_elapsed := 0.0
 var _sample_frame_count := 0
 var _sample_frame_sum := 0.0
 var _sample_frame_max := 0.0
+var _sample_frame_min := INF
+var _sample_frame_times_ms: Array[float] = []
 var _sample_slow_frames := 0
+var _sample_frames_over_16_7 := 0
+var _sample_frames_over_33_3 := 0
 var _last_severe_log_msec := -1000
 
 
@@ -50,6 +54,13 @@ func _process(delta: float) -> void:
     _sample_frame_count += 1
     _sample_frame_sum += delta
     _sample_frame_max = maxf(_sample_frame_max, delta)
+    _sample_frame_min = minf(_sample_frame_min, delta)
+    var frame_ms := delta * 1000.0
+    _sample_frame_times_ms.append(frame_ms)
+    if frame_ms > 16.7:
+        _sample_frames_over_16_7 += 1
+    if frame_ms > 33.3:
+        _sample_frames_over_33_3 += 1
     if delta >= SLOW_FRAME_THRESHOLD:
         _sample_slow_frames += 1
     if delta >= SEVERE_FRAME_THRESHOLD:
@@ -60,11 +71,19 @@ func _process(delta: float) -> void:
 
     if _sample_elapsed < SAMPLE_INTERVAL:
         return
+    var frame_ms := (_sample_frame_sum / maxf(1.0, float(_sample_frame_count))) * 1000.0
     var fields := {
         "sample_duration_s": _sample_elapsed,
         "frames": _sample_frame_count,
-        "average_frame_ms": (_sample_frame_sum / maxf(1.0, float(_sample_frame_count))) * 1000.0,
+        "average_frame_ms": frame_ms,
+        "min_frame_ms": _sample_frame_min * 1000.0,
         "max_frame_ms": _sample_frame_max * 1000.0,
+        "p50_frame_ms": _frame_time_percentile(0.50),
+        "p95_frame_ms": _frame_time_percentile(0.95),
+        "p99_frame_ms": _frame_time_percentile(0.99),
+        "fps_from_p50": 1000.0 / maxf(0.001, _frame_time_percentile(0.50)),
+        "frames_over_16_7ms": _sample_frames_over_16_7,
+        "frames_over_33_3ms": _sample_frames_over_33_3,
         "slow_frames_over_50ms": _sample_slow_frames,
         "fps_monitor": Performance.get_monitor(Performance.TIME_FPS),
         "process_ms_monitor": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
@@ -83,7 +102,21 @@ func _process(delta: float) -> void:
     _sample_frame_count = 0
     _sample_frame_sum = 0.0
     _sample_frame_max = 0.0
+    _sample_frame_min = INF
+    _sample_frame_times_ms.clear()
     _sample_slow_frames = 0
+    _sample_frames_over_16_7 = 0
+    _sample_frames_over_33_3 = 0
+
+
+func _frame_time_percentile(percentile: float) -> float:
+    if _sample_frame_times_ms.is_empty():
+        return 0.0
+    var ordered: Array[float] = _sample_frame_times_ms.duplicate()
+    ordered.sort()
+    var clamped_percentile := clampf(percentile, 0.0, 1.0)
+    var index := clampi(ceili(clamped_percentile * float(ordered.size())) - 1, 0, ordered.size() - 1)
+    return ordered[index]
 
 
 func record_event(event_name: String, fields: Dictionary = {}) -> void:

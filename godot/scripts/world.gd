@@ -3,6 +3,7 @@ extends Node3D
 
 const HOUSE_MESH_FACTORY = preload("res://scripts/house_mesh_factory.gd")
 const WorldChunkStreamerScript = preload("res://scripts/world_chunk_streamer.gd")
+const WorldChunkBuilderScript = preload("res://scripts/world_chunk_builder.gd")
 const WorldGenerationContextScript = preload("res://scripts/world_generation_context.gd")
 const WorldGenerationPlanScript = preload("res://scripts/world_generation_plan.gd")
 const TerrainBuilderScript = preload("res://scripts/terrain_builder.gd")
@@ -940,7 +941,7 @@ func _build_park(center: Vector2) -> void:
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_park")
     root.set_meta("park_size", Vector2(60.0, 60.0))
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
     surface_library.apply_light_receiver_profile(grass, 0.92, 0.22)
     grass.normal_enabled = false
@@ -1228,7 +1229,7 @@ func _build_market(center: Vector2) -> void:
     root.name = "MarketSquare"
     root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var wall := _surface_mat(Color("#bca27c"), 0.9, "plaster")
     var roof := _surface_mat(Color("#6f4435"), 0.85, "terracotta")
     var awning := _surface_mat(Color("#b34f3c"), 0.96, "fabric")

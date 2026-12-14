@@ -89,15 +89,17 @@ func build_street_lamps(chunk_coordinates: Vector2i = Vector2i(2147483647, 21474
         WorldGenerationPlan.CITY_LANES, WorldGenerationPlan.LOT_CENTERS
     )
     var lamp_specs: Array[Dictionary] = []
-    for spec_value in all_lamp_specs:
-        var spec: Dictionary = spec_value
+    for global_index in range(all_lamp_specs.size()):
+        var spec: Dictionary = all_lamp_specs[global_index]
         var position: Vector2 = spec["position"]
         if chunk_coordinates != Vector2i(2147483647, 2147483647) and WorldGenerationPlan.chunk_coordinates(Vector3(position.x, 0.0, position.y)) != chunk_coordinates:
             continue
+        spec["global_index"] = global_index
         lamp_specs.append(spec)
 
-    for i in lamp_specs.size():
-        var spec: Dictionary = lamp_specs[i]
+    for local_index in range(lamp_specs.size()):
+        var spec: Dictionary = lamp_specs[local_index]
+        var i := int(spec["global_index"])
         var p: Vector2 = spec["position"]
         var post := Node3D.new()
         post.name = "DetailedStreetLamp_%02d_%d_%d" % [i, chunk_coordinates.x, chunk_coordinates.y]
@@ -205,8 +207,8 @@ func build_street_lamps(chunk_coordinates: Vector2i = Vector2i(2147483647, 21474
             _add_world_interactable(post, Vector3(0.64, 2.72, -0.34),
                 "street_lamp", "Уличный фонарь", "Фонарь исправен, стекло ещё тёплое.", light)
 
-        if (i + 1) % 12 == 0 or i == lamp_specs.size() - 1:
-            _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(i + 1) / float(lamp_specs.size()))
+        if (local_index + 1) % 12 == 0 or local_index == lamp_specs.size() - 1:
+            _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(local_index + 1) / float(maxi(lamp_specs.size(), 1)))
             await get_tree().process_frame
 
     _create_streetlamp_ground_pools(lamp_specs)

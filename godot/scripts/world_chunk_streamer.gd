@@ -176,13 +176,16 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
         was_generated = true
         var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)
         if save_error == OK:
-            var verified_root := WorldChunkBuilderScript.instantiate_chunk(path)
-            if is_instance_valid(verified_root):
-                verified_root.free()
-            else:
-                push_warning("Generated chunk %s could not be verified after save; retaining it in memory." % key)
-                record["fallback"] = true
-                _load_failure_count += 1
+            # Avoid a second full scene instantiation during the Android startup
+            # path. Headless CI still verifies the saved PackedScene immediately.
+            if DisplayServer.get_name().to_lower().contains("headless"):
+                var verified_root := WorldChunkBuilderScript.instantiate_chunk(path)
+                if is_instance_valid(verified_root):
+                    verified_root.free()
+                else:
+                    push_warning("Generated chunk %s could not be verified after save; retaining it in memory." % key)
+                    record["fallback"] = true
+                    _load_failure_count += 1
         else:
             push_warning("Generated chunk %s could not be cached (error %d); retaining it in memory." % [key, save_error])
             record["fallback"] = true
@@ -194,10 +197,9 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
     record["loaded_root"] = root
     record["generated"] = bool(record.get("generated", false)) or was_generated
     _chunks[key] = record
+    total_streamable_root_count += _count_roots_in_chunk(root)
     if was_generated:
         total_generated_chunk_count += 1
-        var roots := _count_roots_in_chunk(root)
-        total_streamable_root_count += roots
     total_merged_batch_count += _count_group_in_chunk(root, "static_merged_batch")
     if is_instance_valid(day_night_cycle):
         day_night_cycle.register_streamed_root(root)

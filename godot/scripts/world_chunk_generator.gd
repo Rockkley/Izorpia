@@ -33,6 +33,7 @@ func build_chunk(coordinates: Vector2i) -> Node3D:
     var chunk_root := Node3D.new()
     chunk_root.name = "WorldChunk_%d_%d" % [coordinates.x, coordinates.y]
     chunk_root.position = Vector3.ZERO
+    chunk_root.add_to_group("world_chunk")
     chunk_root.set_meta("world_chunk", true)
     chunk_root.set_meta("chunk_x", coordinates.x)
     chunk_root.set_meta("chunk_z", coordinates.y)

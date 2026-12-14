@@ -3,6 +3,7 @@ extends Node3D
 
 const HOUSE_MESH_FACTORY = preload("res://scripts/house_mesh_factory.gd")
 const WorldChunkStreamerScript = preload("res://scripts/world_chunk_streamer.gd")
+const WorldChunkBuilderScript = preload("res://scripts/world_chunk_builder.gd")
 const WorldGenerationContextScript = preload("res://scripts/world_generation_context.gd")
 const WorldGenerationPlanScript = preload("res://scripts/world_generation_plan.gd")
 const TerrainBuilderScript = preload("res://scripts/terrain_builder.gd")
@@ -229,21 +230,42 @@ func _ready() -> void:
     var phase_started_usec := Time.get_ticks_usec()
     await _make_terrain()
     _record_load_phase("terrain", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_village()
-    _record_load_phase("village", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_trees()
-    _record_load_phase("trees", phase_started_usec)
+
     phase_started_usec = Time.get_ticks_usec()
     _make_distant_skyline()
     _record_load_phase("distant_skyline", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_lamps()
-    _record_load_phase("lamps", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_traffic_lights()
-    _record_load_phase("traffic_lights", phase_started_usec)
+
+    # Terrain is static and comparatively cheap. Merge it once, while the
+    # expensive residential/vegetation/light content is generated only for
+    # chunks that the camera can currently see.
+    _set_loading_progress("Объединение дорожной сети...", 0.62)
+    await static_geometry_batcher.combine_registered_into(self, true)
+    static_geometry_batcher.initial_batch_count = static_geometry_batcher.static_batch_count
+
+    _make_camera()
+    _create_post_processing()
+
+    var weather_script := load("res://scripts/world_weather_controller.gd") as Script
+    weather_controller = weather_script.new() as Node3D
+    weather_controller.name = "WorldWeatherController"
+    add_child(weather_controller)
+    weather_controller.call("configure", player, sun, world_environment, surface_library)
+
+    # Lamp glow pools are a single low-cost MultiMesh across the map. Actual
+    # lamp models/lights are built later only in generated spatial cells.
+    var all_lamp_specs: Array[Dictionary] = WorldGenerationPlanScript.street_lamp_specs(
+        WorldGenerationPlanScript.CITY_LANES, WorldGenerationPlanScript.LOT_CENTERS
+    )
+    street_lighting_builder._create_streetlamp_ground_pools(all_lamp_specs)
+    streetlamp_pool_material = street_lighting_builder.streetlamp_pool_material
+    streetlamp_pool_instance = street_lighting_builder.streetlamp_pool_instance
+    streetlamp_pool_count = street_lighting_builder.streetlamp_pool_count
+
+    lamps = street_lighting_builder.lamps
+    accent_lights = building_factory.accent_lights
+    window_glow_materials = building_factory.window_glow_materials
+    sign_glow_materials = building_factory.sign_glow_materials
+    traffic_signal_groups = street_lighting_builder.traffic_signal_groups
 
     day_night_cycle = WorldDayNightCycle.new()
     day_night_cycle.name = "DayNightCycle"
@@ -263,57 +285,44 @@ func _ready() -> void:
         traffic_signal_groups,
         _initial_world_time
     )
-
-    _set_loading_progress("Расстановка объектов...", 0.88)
-    _make_street_furniture()
-    await get_tree().process_frame
-
-    _set_loading_progress("Группировка одинаковых моделей...", 0.92)
-    var remaining_static_groups: Dictionary = await _combine_static_geometry()
-
-    _make_camera()
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.set_camera(camera)
-    _create_post_processing()
-
-    var weather_script := load("res://scripts/world_weather_controller.gd") as Script
-    weather_controller = weather_script.new() as Node3D
-    weather_controller.name = "WorldWeatherController"
-    add_child(weather_controller)
-    weather_controller.call("configure", player, sun, world_environment, surface_library)
+    day_night_cycle.set_camera(camera)
 
     # (0, 0) is occupied by the church's solid hall collision. Start in the
-    # center of the open road junction at (18, 18), not inside a building.
+    # center of the open road junction at (18, 1.15, 18).
     player.global_position = PLAYER_SPAWN_POSITION
     player.reset_physics_interpolation()
     player.velocity = Vector3.ZERO
-    # Let Godot register all static collision shapes in the physics server
-    # before the CharacterBody3D starts simulating gravity.
+    _update_distant_skyline_visibility()
+
+    _set_loading_progress("Загрузка ближайших кварталов...", 0.72)
+    await _start_world_chunk_streaming()
+    static_geometry_batcher.merge_complete = true
+
+    # Let Godot register the generated collision shapes before player physics.
     await get_tree().physics_frame
     await get_tree().physics_frame
     player.global_position = PLAYER_SPAWN_POSITION
     player.reset_physics_interpolation()
     player.velocity = Vector3.ZERO
+
     _world_initialized = true
     player.set_physics_process(true)
     var load_seconds := float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0
     loading_hud.call("finish_loading", load_seconds)
-    print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=%d scene_children=%d" % [
-        load_seconds, _static_initial_batch_count, remaining_static_groups.size(), get_child_count()
+    print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=0 scene_children=%d" % [
+        load_seconds, _static_initial_batch_count, get_child_count()
     ])
     _record_diagnostic_event("WORLD_READY", {
         "load_seconds": load_seconds,
         "initial_batches": _static_initial_batch_count,
-        "remaining_groups": remaining_static_groups.size(),
+        "remaining_groups": 0,
         "scene_children": get_child_count(),
         "source_meshes": static_geometry_batcher.get_registered_mesh_count(),
         "lod_meshes": _lod_generated_meshes,
+        "loaded_chunks": world_chunk_streamer.call("get_loaded_chunk_count"),
+        "total_chunks": world_chunk_streamer.get("total_chunk_count"),
         "diagnostics_snapshot": get_diagnostics_snapshot()
     })
-    if not remaining_static_groups.is_empty():
-        call_deferred("_finish_remaining_static_geometry", remaining_static_groups)
-    else:
-        call_deferred("_start_world_chunk_streaming")
 
 func _set_loading_progress(message: String, progress: float) -> void:
     if is_instance_valid(loading_hud):
@@ -879,7 +888,7 @@ func _build_church(center: Vector2) -> void:
     root.name = "OldChurch"
     root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var stone := _mat(Color("#c1b79f"), 0.9)
     var roof := _surface_mat(Color("#514d4a"), 0.84, "terracotta")
     var dark := _mat(Color("#49382c"), 0.85)
@@ -932,7 +941,7 @@ func _build_park(center: Vector2) -> void:
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_park")
     root.set_meta("park_size", Vector2(60.0, 60.0))
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
     surface_library.apply_light_receiver_profile(grass, 0.92, 0.22)
     grass.normal_enabled = false
@@ -1056,7 +1065,7 @@ func _build_hospital(center: Vector2) -> void:
     root.name = "CityHospital"
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_hospital")
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var wall := _surface_mat(Color("#c9c5b5"), 0.92, "plaster")
     var white := _mat(Color("#e2dfd2"), 0.88)
     var concrete := _mat(Color("#797d78"), 0.92)
@@ -1132,7 +1141,7 @@ func _build_public_parking(center: Vector2) -> void:
     root.name = "MunicipalParkingLot"
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_public_parking")
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var asphalt := _surface_mat(Color("#626966"), 0.96, "asphalt")
     var lines := _mat(Color("#e2decc"), 0.82)
     var curb := _mat(Color("#b8b1a1"), 0.94)
@@ -1220,7 +1229,7 @@ func _build_market(center: Vector2) -> void:
     root.name = "MarketSquare"
     root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var wall := _surface_mat(Color("#bca27c"), 0.9, "plaster")
     var roof := _surface_mat(Color("#6f4435"), 0.85, "terracotta")
     var awning := _surface_mat(Color("#b34f3c"), 0.96, "fabric")
@@ -1488,7 +1497,62 @@ func _start_world_chunk_streaming() -> void:
     world_chunk_streamer.name = "WorldChunkStreamer"
     add_child(world_chunk_streamer)
     world_chunk_streamer.call("configure", player, camera, day_night_cycle, visibility_distance)
-    world_chunk_streamer.call_deferred("build_from_world", self, static_geometry_batcher)
+    await world_chunk_streamer.build_dynamic_world(
+        self,
+        Callable(self, "_generate_world_chunk")
+    )
+
+
+func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
+    var chunk_root := Node3D.new()
+    chunk_root.name = "WorldChunk_" + WorldChunkBuilderScript.chunk_key(coordinates)
+    chunk_root.visible = false
+    world_chunk_streamer.add_child(chunk_root)
+    chunk_root.set_meta("chunk_coordinates", coordinates)
+
+    var region := AABB(
+        Vector3(float(coordinates.x) * WorldChunkBuilderScript.CHUNK_SIZE, -4.0,
+            float(coordinates.y) * WorldChunkBuilderScript.CHUNK_SIZE),
+        Vector3(WorldChunkBuilderScript.CHUNK_SIZE, 52.0, WorldChunkBuilderScript.CHUNK_SIZE)
+    )
+    generation_context.configure(
+        chunk_root, surface_library, static_geometry_batcher, interaction_service,
+        Callable(self, "_set_loading_progress")
+    )
+
+    await city_block_builder.build_region(region)
+    await vegetation_builder.build_region(region)
+    await street_lighting_builder.build_street_lamps(region, false)
+    # Keep the world's public lighting reference in sync with the shared
+    # emissive material created for streamed lamp models. Day/night registration
+    # discovers every chunk material, while the reference is also used by
+    # runtime diagnostics and scene-level lighting controls.
+    lamp_glow_material = street_lighting_builder.lamp_glow_material
+    await street_lighting_builder.build_traffic_lights(region)
+    street_furniture_builder.build_region(chunk_root, region)
+
+    # Chunk-local batching replaces the temporary source meshes immediately;
+    # no scene-wide post-generation serialization pass is required.
+    await static_geometry_batcher.combine_registered_into(chunk_root, true)
+    # Source meshes are queued for deletion by the batcher. Let Godot flush
+    # those deletions before packing the chunk, otherwise source and merged
+    # copies can both be serialized into the cache.
+    await get_tree().process_frame
+    chunk_root.visible = true
+    static_geometry_batcher.release_temporary_resources()
+
+    lamps = street_lighting_builder.lamps
+    accent_lights = building_factory.accent_lights
+    window_glow_materials = building_factory.window_glow_materials
+    sign_glow_materials = building_factory.sign_glow_materials
+    traffic_signal_groups = street_lighting_builder.traffic_signal_groups
+    lamp_bulb_count = street_lighting_builder.lamp_bulb_count
+
+    generation_context.configure(
+        self, surface_library, static_geometry_batcher, interaction_service,
+        Callable(self, "_set_loading_progress")
+    )
+    return chunk_root
 
 
 func _release_world_build_caches() -> void:

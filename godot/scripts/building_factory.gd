@@ -51,6 +51,7 @@ func add_city_house(position_2d: Vector2, index: int) -> void:
     house.name = "House_%02d" % index
     house.add_to_group("city_house")
     house.set_meta("footprint", Vector2(widths[index % widths.size()], depths[index % depths.size()]))
+    house.set_meta("house_index", index)
     house.position = Vector3(position_2d.x, 0, position_2d.y)
     var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12, PI * 0.25, -PI * 0.25]
     house.rotation.y = rotations[index % rotations.size()]
@@ -68,12 +69,14 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var wall := _surface_mat(wall_color, 0.92, wall_texture)
     var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
     var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
-    # Structural facade planes are single opaque walls. Disable back-face
-    # removal here because mesh batching and mobile winding conventions must
-    # never make an exterior wall disappear from an oblique camera angle.
-    wall.cull_mode = BaseMaterial3D.CULL_DISABLED
-    roof.cull_mode = BaseMaterial3D.CULL_BACK
-    roof_alt.cull_mode = BaseMaterial3D.CULL_BACK
+    # The shell contains only four exterior facade planes (no interior
+    # geometry). Keep front-face rendering enabled so reverse interior-facing
+    # surfaces are culled. Windows remain opaque too. Roof panels are
+    # intentionally double-sided to prevent reversed winding from dropping a
+    # roof on the mobile renderer.
+    wall.cull_mode = BaseMaterial3D.CULL_BACK
+    roof.cull_mode = BaseMaterial3D.CULL_DISABLED
+    roof_alt.cull_mode = BaseMaterial3D.CULL_DISABLED
 
     var trim := _mat(Color("#594b3d"), 0.92)
     var stone := _mat(Color("#c9b99a"), 0.94)
@@ -337,7 +340,7 @@ func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
     material.albedo_color = Color("#719fa4", 1.0)
     material.roughness = 0.82
     material.metallic = 0.04
-    material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    material.cull_mode = BaseMaterial3D.CULL_BACK
     material.set_meta("house_window_opaque", true)
     material.set_meta("world_window_glow_material", true)
     material.emission_enabled = true

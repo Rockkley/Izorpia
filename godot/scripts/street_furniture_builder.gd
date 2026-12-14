@@ -283,13 +283,23 @@ func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: 
     return false
 
 func build() -> void:
+    _build_park_props()
+    _make_residential_frontage_props()
+
+
+func build_region(region_root: Node3D, bounds: AABB) -> void:
+    if bounds.has_point(Vector3(54.0, 0.0, 54.0)):
+        _build_park_props()
+    _make_residential_frontage_props(region_root)
+
+
+func _build_park_props() -> void:
     var metal := _mat(Color("#394746"), 0.48, 0.55)
     var stone := _mat(Color("#888477"), 0.95)
     var soil := _mat(Color("#493d30"), 1.0)
     var leaves := [_mat(Color("#476c3c")), _mat(Color("#5c8045")), _mat(Color("#718d4d"))]
     var park_center := Vector2(54.0, 54.0)
 
-    # Park planters and bins remain on the lawn, away from the crossing paths.
     var planter_positions: Array[Vector3] = [
         Vector3(park_center.x + 8.2, 0.0, park_center.y + 3.0),
         Vector3(park_center.x - 8.2, 0.0, park_center.y - 3.0),
@@ -314,10 +324,18 @@ func build() -> void:
     if not _is_near_road_or_sidewalk(board_position, 1.0):
         _make_noticeboard(board_position)
 
-    _make_residential_frontage_props()
 
-func _make_residential_frontage_props() -> void:
-    var houses := get_tree().get_nodes_in_group("city_house")
+func _make_residential_frontage_props(region_root: Node3D = null) -> void:
+    var houses: Array[Node] = []
+    if is_instance_valid(region_root):
+        for house_value in get_tree().get_nodes_in_group("city_house"):
+            if region_root.is_ancestor_of(house_value):
+                houses.append(house_value)
+    else:
+        houses = get_tree().get_nodes_in_group("city_house")
+    houses.sort_custom(func(a: Node, b: Node) -> bool:
+        return int(a.get_meta("house_index", 0)) < int(b.get_meta("house_index", 0))
+    )
     var mailbox_count := 0
     var bin_count := 0
     var hydrant_count := 0
@@ -326,10 +344,13 @@ func _make_residential_frontage_props() -> void:
     var metal := _mat(Color("#394746"), 0.48, 0.55)
     var stone := _mat(Color("#888477"), 0.95)
 
-    for index in houses.size():
-        var house := houses[index] as Node3D
+    var fallback_index := 0
+    for house_value in houses:
+        var house := house_value as Node3D
         if not is_instance_valid(house):
             continue
+        var index := int(house.get_meta("house_index", fallback_index))
+        fallback_index += 1
         var footprint: Vector2 = house.get_meta("footprint", Vector2(6.0, 6.0))
         var front_wall := house.to_global(Vector3(0.0, 0.0, -footprint.y * 0.5 - 0.05))
         var outward := -house.global_transform.basis.z.normalized()

@@ -1,3 +1,24 @@
+## 2026-12-14 — Preserve live interaction links during chunk caching
+
+- Restore Node references from their serialized relative paths on the still-live generated chunk immediately after cache packing. Previously the packing preparation removed indicator/target metadata from the live tree as a side effect, so interactables in chunks that stayed resident lost their sibling highlight reference.
+
+## 2026-12-14 — Streamed lamp material registration
+
+- Keep the world-level lamp emissive-material reference synchronized when each spatial chunk generates its streetlamps. The day/night controller already registers each chunk's material; this restores the scene-level reference used by runtime diagnostics and lighting controls.
+
+## 2026-12-14 — Chunk boundary ownership
+
+- Made regional lamp and traffic-signal selection half-open on each axis, matching city-block and vegetation ownership. This prevents duplicate fixtures when a position lies exactly on a shared chunk edge.
+
+## 2026-12-14 — Building shell culling and roof visibility
+
+- Structural house walls now use back-face culling; the shell remains four exterior wall planes only, with no interior wall, floor or ceiling meshes.
+- Opaque window panes also use exterior-facing culling, preventing reverse-side wall/window rendering from exposing facade textures from inside the shell.
+- Roof materials are double-sided so reversed or slope-rotated panel winding cannot make roofs disappear on the Mobile renderer.
+- Expanded the mesh smoke test to assert the exterior-only shell triangle budget, roof panel/gable geometry and upward roof-panel normals.
+- Texture audit: the only Godot source atlas is a 128×128 PNG (13.5 KB). Runtime surface patterns are generated at 64×64. ETC2/ASTC VRAM import compression is already enabled. No source conversion was made: block-compressed GPU formats are lossy and cannot meet a strict no-quality-loss requirement.
+- This change addresses facade/roof visibility; it does not claim to solve full-world generation cost or prove a device FPS increase.
+
 ## 2026-12-13 — Streamed-world lifecycle and visibility corrections
 
 - Fixed traffic-signal phase metadata initialization so offsets are assigned before serialization; both 18-signal phase groups are now explicitly verified.

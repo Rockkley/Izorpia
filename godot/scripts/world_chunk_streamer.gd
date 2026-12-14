@@ -44,6 +44,9 @@ var _update_accumulator := 0.0
 var _force_full_load := false
 var _load_failure_count := 0
 var _last_streamed_wetness := -1.0
+var _chunk_generator: Callable
+var _generation_queue: Array[Dictionary] = []
+var _generation_busy := false
 
 
 func configure(
@@ -206,6 +209,132 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
     ])
 
 
+func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
+    if build_complete or not is_instance_valid(world_root) or not generator.is_valid():
+        return
+    _world_root = world_root
+    _chunk_generator = generator
+    _chunks.clear()
+    _generation_queue.clear()
+    total_chunk_count = 0
+
+    var min_coordinate := floori(-148.0 / CHUNK_SIZE)
+    var max_coordinate := floori(148.0 / CHUNK_SIZE)
+    for chunk_x in range(min_coordinate, max_coordinate + 1):
+        for chunk_z in range(min_coordinate, max_coordinate + 1):
+            var coordinates := Vector2i(chunk_x, chunk_z)
+            var key := WorldChunkBuilderScript.chunk_key(coordinates)
+            _chunks[key] = {
+                "coordinates": coordinates,
+                "bounds": WorldChunkBuilderScript.chunk_bounds(coordinates),
+                "path": "",
+                "loaded_root": null,
+                "fallback": false,
+                "queued": false
+            }
+            total_chunk_count += 1
+
+    # Generate only cells that currently intersect the camera frustum or the
+    # near-player safety radius. Remaining cells have metadata only until the
+    # camera moves close enough to request them.
+    _refresh_chunks(true)
+    while _generation_busy or not _generation_queue.is_empty():
+        await get_tree().process_frame
+
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.update_visual_state(0.0)
+    _apply_weather_to_loaded_chunks(true)
+    build_complete = true
+    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d cache_failures=%d" % [
+        total_chunk_count, get_loaded_chunk_count(), get_unloaded_chunk_count(), _load_failure_count
+    ])
+
+
+func _count_generated_groups(root: Node3D) -> void:
+    if not is_instance_valid(root):
+        return
+    var nodes: Array[Node] = [root]
+    nodes.append_array(root.find_children("*", "", true, false))
+    for group_name in AUDITED_GROUPS:
+        for node in nodes:
+            if node.is_in_group(group_name):
+                _group_counts[group_name] = int(_group_counts.get(group_name, 0)) + 1
+
+
+func _queue_generated_chunk(key: String, record: Dictionary) -> void:
+    if bool(record.get("queued", false)) or not _chunk_generator.is_valid():
+        return
+    record["queued"] = true
+    _chunks[key] = record
+    _generation_queue.append({"key": key, "record": record})
+    if not _generation_busy:
+        call_deferred("_process_generation_queue")
+
+
+func _process_generation_queue() -> void:
+    if _generation_busy or _generation_queue.is_empty():
+        return
+    _generation_busy = true
+    while not _generation_queue.is_empty():
+        var item: Dictionary = _generation_queue.pop_front()
+        var key := String(item["key"])
+        var record: Dictionary = _chunks.get(key, {})
+        record["queued"] = false
+        if not _should_load_chunk(record, false) and not _force_full_load:
+            _chunks[key] = record
+            continue
+
+        var coordinates: Vector2i = record["coordinates"]
+        var generated_value = await _chunk_generator.call(coordinates)
+        var root := generated_value as Node3D
+        if not is_instance_valid(root):
+            push_warning("Procedural generator returned no root for chunk " + key)
+            _load_failure_count += 1
+            _chunks[key] = record
+            continue
+        if root.get_parent() != self:
+            if root.get_parent() != null:
+                root.reparent(self, true)
+            else:
+                add_child(root)
+
+        var path := WorldChunkBuilderScript.chunk_path(coordinates)
+        var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)
+        var verified_root: Node3D = null
+        if save_error == OK:
+            verified_root = WorldChunkBuilderScript.instantiate_chunk(path)
+        # save_chunk prepares the packed scene by replacing Node references
+        # in metadata with relative paths. Restore those links on the still-live
+        # generated tree too; otherwise chunks that remain loaded lose their
+        # interactable indicator/target references before the first unload.
+        _restore_chunk_runtime_links(root)
+        if is_instance_valid(verified_root):
+            verified_root.free()
+            record["path"] = path
+            record["fallback"] = false
+        else:
+            var error_code := save_error if save_error != OK else ERR_CANT_OPEN
+            push_warning("Generated chunk %s could not be cached and verified (error %d); keeping it resident." % [key, error_code])
+            _load_failure_count += 1
+            record["path"] = ""
+            record["fallback"] = true
+
+        record["loaded_root"] = root
+        _chunks[key] = record
+        _count_generated_groups(root)
+        total_streamable_root_count += root.find_children("*", "Node3D", true, false).size()
+        total_merged_batch_count += root.get_tree().get_nodes_in_group("static_merged_batch").filter(
+            func(node: Node) -> bool: return root.is_ancestor_of(node)
+        ).size()
+        if is_instance_valid(day_night_cycle):
+            day_night_cycle.register_streamed_root(root)
+        _apply_weather_to_root(root)
+        if is_instance_valid(day_night_cycle):
+            day_night_cycle.update_visual_state(0.0)
+        await get_tree().process_frame
+    _generation_busy = false
+
+
 func tick(delta: float) -> void:
     if not build_complete or delta <= 0.0:
         return
@@ -366,9 +495,14 @@ func _refresh_chunks(initial: bool) -> void:
         if loaded_count >= load_limit:
             break
         var key := String(candidate["key"])
-        var record: Dictionary = candidate["record"]
-        if _load_chunk(key, record):
+        var record: Dictionary = _chunks.get(key, candidate["record"])
+        if String(record.get("path", "")).is_empty() and _chunk_generator.is_valid():
+            _queue_generated_chunk(key, record)
             loaded_count += 1
+        elif _load_chunk(key, record):
+            loaded_count += 1
+    if not _generation_busy and not _generation_queue.is_empty():
+        call_deferred("_process_generation_queue")
     if is_instance_valid(day_night_cycle):
         day_night_cycle.update_visual_state(0.0)
 

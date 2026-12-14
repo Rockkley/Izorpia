@@ -403,8 +403,21 @@ func _run() -> void:
         quit(1)
         return
 
-    if WorldDayNightCycle.MOBILE_LOCAL_OMNI_SHADOW_BUDGET != 0 or day_night_cycle.get_active_shadowed_local_light_count() != 0 or bool(world.get("sun").shadow_enabled):
-        push_error("Nighttime directional/local shadow maps must remain disabled.")
+    # Night lighting must retain one coherent directional shadow source.
+    # Artificial local shadow maps stay disabled to protect mobile frame time.
+    day_night_cycle.set_time_hours(0.0)
+    day_night_cycle.update_visual_state(0.0)
+    var moon_shadow_light := world.get("sun") as DirectionalLight3D
+    if (
+        WorldDayNightCycle.MOBILE_LOCAL_OMNI_SHADOW_BUDGET != 0
+        or day_night_cycle.get_active_shadowed_local_light_count() != 0
+        or moon_shadow_light == null
+        or not moon_shadow_light.shadow_enabled
+        or moon_shadow_light.light_energy < 0.05
+        or moon_shadow_light.light_energy > 0.25
+        or moon_shadow_light.rotation_degrees.x >= 0.0
+    ):
+        push_error("Night must use one low-energy above-horizon directional shadow source, with no local shadow maps.")
         quit(1)
         return
     for lamp_value in day_night_cycle.get("_lamps"):
@@ -438,8 +451,14 @@ func _run() -> void:
         return
     world.set("world_time", 12.0)
     world.call("_update_sun", 1.0)
-    if day_night_cycle.get_active_shadowed_local_light_count() != 0:
-        push_error("Artificial local shadow maps must be disabled during full daylight.")
+    var daylight_shadow_light := world.get("sun") as DirectionalLight3D
+    if (
+        day_night_cycle.get_active_shadowed_local_light_count() != 0
+        or daylight_shadow_light == null
+        or not daylight_shadow_light.shadow_enabled
+        or daylight_shadow_light.light_energy < 1.20
+    ):
+        push_error("Daylight must retain directional shadows while all artificial local shadow maps remain disabled.")
         quit(1)
         return
     if float(panorama_material.get_shader_parameter("night_amount")) > 0.02:

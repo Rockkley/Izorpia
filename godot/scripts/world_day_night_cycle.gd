@@ -601,14 +601,6 @@ func get_active_shadowed_local_light_count() -> int:
     return 0
 
 
-func get_active_lamp_count() -> int:
-    var count := 0
-    for lamp in _lamps:
-        if is_instance_valid(lamp) and lamp.visible and lamp.light_energy > 0.01:
-            count += 1
-    return count
-
-
 func get_nearest_lamp_distance() -> float:
     if _player == null:
         return INF

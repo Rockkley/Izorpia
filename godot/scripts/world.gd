@@ -395,11 +395,11 @@ func get_diagnostics_snapshot() -> Dictionary:
             flashlight_info["fill_specular"] = fill.light_specular
             flashlight_info["fill_mask"] = fill.light_cull_mask
 
-    var active_lamps := (
+    var active_lamps: int = (
         day_night_cycle.get_active_lamp_count()
         if is_instance_valid(day_night_cycle) else 0
     )
-    var nearest_lamp_distance := (
+    var nearest_lamp_distance: float = (
         day_night_cycle.get_nearest_lamp_distance()
         if is_instance_valid(day_night_cycle) else -1.0
     )
@@ -426,7 +426,7 @@ func get_diagnostics_snapshot() -> Dictionary:
     var stream_metrics: Dictionary = {}
     if is_instance_valid(world_chunk_streamer) and world_chunk_streamer.has_method("get_streaming_metrics"):
         stream_metrics = world_chunk_streamer.call("get_streaming_metrics")
-    var local_shadowed_lights := (
+    var local_shadowed_lights: int = (
         day_night_cycle.get_active_shadowed_local_light_count()
         if is_instance_valid(day_night_cycle) else 0
     )
@@ -495,13 +495,6 @@ func get_diagnostics_snapshot() -> Dictionary:
         "boundary_blur_start": float(post_effect_material.get_shader_parameter("depth_blur_start")) if is_instance_valid(post_effect_material) else -1.0,
         "boundary_blur_end": float(post_effect_material.get_shader_parameter("depth_blur_end")) if is_instance_valid(post_effect_material) else -1.0,
         "glasses_blur": glasses_blur_current, "scene_children": get_child_count(),
-        "fps": Performance.get_monitor(Performance.TIME_FPS),
-        "frame_process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
-        "frame_physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
-        "draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
-        "render_objects": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
-        "render_primitives": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
-        "static_memory_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
     }
 
 func _process(delta: float) -> void:

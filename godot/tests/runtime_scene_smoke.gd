@@ -476,19 +476,19 @@ func _run() -> void:
         push_error("Flashlight does not illuminate world render layer 1.")
         quit(1)
         return
-    var player_controller := world.get_node("Player") as PlayerController
-    if player_controller == null:
+    var shadow_test_player := world.get_node("Player") as PlayerController
+    if shadow_test_player == null:
         push_error("Player controller is unavailable for local-light shadow validation.")
         quit(1)
         return
-    player_controller.set_world_illumination(0.0)
-    player_controller.set_local_light(Color.WHITE, 0.0)
-    player_controller.set_flashlight(true)
+    shadow_test_player.set_world_illumination(0.0)
+    shadow_test_player.set_local_light(Color.WHITE, 0.0)
+    shadow_test_player.set_flashlight(true)
     if not flashlight.shadow_enabled or not flashlight.visible or not shadow_proxy.visible:
         push_error("The player's enabled flashlight must cast a real shadow and submit the character shadow proxy at night.")
         quit(1)
         return
-    player_controller.set_flashlight(false)
+    shadow_test_player.set_flashlight(false)
     if flashlight.shadow_enabled or shadow_proxy.visible:
         push_error("The player shadow proxy must stop submitting when no night light reaches the character.")
         quit(1)

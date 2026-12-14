@@ -466,6 +466,13 @@ func _get_registered_local_omni_lights() -> Array[OmniLight3D]:
 
 func _update_local_light_shadows() -> void:
     var registered_lights := _get_registered_local_omni_lights()
+    var night_amount := 1.0 - daylight_level
+    if night_amount <= 0.01:
+        for light in registered_lights:
+            if light.shadow_enabled:
+                light.shadow_enabled = false
+        return
+
     var candidates: Array[Dictionary] = []
     for light in registered_lights:
         if not light.visible or light.light_energy <= 0.01:

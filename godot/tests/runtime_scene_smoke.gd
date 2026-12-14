@@ -1480,13 +1480,34 @@ func _run() -> void:
         push_error("Camera-based chunk culling did not unload content outside the view.")
         quit(1)
         return
+    if int(streaming_report.get("released_root_count", 0)) <= 0:
+        push_error("Off-screen chunk roots were detached but not actually freed from memory.")
+        quit(1)
+        return
     if int(streaming_report.get("restored_loaded", -1)) != int(streaming_report.get("total_chunks", 0)):
         push_error("World chunks were not restored after returning the camera over the whole city.")
         quit(1)
         return
-    print("WORLD_CHUNK_STREAMING_OK total=%d loaded_visible=%d unloaded_offscreen=%d restored=%d" % [
+
+    var radius_probe: Dictionary = streamer.debug_visibility_radius_probe()
+    if not bool(radius_probe.get("valid", false)) \
+            or not bool(radius_probe.get("exactly_at_limit", false)) \
+            or bool(radius_probe.get("new_chunk_outside_limit", true)) \
+            or not bool(radius_probe.get("loaded_chunk_inside_hysteresis", false)) \
+            or bool(radius_probe.get("loaded_chunk_outside_hysteresis", true)):
+        push_error("Chunk loading did not respect the player visibility radius and unload hysteresis: " + str(radius_probe))
+        quit(1)
+        return
+    if int(radius_probe.get("startup_budget", 0)) != 1 or int(radius_probe.get("tick_budget", 0)) != 1:
+        push_error("Initial and incremental chunk generation must be bounded to one cell per scheduling step.")
+        quit(1)
+        return
+
+    print("WORLD_CHUNK_STREAMING_OK total=%d loaded_visible=%d unloaded_offscreen=%d released_roots=%d restored=%d radius_budget=%d/%d" % [
         streaming_report.get("total_chunks", 0), streaming_report.get("loaded_in_camera", 0),
-        streaming_report.get("unloaded_outside_camera", 0), streaming_report.get("restored_loaded", 0)
+        streaming_report.get("unloaded_outside_camera", 0), streaming_report.get("released_root_count", 0),
+        streaming_report.get("restored_loaded", 0), radius_probe.get("startup_budget", 0),
+        radius_probe.get("tick_budget", 0)
     ])
 
     var restored_interactables := world.get_tree().get_nodes_in_group("world_interactable")

@@ -6,7 +6,8 @@ const CHUNK_SIZE := 72.0
 const ALWAYS_KEEP_RADIUS := 24.0
 const UNLOAD_HYSTERESIS_RADIUS := 14.0
 const UPDATE_INTERVAL := 0.20
-const MAX_LOADS_PER_UPDATE := 2
+const INITIAL_LOADS_PER_UPDATE := 1
+const MAX_LOADS_PER_UPDATE := 1
 
 const ROOT_DISCOVERY_GROUPS := [
     "world_streamable_root", "city_house", "city_park", "city_hospital",
@@ -66,6 +67,16 @@ func set_visibility_distance(value: float) -> void:
     visibility_distance = clampf(value, 80.0, 240.0)
     if build_complete:
         _refresh_chunks(false)
+
+
+func get_stream_load_budget(startup: bool = false) -> int:
+    if _force_full_load:
+        return 100000
+    return INITIAL_LOADS_PER_UPDATE if startup else MAX_LOADS_PER_UPDATE
+
+
+func get_generation_queue_size() -> int:
+    return _generation_queue.size()
 
 
 func get_total_group_count(group_name: String) -> int:
@@ -150,6 +161,10 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
             _chunks[key] = {
                 "coordinates": coordinate,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
+                "content_bounds": AABB(
+                    Vector3(float(coordinate.x) * CHUNK_SIZE, -4.0, float(coordinate.y) * CHUNK_SIZE),
+                    Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE)
+                ),
                 "path": path,
                 "loaded_root": chunk_root,
                 "fallback": false
@@ -161,6 +176,10 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
             _chunks[key] = {
                 "coordinates": coordinate,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
+                "content_bounds": AABB(
+                    Vector3(float(coordinate.x) * CHUNK_SIZE, -4.0, float(coordinate.y) * CHUNK_SIZE),
+                    Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE)
+                ),
                 "path": "",
                 "loaded_root": chunk_root,
                 "fallback": true
@@ -227,6 +246,10 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
             _chunks[key] = {
                 "coordinates": coordinates,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinates),
+                "content_bounds": AABB(
+                    Vector3(float(coordinates.x) * CHUNK_SIZE, -4.0, float(coordinates.y) * CHUNK_SIZE),
+                    Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE)
+                ),
                 "path": "",
                 "loaded_root": null,
                 "fallback": false,
@@ -237,7 +260,10 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
     # Generate only cells that currently intersect the camera frustum or the
     # near-player safety radius. Remaining cells have metadata only until the
     # camera moves close enough to request them.
-    _refresh_chunks(true)
+    # Android starts with only the nearest cell. Other visible cells are
+    # generated incrementally by tick(), so world initialization does not
+    # synchronously enqueue the whole camera frustum.
+    _refresh_chunks(true, true)
     while _generation_busy or not _generation_queue.is_empty():
         await get_tree().process_frame
 
@@ -245,8 +271,9 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         day_night_cycle.update_visual_state(0.0)
     _apply_weather_to_loaded_chunks(true)
     build_complete = true
-    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d cache_failures=%d" % [
-        total_chunk_count, get_loaded_chunk_count(), get_unloaded_chunk_count(), _load_failure_count
+    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d startup_budget=%d tick_budget=%d cache_failures=%d" % [
+        total_chunk_count, get_loaded_chunk_count(), get_unloaded_chunk_count(),
+        get_stream_load_budget(true), get_stream_load_budget(false), _load_failure_count
     ])
 
 
@@ -291,6 +318,19 @@ func _process_generation_queue() -> void:
             push_warning("Procedural generator returned no root for chunk " + key)
             _load_failure_count += 1
             _chunks[key] = record
+            continue
+        # The player may have crossed the load boundary while this cell was
+        # being generated. Do not retain a now-irrelevant scene in memory.
+        if not _should_load_chunk(record, false) and not _force_full_load:
+            if is_instance_valid(day_night_cycle):
+                day_night_cycle.register_streamed_root(root)
+                day_night_cycle.unregister_streamed_root(root)
+            root.visible = false
+            root.queue_free()
+            record["loaded_root"] = null
+            record["queued"] = false
+            _chunks[key] = record
+            await get_tree().process_frame
             continue
         if root.get_parent() != self:
             if root.get_parent() != null:
@@ -369,10 +409,14 @@ func _coordinate_distance(coordinate: Vector2i) -> float:
 func _chunk_distance_to_player(record: Dictionary) -> float:
     if not is_instance_valid(player):
         return 0.0
-    return _horizontal_distance_to_bounds(player.global_position, record["bounds"])
+    # Use the owned 72 m cell, not its expanded culling AABB. The latter
+    # includes an 18 m neighbour margin to protect overhanging geometry and
+    # must not silently extend the user's configured visibility radius.
+    var content_bounds: AABB = record.get("content_bounds", record["bounds"])
+    return _horizontal_distance_to_bounds(player.global_position, content_bounds)
 
 
-func _horizontal_distance_to_bounds(point: Vector3, bounds: AABB) -> float:
+static func _horizontal_distance_to_bounds(point: Vector3, bounds: AABB) -> float:
     var end := bounds.position + bounds.size
     var dx := maxf(maxf(bounds.position.x - point.x, 0.0), point.x - end.x)
     var dz := maxf(maxf(bounds.position.z - point.z, 0.0), point.z - end.z)
@@ -410,9 +454,13 @@ func _should_load_chunk(record: Dictionary, already_loaded: bool) -> bool:
         visibility_distance,
         camera.far if is_instance_valid(camera) else visibility_distance
     )
-    if distance > load_limit:
+    # Apply a small hysteresis only to already resident cells. New cells must
+    # enter the configured radius; resident cells are released only after
+    # crossing radius + hysteresis, preventing boundary thrashing.
+    var allowed_distance := load_limit + (UNLOAD_HYSTERESIS_RADIUS if already_loaded else 0.0)
+    if distance > allowed_distance:
         return false
-    if already_loaded and distance <= UNLOAD_HYSTERESIS_RADIUS:
+    if already_loaded and distance > load_limit:
         return true
     if distance <= ALWAYS_KEEP_RADIUS:
         return true
@@ -463,12 +511,13 @@ func _unload_chunk(key: String, record: Dictionary) -> void:
         return
     if is_instance_valid(day_night_cycle):
         day_night_cycle.unregister_streamed_root(root)
+    root.visible = false
     root.queue_free()
     record["loaded_root"] = null
     _chunks[key] = record
 
 
-func _refresh_chunks(initial: bool) -> void:
+func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
     if _chunks.is_empty():
         return
     var load_candidates: Array[Dictionary] = []
@@ -489,7 +538,7 @@ func _refresh_chunks(initial: bool) -> void:
     load_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
         return float(a["distance"]) < float(b["distance"])
     )
-    var load_limit := 100000 if initial else MAX_LOADS_PER_UPDATE
+    var load_limit := get_stream_load_budget(startup_budget)
     var loaded_count := 0
     for candidate in load_candidates:
         if loaded_count >= load_limit:
@@ -566,11 +615,23 @@ func _apply_weather_to_loaded_chunks(force: bool) -> void:
 
 func debug_streaming_probe() -> Dictionary:
     var old_force_full_load := _force_full_load
+    var roots_before_cull: Array[Node3D] = []
+    for record_value in _chunks.values():
+        var record: Dictionary = record_value
+        var loaded_root := record.get("loaded_root") as Node3D
+        if is_instance_valid(loaded_root):
+            roots_before_cull.append(loaded_root)
+
     _force_full_load = false
     _refresh_chunks(true)
     await get_tree().process_frame
     var visible_loaded := get_loaded_chunk_count()
     var unloaded_after_cull := get_unloaded_chunk_count()
+    var released_root_count := 0
+    for previous_root in roots_before_cull:
+        if not is_instance_valid(previous_root):
+            released_root_count += 1
+
     _force_full_load = old_force_full_load
     _refresh_chunks(true)
     await get_tree().process_frame
@@ -578,6 +639,51 @@ func debug_streaming_probe() -> Dictionary:
         "total_chunks": total_chunk_count,
         "loaded_in_camera": visible_loaded,
         "unloaded_outside_camera": unloaded_after_cull,
+        "released_root_count": released_root_count,
         "restored_loaded": get_loaded_chunk_count(),
         "save_failures": _load_failure_count
+    }
+
+
+func debug_visibility_radius_probe() -> Dictionary:
+    if not is_instance_valid(player):
+        return {"valid": false}
+
+    var old_position := player.global_position
+    var old_camera := camera
+    var old_visibility := visibility_distance
+    var old_force_full_load := _force_full_load
+    _force_full_load = false
+    camera = null
+    visibility_distance = 80.0
+
+    var coordinates := Vector2i.ZERO
+    var content_bounds := AABB(Vector3(0.0, -4.0, 0.0), Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE))
+    var record := {
+        "coordinates": coordinates,
+        "bounds": WorldChunkBuilderScript.chunk_bounds(coordinates),
+        "content_bounds": content_bounds
+    }
+
+    player.global_position = Vector3(72.0 + 80.0, old_position.y, 36.0)
+    var exactly_at_limit := _should_load_chunk(record, false)
+    player.global_position = Vector3(72.0 + 81.0, old_position.y, 36.0)
+    var new_chunk_outside_limit := _should_load_chunk(record, false)
+    var loaded_chunk_inside_hysteresis := _should_load_chunk(record, true)
+    player.global_position = Vector3(72.0 + 95.0, old_position.y, 36.0)
+    var loaded_chunk_outside_hysteresis := _should_load_chunk(record, true)
+
+    player.global_position = old_position
+    camera = old_camera
+    visibility_distance = old_visibility
+    _force_full_load = old_force_full_load
+
+    return {
+        "valid": true,
+        "exactly_at_limit": exactly_at_limit,
+        "new_chunk_outside_limit": new_chunk_outside_limit,
+        "loaded_chunk_inside_hysteresis": loaded_chunk_inside_hysteresis,
+        "loaded_chunk_outside_hysteresis": loaded_chunk_outside_hysteresis,
+        "startup_budget": INITIAL_LOADS_PER_UPDATE,
+        "tick_budget": MAX_LOADS_PER_UPDATE
     }

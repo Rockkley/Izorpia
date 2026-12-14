@@ -1,3 +1,9 @@
+## 2026-12-14 — Android frame-time diagnostics
+
+- Added per-sample p50/p95/p99 frame time, minimum/maximum frame time, estimated FPS from p50, and counts over 16.7 ms, 33.3 ms and 50 ms.
+- Added a deterministic 120-frame headless benchmark that reports frame-time percentiles, draw calls, render objects/primitives, static memory and active chunk counts.
+- The headless benchmark validates instrumentation and CPU/engine scheduling only. It is not treated as a substitute for GPU FPS, thermal or sustained-performance measurements on the target Android handset.
+
 ## 2026-12-14 — Building shell culling and roof visibility
 
 - Structural house walls now use back-face culling; the shell remains four exterior wall planes only, with no interior wall, floor or ceiling meshes.

@@ -2,6 +2,7 @@ extends Node
 class_name WorldChunkStreamer
 
 const WorldChunkBuilderScript = preload("res://scripts/world_chunk_builder.gd")
+const WorldGenerationPlanScript = preload("res://scripts/world_generation_plan.gd")
 const CHUNK_SIZE := 72.0
 const ALWAYS_KEEP_RADIUS := 24.0
 const UNLOAD_HYSTERESIS_RADIUS := 14.0
@@ -34,35 +35,73 @@ var day_night_cycle: WorldDayNightCycle
 var visibility_distance := 160.0
 var build_complete := false
 var total_chunk_count := 0
+var total_generated_chunk_count := 0
 var total_streamable_root_count := 0
 var total_merged_batch_count := 0
 
 var _world_root: Node3D
+var _generation_callback: Callable
 var _chunks: Dictionary = {}
 var _group_counts: Dictionary = {}
 var _update_accumulator := 0.0
 var _force_full_load := false
 var _load_failure_count := 0
 var _last_streamed_wetness := -1.0
+var _refresh_in_progress := false
+var _refresh_pending := false
+var _pending_initial_refresh := false
 
 
 func configure(
     target_player: Node3D,
     target_camera: Camera3D,
     target_day_night_cycle: WorldDayNightCycle,
-    view_distance: float
+    view_distance: float,
+    chunk_generator: Callable
 ) -> void:
     player = target_player
     camera = target_camera
     day_night_cycle = target_day_night_cycle
     visibility_distance = clampf(view_distance, 80.0, 240.0)
+    _generation_callback = chunk_generator
     _force_full_load = DisplayServer.get_name().to_lower().contains("headless")
+
+
+func build_initial_chunks() -> void:
+    if build_complete or not _generation_callback.is_valid():
+        return
+    _world_root = get_parent() as Node3D
+    _chunks.clear()
+    var coordinates := WorldGenerationPlanScript.map_chunk_coordinates()
+    total_chunk_count = coordinates.size()
+    for coordinate in coordinates:
+        var key := WorldChunkBuilderScript.chunk_key(coordinate)
+        _chunks[key] = {
+            "coordinates": coordinate,
+            "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
+            "path": WorldChunkBuilderScript.chunk_path(coordinate),
+            "loaded_root": null,
+            "fallback": false,
+            "generated": false
+        }
+    await _refresh_chunks(true)
+    _apply_weather_to_loaded_chunks(true)
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.update_visual_state(0.0)
+    build_complete = true
+    print("WORLD_CHUNK_STREAMING_READY total=%d generated=%d loaded=%d unloaded=%d batches=%d roots=%d cache_failures=%d" % [
+        total_chunk_count, total_generated_chunk_count, get_loaded_chunk_count(),
+        get_unloaded_chunk_count(), total_merged_batch_count,
+        total_streamable_root_count, _load_failure_count
+    ])
 
 
 func set_visibility_distance(value: float) -> void:
     visibility_distance = clampf(value, 80.0, 240.0)
+    if is_instance_valid(camera):
+        camera.far = visibility_distance
     if build_complete:
-        _refresh_chunks(false)
+        call_deferred("_refresh_chunks", false)
 
 
 func get_total_group_count(group_name: String) -> int:
@@ -86,124 +125,8 @@ func get_chunk_cache_failure_count() -> int:
     return _load_failure_count
 
 
-func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> void:
-    if build_complete or world_root == null or batcher == null:
-        return
-    _world_root = world_root
-    await get_tree().process_frame
-    await get_tree().process_frame
-
-    for group_name in AUDITED_GROUPS:
-        _group_counts[group_name] = world_root.get_tree().get_nodes_in_group(group_name).size()
-
-    var grouped_nodes: Dictionary = {}
-    var seen_roots: Dictionary = {}
-    for group_name in ROOT_DISCOVERY_GROUPS:
-        for value in world_root.get_tree().get_nodes_in_group(group_name):
-            var node := value as Node3D
-            if not is_instance_valid(node) or node.get_parent() != world_root:
-                continue
-            var instance_id := node.get_instance_id()
-            if seen_roots.has(instance_id):
-                continue
-            seen_roots[instance_id] = true
-            _append_chunk_node(grouped_nodes, node)
-            total_streamable_root_count += 1
-
-    for value in batcher.get_children():
-        var batch := value as MeshInstance3D
-        if batch == null or not batch.is_in_group("static_merged_batch"):
-            continue
-        total_merged_batch_count += 1
-        _append_chunk_node(grouped_nodes, batch)
-
-    var coordinates: Array[Vector2i] = []
-    for key_value in grouped_nodes.keys():
-        var pair: PackedStringArray = String(key_value).split("_")
-        coordinates.append(Vector2i(int(pair[0]), int(pair[1])))
-    coordinates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-        return _coordinate_distance(a) < _coordinate_distance(b)
-    )
-
-    # First pass only packs and verifies scenes; the complete live world remains
-    # visible until every chunk has a valid reloadable cache.
-    for coordinate in coordinates:
-        var key := WorldChunkBuilderScript.chunk_key(coordinate)
-        var chunk_root := Node3D.new()
-        chunk_root.name = "WorldChunk_" + key
-        add_child(chunk_root)
-        for value in grouped_nodes[key]:
-            var node := value as Node3D
-            if is_instance_valid(node):
-                node.reparent(chunk_root, true)
-
-        var path := WorldChunkBuilderScript.chunk_path(coordinate)
-        var save_error: Error = WorldChunkBuilderScript.save_chunk(chunk_root, path)
-        var verified_root: Node3D = null
-        if save_error == OK:
-            verified_root = WorldChunkBuilderScript.instantiate_chunk(path)
-        if is_instance_valid(verified_root):
-            verified_root.free()
-            _chunks[key] = {
-                "coordinates": coordinate,
-                "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
-                "path": path,
-                "loaded_root": chunk_root,
-                "fallback": false
-            }
-        else:
-            var error_code := save_error if save_error != OK else ERR_CANT_OPEN
-            push_warning("World chunk %s could not be saved and verified (error %d); keeping it loaded." % [key, error_code])
-            _load_failure_count += 1
-            _chunks[key] = {
-                "coordinates": coordinate,
-                "bounds": WorldChunkBuilderScript.chunk_bounds(coordinate),
-                "path": "",
-                "loaded_root": chunk_root,
-                "fallback": true
-            }
-
-        total_chunk_count += 1
-        if total_chunk_count % 2 == 0:
-            await get_tree().process_frame
-
-    if is_instance_valid(batcher):
-        batcher.release_temporary_resources()
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.clear_streamed_world()
-    if _world_root.has_method("_release_world_build_caches"):
-        _world_root.call("_release_world_build_caches")
-
-    # Commit the verified hand-off atomically: reload visible chunks in the same
-    # frame that the original complete-world roots are released.
-    for key_value in _chunks.keys():
-        var key := String(key_value)
-        var record: Dictionary = _chunks[key]
-        var original_root := record.get("loaded_root") as Node3D
-        if bool(record.get("fallback", false)):
-            if is_instance_valid(original_root):
-                _restore_chunk_runtime_links(original_root)
-                if is_instance_valid(day_night_cycle):
-                    day_night_cycle.register_streamed_root(original_root)
-        else:
-            if is_instance_valid(original_root):
-                original_root.queue_free()
-            record["loaded_root"] = null
-            _chunks[key] = record
-
-    _refresh_chunks(true)
-    while _has_desired_unloaded_chunks():
-        await get_tree().process_frame
-        _refresh_chunks(true)
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.update_visual_state(0.0)
-    _apply_weather_to_loaded_chunks(true)
-
-    build_complete = true
-    print("WORLD_CHUNK_STREAMING_READY total=%d loaded=%d unloaded=%d batches=%d roots=%d cache_failures=%d" % [
-        total_chunk_count, get_loaded_chunk_count(), get_unloaded_chunk_count(),
-        total_merged_batch_count, total_streamable_root_count, _load_failure_count
-    ])
+func get_generated_chunk_count() -> int:
+    return total_generated_chunk_count
 
 
 func tick(delta: float) -> void:
@@ -213,18 +136,8 @@ func tick(delta: float) -> void:
     if _update_accumulator < UPDATE_INTERVAL:
         return
     _update_accumulator = 0.0
-    _refresh_chunks(false)
+    call_deferred("_refresh_chunks", false)
     _apply_weather_to_loaded_chunks(false)
-
-
-func _append_chunk_node(grouped_nodes: Dictionary, node: Node3D) -> void:
-    var coordinate: Vector2i = WorldChunkBuilderScript.chunk_coordinates(node.global_position)
-    var key := WorldChunkBuilderScript.chunk_key(coordinate)
-    if not grouped_nodes.has(key):
-        grouped_nodes[key] = []
-    var nodes: Array = grouped_nodes[key]
-    nodes.append(node)
-    grouped_nodes[key] = nodes
 
 
 func _coordinate_distance(coordinate: Vector2i) -> float:
@@ -243,89 +156,68 @@ func _chunk_distance_to_player(record: Dictionary) -> float:
     return _horizontal_distance_to_bounds(player.global_position, record["bounds"])
 
 
-func _horizontal_distance_to_bounds(point: Vector3, bounds: AABB) -> float:
-    var end := bounds.position + bounds.size
-    var dx := maxf(maxf(bounds.position.x - point.x, 0.0), point.x - end.x)
-    var dz := maxf(maxf(bounds.position.z - point.z, 0.0), point.z - end.z)
-    return Vector2(dx, dz).length()
-
-
-static func aabb_intersects_frustum(bounds: AABB, frustum_planes: Array[Plane]) -> bool:
-    # Camera3D frustum planes face outwards: positive signed distance is outside.
-    # Reject a box only when its nearest vertex is outside a frustum plane.
-    for plane in frustum_planes:
-        var minimum_distance_vertex := bounds.position
-        if plane.normal.x < 0.0:
-            minimum_distance_vertex.x += bounds.size.x
-        if plane.normal.y < 0.0:
-            minimum_distance_vertex.y += bounds.size.y
-        if plane.normal.z < 0.0:
-            minimum_distance_vertex.z += bounds.size.z
-        if plane.distance_to(minimum_distance_vertex) > 0.0:
-            return false
-    return true
-
-
-func _chunk_intersects_camera(record: Dictionary) -> bool:
-    if not is_instance_valid(camera):
-        return _chunk_distance_to_player(record) <= visibility_distance
-    var bounds: AABB = record["bounds"]
-    return aabb_intersects_frustum(bounds, camera.get_frustum())
-
-
-func _should_load_chunk(record: Dictionary, already_loaded: bool) -> bool:
-    if _force_full_load:
-        return true
-    var distance := _chunk_distance_to_player(record)
-    var load_limit := minf(
-        visibility_distance,
-        camera.far if is_instance_valid(camera) else visibility_distance
-    )
-    if distance > load_limit:
-        return false
-    if already_loaded and distance <= UNLOAD_HYSTERESIS_RADIUS:
-        return true
-    if distance <= ALWAYS_KEEP_RADIUS:
-        return true
-    return _chunk_intersects_camera(record)
-
-
 func _load_chunk(key: String, record: Dictionary) -> bool:
+    var root: Node3D = null
     var path := String(record.get("path", ""))
-    if path.is_empty():
-        return false
-    var root := WorldChunkBuilderScript.instantiate_chunk(path)
+    var was_generated := false
+    if not path.is_empty() and FileAccess.file_exists(path):
+        root = WorldChunkBuilderScript.instantiate_chunk(path)
+
     if root == null:
-        push_warning("Could not load previously verified world chunk: " + key)
-        _load_failure_count += 1
-        return false
+        if not _generation_callback.is_valid():
+            _load_failure_count += 1
+            return false
+        var generated_value = await _generation_callback.call(record["coordinates"])
+        root = generated_value as Node3D
+        if not is_instance_valid(root):
+            push_warning("Chunk generator returned no scene for " + key)
+            _load_failure_count += 1
+            return false
+        was_generated = true
+        var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)
+        if save_error == OK:
+            var verified_root := WorldChunkBuilderScript.instantiate_chunk(path)
+            if is_instance_valid(verified_root):
+                verified_root.free()
+            else:
+                push_warning("Generated chunk %s could not be verified after save; retaining it in memory." % key)
+                record["fallback"] = true
+                _load_failure_count += 1
+        else:
+            push_warning("Generated chunk %s could not be cached (error %d); retaining it in memory." % [key, save_error])
+            record["fallback"] = true
+            _load_failure_count += 1
+
     root.name = "WorldChunk_" + key
     _restore_chunk_runtime_links(root)
     add_child(root)
     record["loaded_root"] = root
+    record["generated"] = bool(record.get("generated", false)) or was_generated
     _chunks[key] = record
+    if was_generated:
+        total_generated_chunk_count += 1
+        var roots := _count_roots_in_chunk(root)
+        total_streamable_root_count += roots
+    total_merged_batch_count += _count_group_in_chunk(root, "static_merged_batch")
     if is_instance_valid(day_night_cycle):
         day_night_cycle.register_streamed_root(root)
     _apply_weather_to_root(root)
     return true
 
 
-func _restore_chunk_runtime_links(node: Node) -> void:
-    if node.is_in_group("world_interactable"):
-        if node.has_meta("stream_target_path"):
-            var target_path := NodePath(str(node.get_meta("stream_target_path")))
-            var target := node.get_node_or_null(target_path)
-            if target != null:
-                node.set_meta("target", target)
-            node.remove_meta("stream_target_path")
-        if node.has_meta("stream_indicator_path"):
-            var indicator_path := NodePath(str(node.get_meta("stream_indicator_path")))
-            var indicator := node.get_node_or_null(indicator_path)
-            if indicator != null:
-                node.set_meta("indicator", indicator)
-            node.remove_meta("stream_indicator_path")
-    for child in node.get_children():
-        _restore_chunk_runtime_links(child)
+func _count_group_in_chunk(root: Node3D, group_name: String) -> int:
+    var count := 1 if root.is_in_group(group_name) else 0
+    for child in root.find_children("*", "Node", true, false):
+        if child.is_in_group(group_name):
+            count += 1
+    return count
+
+
+func _count_roots_in_chunk(root: Node3D) -> int:
+    var count := 0
+    for group_name in ROOT_DISCOVERY_GROUPS:
+        count += _count_group_in_chunk(root, group_name)
+    return count
 
 
 func _unload_chunk(key: String, record: Dictionary) -> void:
@@ -340,8 +232,11 @@ func _unload_chunk(key: String, record: Dictionary) -> void:
 
 
 func _refresh_chunks(initial: bool) -> void:
-    if _chunks.is_empty():
+    if _refresh_in_progress:
+        _refresh_pending = true
+        _pending_initial_refresh = _pending_initial_refresh or initial
         return
+    _refresh_in_progress = true
     var load_candidates: Array[Dictionary] = []
     for key_value in _chunks.keys():
         var key := String(key_value)
@@ -367,10 +262,16 @@ func _refresh_chunks(initial: bool) -> void:
             break
         var key := String(candidate["key"])
         var record: Dictionary = candidate["record"]
-        if _load_chunk(key, record):
+        if await _load_chunk(key, record):
             loaded_count += 1
     if is_instance_valid(day_night_cycle):
         day_night_cycle.update_visual_state(0.0)
+    _refresh_in_progress = false
+    if _refresh_pending:
+        var next_initial := _pending_initial_refresh
+        _refresh_pending = false
+        _pending_initial_refresh = false
+        call_deferred("_refresh_chunks", next_initial)
 
 
 func _has_desired_unloaded_chunks() -> bool:
@@ -381,12 +282,71 @@ func _has_desired_unloaded_chunks() -> bool:
     return false
 
 
+func _horizontal_distance_to_bounds(point: Vector3, bounds: AABB) -> float:
+    var end := bounds.position + bounds.size
+    var dx := maxf(maxf(bounds.position.x - point.x, 0.0), point.x - end.x)
+    var dz := maxf(maxf(bounds.position.z - point.z, 0.0), point.z - end.z)
+    return Vector2(dx, dz).length()
+
+static func aabb_intersects_frustum(bounds: AABB, frustum_planes: Array[Plane]) -> bool:
+    # Camera3D frustum planes face outwards: positive signed distance is outside.
+    # Reject a box only when its nearest vertex is outside a frustum plane.
+    for plane in frustum_planes:
+        var minimum_distance_vertex := bounds.position
+        if plane.normal.x < 0.0:
+            minimum_distance_vertex.x += bounds.size.x
+        if plane.normal.y < 0.0:
+            minimum_distance_vertex.y += bounds.size.y
+        if plane.normal.z < 0.0:
+            minimum_distance_vertex.z += bounds.size.z
+        if plane.distance_to(minimum_distance_vertex) > 0.0:
+            return false
+    return true
+
+func _chunk_intersects_camera(record: Dictionary) -> bool:
+    if not is_instance_valid(camera):
+        return _chunk_distance_to_player(record) <= visibility_distance
+    var bounds: AABB = record["bounds"]
+    return aabb_intersects_frustum(bounds, camera.get_frustum())
+
+func _should_load_chunk(record: Dictionary, already_loaded: bool) -> bool:
+    if _force_full_load:
+        return true
+    var distance := _chunk_distance_to_player(record)
+    var load_limit := minf(
+        visibility_distance,
+        camera.far if is_instance_valid(camera) else visibility_distance
+    )
+    if distance > load_limit:
+        return false
+    if already_loaded and distance <= UNLOAD_HYSTERESIS_RADIUS:
+        return true
+    if distance <= ALWAYS_KEEP_RADIUS:
+        return true
+    return _chunk_intersects_camera(record)
+
+func _restore_chunk_runtime_links(node: Node) -> void:
+    if node.is_in_group("world_interactable"):
+        if node.has_meta("stream_target_path"):
+            var target_path := NodePath(str(node.get_meta("stream_target_path")))
+            var target := node.get_node_or_null(target_path)
+            if target != null:
+                node.set_meta("target", target)
+            node.remove_meta("stream_target_path")
+        if node.has_meta("stream_indicator_path"):
+            var indicator_path := NodePath(str(node.get_meta("stream_indicator_path")))
+            var indicator := node.get_node_or_null(indicator_path)
+            if indicator != null:
+                node.set_meta("indicator", indicator)
+            node.remove_meta("stream_indicator_path")
+    for child in node.get_children():
+        _restore_chunk_runtime_links(child)
+
 func _get_current_wetness() -> float:
     if is_instance_valid(_world_root) and _world_root.has_method("_get_weather_snapshot"):
         var snapshot: Dictionary = _world_root.call("_get_weather_snapshot")
         return clampf(float(snapshot.get("wetness", 0.0)), 0.0, 1.0)
     return 0.0
-
 
 func _apply_weather_to_root(root: Node3D) -> void:
     if not is_instance_valid(root):
@@ -406,7 +366,6 @@ func _apply_weather_to_root(root: Node3D) -> void:
             continue
         _set_streamed_surface_wetness(material, wetness)
 
-
 func _set_streamed_surface_wetness(material: StandardMaterial3D, wetness: float) -> void:
     if not material.has_meta("weather_base_roughness"):
         material.set_meta("weather_base_roughness", material.roughness)
@@ -416,7 +375,6 @@ func _set_streamed_surface_wetness(material: StandardMaterial3D, wetness: float)
     var wet_roughness := 0.13 if String(material.get_meta("light_receiver_texture", "")) == "asphalt" else 0.19
     material.roughness = lerpf(base_roughness, wet_roughness, wetness)
     material.metallic_specular = lerpf(base_specular, minf(1.0, base_specular + 0.42), wetness)
-
 
 func _apply_weather_to_loaded_chunks(force: bool) -> void:
     var wetness := _get_current_wetness()
@@ -433,17 +391,18 @@ func _apply_weather_to_loaded_chunks(force: bool) -> void:
 func debug_streaming_probe() -> Dictionary:
     var old_force_full_load := _force_full_load
     _force_full_load = false
-    _refresh_chunks(true)
+    await _refresh_chunks(true)
     await get_tree().process_frame
     var visible_loaded := get_loaded_chunk_count()
     var unloaded_after_cull := get_unloaded_chunk_count()
     _force_full_load = old_force_full_load
-    _refresh_chunks(true)
+    await _refresh_chunks(true)
     await get_tree().process_frame
     return {
         "total_chunks": total_chunk_count,
         "loaded_in_camera": visible_loaded,
         "unloaded_outside_camera": unloaded_after_cull,
         "restored_loaded": get_loaded_chunk_count(),
+        "generated_chunks": total_generated_chunk_count,
         "save_failures": _load_failure_count
     }

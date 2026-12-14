@@ -346,7 +346,10 @@ func _run() -> void:
             glow_origin.z - world.get_node("Player").global_position.z
         ).length()
         if glow_data.a <= 0.01 or glow_distance > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
-            push_error("A rendered lamp bulb glow has no intensity or is outside the player activation radius.")
+            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f origin=%s player=%s" % [
+                glow_index, glow_data.a, glow_distance, str(glow_origin),
+                str(world.get_node("Player").global_position)
+            ])
             quit(1)
             return
     if world.get_node_or_null("StreetLampGroundGlowPools") != null or int(world.get("streetlamp_pool_count")) != 0:

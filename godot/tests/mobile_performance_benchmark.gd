@@ -44,8 +44,8 @@ func _run_benchmark() -> void:
     average_frame /= float(frame_times_ms.size())
 
     var streamer = world.get_node_or_null("WorldChunkStreamer")
-    var loaded_chunks := streamer.get_loaded_chunk_count() if streamer != null else 0
-    var total_chunks := streamer.total_chunk_count if streamer != null else 0
+    var loaded_chunks: int = int(streamer.call("get_loaded_chunk_count")) if streamer != null else 0
+    var total_chunks: int = int(streamer.get("total_chunk_count")) if streamer != null else 0
     print("MOBILE_PERFORMANCE_BENCHMARK_OK samples=%d avg_ms=%.3f p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f max_ms=%.3f draw_calls=%d render_objects=%d render_primitives=%d static_memory_mb=%.2f loaded_chunks=%d total_chunks=%d" % [
         frame_times_ms.size(), average_frame, p50, p95, p99, max_frame,
         int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),

@@ -50,14 +50,31 @@ func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> 
         var material: Material = instance.material_override
         if material == null:
             continue
-        var chunk_x := floori(instance.global_position.x / CHUNK_SIZE)
-        var chunk_z := floori(instance.global_position.z / CHUNK_SIZE)
-        var key := "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
-        var origin := Vector3(
-            float(chunk_x) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
-            0.0,
-            float(chunk_z) * CHUNK_SIZE + CHUNK_SIZE * 0.5
-        )
+        var key: String
+        var origin: Vector3
+        if target_root.has_meta("chunk_coordinates"):
+            # A procedural target root is already one 72 m spatial cell.
+            # Group once per material inside that root rather than splitting
+            # it again at global grid boundaries; this removes duplicate
+            # draw submissions for houses/props that straddle cell edges.
+            var coordinates: Vector2i = target_root.get_meta("chunk_coordinates")
+            key = str(material.get_instance_id())
+            origin = Vector3(
+                (float(coordinates.x) + 0.5) * CHUNK_SIZE,
+                0.0,
+                (float(coordinates.y) + 0.5) * CHUNK_SIZE
+            )
+        else:
+            # The full-map terrain root is not itself a spatial cell, so keep
+            # the original world-grid subdivision for its broad surfaces.
+            var chunk_x := floori(instance.global_position.x / CHUNK_SIZE)
+            var chunk_z := floori(instance.global_position.z / CHUNK_SIZE)
+            key = "%d:%d:%d" % [material.get_instance_id(), chunk_x, chunk_z]
+            origin = Vector3(
+                float(chunk_x) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+                0.0,
+                float(chunk_z) * CHUNK_SIZE + CHUNK_SIZE * 0.5
+            )
         if not groups.has(key):
             groups[key] = {"instances": [], "origin": origin, "material": material}
         var group: Dictionary = groups[key]

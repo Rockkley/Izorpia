@@ -1584,7 +1584,26 @@ func _run() -> void:
         return
 
     # Confirm that actual lights reach rendered floor receivers after batching.
+    # The normal spawn is intentionally in the middle of an intersection and
+    # can be farther than the 10 m activation radius from every fixture. Move
+    # the player to a real lamp for this isolated illumination-coverage probe.
+    var floor_probe_player := world.get_node("Player") as PlayerController
+    if floor_probe_player == null or world.get("lamps").is_empty():
+        push_error("Streetlamp floor-coverage probe has no player or generated fixtures.")
+        quit(1)
+        return
+    var floor_probe_saved_position: Vector3 = floor_probe_player.global_position
+    var floor_probe_lamp := world.get("lamps")[0] as OmniLight3D
+    if floor_probe_lamp == null:
+        push_error("Streetlamp floor-coverage probe could not select a fixture.")
+        quit(1)
+        return
     var night_restore_time := float(world.get("world_time"))
+    floor_probe_player.global_position = Vector3(
+        floor_probe_lamp.global_position.x,
+        floor_probe_saved_position.y,
+        floor_probe_lamp.global_position.z
+    )
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     var floor_texture_families := ["grass", "asphalt", "paving", "road_marking", "crosswalk"]
@@ -1607,8 +1626,10 @@ func _run() -> void:
                 break
         if lamp_covers_floor:
             active_lamp_floor_coverage += 1
+    floor_probe_player.global_position = floor_probe_saved_position
+    world.call("_update_sun", 1.0)
     if active_lamp_floor_coverage <= 0:
-        push_error("No active streetlamp influence volume intersects a rendered floor receiver.")
+        push_error("No active streetlamp influence volume intersects a rendered floor receiver when the player is next to a fixture.")
         quit(1)
         return
 

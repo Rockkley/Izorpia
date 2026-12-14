@@ -71,7 +71,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     # Structural facade planes are single opaque walls. Disable back-face
     # removal here because mesh batching and mobile winding conventions must
     # never make an exterior wall disappear from an oblique camera angle.
-    wall.cull_mode = BaseMaterial3D.CULL_DISABLED
+    wall.cull_mode = BaseMaterial3D.CULL_BACK
     roof.cull_mode = BaseMaterial3D.CULL_BACK
     roof_alt.cull_mode = BaseMaterial3D.CULL_BACK
 
@@ -92,6 +92,7 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     root.set_meta("house_wall_cull_mode", wall.cull_mode)
     root.set_meta("house_window_transparency", BaseMaterial3D.TRANSPARENCY_DISABLED)
     root.set_meta("house_interior_mesh_count", 0)
+    root.set_meta("house_exterior_only", true)
     root.set_meta("house_roof_shingle_mesh_count", 0)
     _box(root, Vector3(0, 0.11, 0), Vector3(width + 0.22, 0.22, depth + 0.22), dark_stone, "StoneFoundation")
     _box(root, Vector3(0, 0.25, 0), Vector3(width + 0.12, 0.08, depth + 0.12), stone, "FoundationCap")
@@ -169,6 +170,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
 
     root.set_meta("garage_side", garage_side)
     root.set_meta("house_roof_triangle_count", roof_triangle_count)
+    root.set_meta("house_roof_style", roof_style)
+    var roof_detail_count := 0
+    for child in root.find_children("*", "MeshInstance3D", true, false):
+        if child.is_in_group("house_roof_detail") or String(child.name).contains("Roof"):
+            roof_detail_count += 1
+    root.set_meta("house_roof_detail_count", roof_detail_count)
     var garage_root := Node3D.new()
     garage_root.name = "AttachedGarage_%02d" % index
     garage_root.position.x = garage_side * width * 0.23

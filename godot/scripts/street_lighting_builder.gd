@@ -246,6 +246,7 @@ func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
 
     streetlamp_pool_instance = MultiMeshInstance3D.new()
     streetlamp_pool_instance.name = "StreetLampGroundGlowPools"
+    streetlamp_pool_instance.add_to_group("streetlamp_ground_pool")
     streetlamp_pool_instance.multimesh = multi
     streetlamp_pool_instance.position.y = 0.095
     streetlamp_pool_instance.material_override = streetlamp_pool_material

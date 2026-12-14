@@ -24,7 +24,10 @@ static func create_house_shell(width: float, height: float, depth: float) -> Arr
         Vector3(half_width, height, -half_depth),
         Vector3(half_width, height, half_depth))
     surface.generate_normals()
-    return surface.commit()
+    var mesh := surface.commit()
+    mesh.set_meta("house_shell_exterior_face_count", 4)
+    mesh.set_meta("house_shell_triangle_count", 8)
+    return mesh
 
 
 static func _add_facade(surface: SurfaceTool, width: float, height: float,
@@ -62,7 +65,9 @@ static func create_roof_panel(width: float, depth: float) -> ArrayMesh:
     surface.set_uv(Vector2(width * 0.32, 0.0))
     surface.add_vertex(rb)
     surface.generate_normals()
-    return surface.commit()
+    var mesh := surface.commit()
+    mesh.set_meta("roof_panel_outward_normal", Vector3.UP)
+    return mesh
 
 
 static func create_gable_end(width: float, base_y: float,

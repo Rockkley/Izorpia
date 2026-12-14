@@ -3,6 +3,7 @@ extends Node3D
 
 const HOUSE_MESH_FACTORY = preload("res://scripts/house_mesh_factory.gd")
 const WorldChunkStreamerScript = preload("res://scripts/world_chunk_streamer.gd")
+const WorldChunkGeneratorScript = preload("res://scripts/world_chunk_generator.gd")
 const WorldGenerationContextScript = preload("res://scripts/world_generation_context.gd")
 const WorldGenerationPlanScript = preload("res://scripts/world_generation_plan.gd")
 const TerrainBuilderScript = preload("res://scripts/terrain_builder.gd")
@@ -32,7 +33,7 @@ var visibility_distance := DEFAULT_VISIBILITY_DISTANCE
 var camera_rig: WorldCameraRig
 var interaction_service: WorldInteractionService
 var static_geometry_batcher: StaticGeometryBatcher
-var world_chunk_streamer: Node
+var world_chunk_streamer: WorldChunkStreamer
 var sun: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
@@ -126,6 +127,7 @@ var building_factory: WorldBuildingFactory
 var vegetation_builder: VegetationBuilder
 var street_furniture_builder: StreetFurnitureBuilder
 var street_lighting_builder: StreetLightingBuilder
+var world_chunk_generator: WorldChunkGenerator
 
 var _lod_generated_meshes: int:
     get:
@@ -159,8 +161,6 @@ func _ready() -> void:
     diagnostics_logger.name = "DiagnosticsLogger"
     add_child(diagnostics_logger)
     diagnostics_logger.call("start_session", self)
-    # Keep textured facades and street details readable at mobile resolution.
-    # A 6 px threshold selected simplified meshes too early on this camera.
     get_viewport().mesh_lod_threshold = 2.0
     player = get_node("Player")
     player.set_physics_process(false)
@@ -206,6 +206,7 @@ func _ready() -> void:
     generation_context = WorldGenerationContextScript.new()
     generation_context.configure(self, surface_library, static_geometry_batcher, interaction_service,
         Callable(self, "_set_loading_progress"))
+
     terrain_builder = TerrainBuilderScript.new()
     terrain_builder.configure(generation_context)
     building_factory = BuildingFactoryScript.new()
@@ -224,57 +225,53 @@ func _ready() -> void:
         "parking": Callable(self, "_build_public_parking"),
         "park": Callable(self, "_build_park")
     })
+    world_chunk_generator = WorldChunkGeneratorScript.new()
+    world_chunk_generator.configure(
+        generation_context,
+        terrain_builder,
+        city_block_builder,
+        vegetation_builder,
+        street_furniture_builder,
+        street_lighting_builder,
+        static_geometry_batcher
+    )
     await get_tree().process_frame
 
     var phase_started_usec := Time.get_ticks_usec()
-    await _make_terrain()
-    _record_load_phase("terrain", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_village()
-    _record_load_phase("village", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_trees()
-    _record_load_phase("trees", phase_started_usec)
+    terrain_builder.build_global_collision()
+    _record_load_phase("global_collision", phase_started_usec)
+
     phase_started_usec = Time.get_ticks_usec()
     _make_distant_skyline()
     _record_load_phase("distant_skyline", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_lamps()
-    _record_load_phase("lamps", phase_started_usec)
-    phase_started_usec = Time.get_ticks_usec()
-    await _make_traffic_lights()
-    _record_load_phase("traffic_lights", phase_started_usec)
+
+    _make_camera()
+    _create_post_processing()
 
     day_night_cycle = WorldDayNightCycle.new()
     day_night_cycle.name = "DayNightCycle"
     add_child(day_night_cycle)
+    var initial_lamps: Array[OmniLight3D] = []
+    var initial_accent_lights: Array[OmniLight3D] = []
+    var initial_window_materials: Array[StandardMaterial3D] = []
+    var initial_sign_materials: Array[StandardMaterial3D] = []
+    var initial_signal_groups: Array[Dictionary] = []
     day_night_cycle.configure(
         player,
         sun,
         world_environment,
         sky_material,
         distant_skyline_root,
-        lamps,
-        accent_lights,
-        window_glow_materials,
-        sign_glow_materials,
-        lamp_glow_material,
-        streetlamp_pool_material,
-        traffic_signal_groups,
+        initial_lamps,
+        initial_accent_lights,
+        initial_window_materials,
+        initial_sign_materials,
+        null,
+        street_lighting_builder.get_shared_pool_material(),
+        initial_signal_groups,
         _initial_world_time
     )
-
-    _set_loading_progress("Расстановка объектов...", 0.88)
-    _make_street_furniture()
-    await get_tree().process_frame
-
-    _set_loading_progress("Группировка одинаковых моделей...", 0.92)
-    var remaining_static_groups: Dictionary = await _combine_static_geometry()
-
-    _make_camera()
-    if is_instance_valid(day_night_cycle):
-        day_night_cycle.set_camera(camera)
-    _create_post_processing()
+    day_night_cycle.set_camera(camera)
 
     var weather_script := load("res://scripts/world_weather_controller.gd") as Script
     weather_controller = weather_script.new() as Node3D
@@ -283,12 +280,24 @@ func _ready() -> void:
     weather_controller.call("configure", player, sun, world_environment, surface_library)
 
     # (0, 0) is occupied by the church's solid hall collision. Start in the
-    # center of the open road junction at (18, 18), not inside a building.
+    # centre of the open road junction at (18, 18).
     player.global_position = PLAYER_SPAWN_POSITION
     player.reset_physics_interpolation()
     player.velocity = Vector3.ZERO
-    # Let Godot register all static collision shapes in the physics server
-    # before the CharacterBody3D starts simulating gravity.
+
+    world_chunk_streamer = WorldChunkStreamerScript.new() as WorldChunkStreamer
+    world_chunk_streamer.name = "WorldChunkStreamer"
+    add_child(world_chunk_streamer)
+    world_chunk_streamer.configure(
+        player, camera, day_night_cycle, visibility_distance,
+        Callable(world_chunk_generator, "build_chunk")
+    )
+    _set_loading_progress("Генерация видимых кварталов...", 0.82)
+    phase_started_usec = Time.get_ticks_usec()
+    await world_chunk_streamer.build_initial_chunks()
+    _record_load_phase("initial_visible_chunks", phase_started_usec)
+
+    static_geometry_batcher.merge_complete = true
     await get_tree().physics_frame
     await get_tree().physics_frame
     player.global_position = PLAYER_SPAWN_POSITION
@@ -298,22 +307,22 @@ func _ready() -> void:
     player.set_physics_process(true)
     var load_seconds := float(Time.get_ticks_usec() - _load_started_usec) / 1000000.0
     loading_hud.call("finish_loading", load_seconds)
-    print("WORLD_READY total_seconds=%.2f initial_batches=%d remaining_groups=%d scene_children=%d" % [
-        load_seconds, _static_initial_batch_count, remaining_static_groups.size(), get_child_count()
+    print("WORLD_READY total_seconds=%.2f initial_batches=%d loaded_chunks=%d total_chunks=%d scene_children=%d" % [
+        load_seconds, _static_initial_batch_count,
+        world_chunk_streamer.get_loaded_chunk_count(),
+        world_chunk_streamer.total_chunk_count, get_child_count()
     ])
     _record_diagnostic_event("WORLD_READY", {
         "load_seconds": load_seconds,
         "initial_batches": _static_initial_batch_count,
-        "remaining_groups": remaining_static_groups.size(),
+        "loaded_chunks": world_chunk_streamer.get_loaded_chunk_count(),
+        "total_chunks": world_chunk_streamer.total_chunk_count,
+        "generated_chunks": world_chunk_streamer.get_generated_chunk_count(),
         "scene_children": get_child_count(),
         "source_meshes": static_geometry_batcher.get_registered_mesh_count(),
         "lod_meshes": _lod_generated_meshes,
         "diagnostics_snapshot": get_diagnostics_snapshot()
     })
-    if not remaining_static_groups.is_empty():
-        call_deferred("_finish_remaining_static_geometry", remaining_static_groups)
-    else:
-        call_deferred("_start_world_chunk_streaming")
 
 func _set_loading_progress(message: String, progress: float) -> void:
     if is_instance_valid(loading_hud):
@@ -351,7 +360,10 @@ func get_diagnostics_snapshot() -> Dictionary:
     var road_layers := 0
     var ground_diffuse := -1
     var road_diffuse := -1
-    var ground := get_node_or_null("Ground") as MeshInstance3D
+    var ground: MeshInstance3D
+    var ground_nodes := get_tree().get_nodes_in_group("surface_ground")
+    if not ground_nodes.is_empty():
+        ground = ground_nodes[0] as MeshInstance3D
     var road: MeshInstance3D
     for road_candidate_value in get_tree().get_nodes_in_group("surface_road"):
         var road_candidate := road_candidate_value as MeshInstance3D
@@ -390,14 +402,21 @@ func get_diagnostics_snapshot() -> Dictionary:
             flashlight_info["fill_specular"] = fill.light_specular
             flashlight_info["fill_mask"] = fill.light_cull_mask
 
+    var lamp_nodes := get_tree().get_nodes_in_group("world_street_lamp_light")
+    var accent_nodes := get_tree().get_nodes_in_group("world_accent_light")
+    var signal_nodes := get_tree().get_nodes_in_group("traffic_signal_model")
+    var pool_nodes := get_tree().get_nodes_in_group("streetlamp_ground_pool")
     var active_lamps := 0
-    for lamp in lamps:
+    for lamp_value in lamp_nodes:
+        var lamp := lamp_value as OmniLight3D
         if is_instance_valid(lamp) and lamp.light_energy > 0.01:
             active_lamps += 1
     var active_accents := 0
-    for light in accent_lights:
+    for light_value in accent_nodes:
+        var light := light_value as OmniLight3D
         if is_instance_valid(light) and light.light_energy > 0.01:
             active_accents += 1
+    var glow_material_nodes := get_tree().get_nodes_in_group("world_lamp_glow_material")
     return {
         "world_time": world_time, "daylight": daylight_level,
         "player_position": str(player.global_position) if player != null else "n/a",
@@ -408,10 +427,10 @@ func get_diagnostics_snapshot() -> Dictionary:
         "flashlight": flashlight_info, "ground_layers": ground_layers,
         "road_layers": road_layers, "ground_diffuse_mode": ground_diffuse,
         "road_diffuse_mode": road_diffuse, "active_street_lamps": active_lamps,
-        "active_accent_lights": active_accents, "total_lamps": lamps.size(),
-        "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET,
-        "lamp_ground_pools": streetlamp_pool_count,
-        "total_accent_lights": accent_lights.size(), "static_batches": _static_batch_count,
+        "active_accent_lights": active_accents, "total_lamps": lamp_nodes.size(),
+        "lamp_bulbs": glow_material_nodes.size(), "lamp_local_light_budget": WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET,
+        "lamp_ground_pools": pool_nodes.size(),
+        "total_accent_lights": accent_nodes.size(), "static_batches": _static_batch_count,
         "static_shadow_batches": _static_shadow_batch_count,
         "initial_static_batches": _static_initial_batch_count,
         "merge_complete": _static_merge_complete, "merge_total_groups": _static_merge_total_groups,
@@ -828,7 +847,7 @@ func _street_segments(crossing_half_width: float) -> Array[Vector2]:
     return WorldGenerationPlanScript.street_segments(crossing_half_width)
 
 func _make_terrain() -> void:
-    await terrain_builder.build()
+    terrain_builder.build_global_collision()
 
 func get_surface_lighting_report() -> Dictionary:
     var report: Dictionary = {}
@@ -879,7 +898,7 @@ func _build_church(center: Vector2) -> void:
     root.name = "OldChurch"
     root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var stone := _mat(Color("#c1b79f"), 0.9)
     var roof := _surface_mat(Color("#514d4a"), 0.84, "terracotta")
     var dark := _mat(Color("#49382c"), 0.85)
@@ -932,7 +951,7 @@ func _build_park(center: Vector2) -> void:
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_park")
     root.set_meta("park_size", Vector2(60.0, 60.0))
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var grass := _surface_mat(Color("#66804a"), 1.0, "grass")
     surface_library.apply_light_receiver_profile(grass, 0.92, 0.22)
     grass.normal_enabled = false
@@ -1056,7 +1075,7 @@ func _build_hospital(center: Vector2) -> void:
     root.name = "CityHospital"
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_hospital")
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var wall := _surface_mat(Color("#c9c5b5"), 0.92, "plaster")
     var white := _mat(Color("#e2dfd2"), 0.88)
     var concrete := _mat(Color("#797d78"), 0.92)
@@ -1132,7 +1151,7 @@ func _build_public_parking(center: Vector2) -> void:
     root.name = "MunicipalParkingLot"
     root.position = Vector3(center.x, 0.0, center.y)
     root.add_to_group("city_public_parking")
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var asphalt := _surface_mat(Color("#626966"), 0.96, "asphalt")
     var lines := _mat(Color("#e2decc"), 0.82)
     var curb := _mat(Color("#b8b1a1"), 0.94)
@@ -1162,8 +1181,12 @@ func _build_public_parking(center: Vector2) -> void:
 
 
 func _add_city_parking_bay(parent: Node3D, center: Vector3, size: Vector2, line_material: Material) -> void:
+    var parking_bays := 0
+    for candidate in generation_context.world_root.find_children("*", "Node3D", true, false):
+        if candidate.is_in_group("city_parking_space"):
+            parking_bays += 1
     var bay := Node3D.new()
-    bay.name = "ParkingBay_%02d" % get_tree().get_nodes_in_group("city_parking_space").size()
+    bay.name = "ParkingBay_%02d" % parking_bays
     bay.position = center
     bay.add_to_group("city_parking_space")
     parent.add_child(bay)
@@ -1171,7 +1194,6 @@ func _add_city_parking_bay(parent: Node3D, center: Vector3, size: Vector2, line_
     _box(bay, Vector3(-size.x * 0.5 + line_width * 0.5, 0.015, 0.0), Vector3(line_width, 0.025, size.y), line_material, "ParkingBayLeftLine")
     _box(bay, Vector3(size.x * 0.5 - line_width * 0.5, 0.015, 0.0), Vector3(line_width, 0.025, size.y), line_material, "ParkingBayRightLine")
     _box(bay, Vector3(0.0, 0.015, -size.y * 0.5 + line_width * 0.5), Vector3(size.x, 0.025, line_width), line_material, "ParkingBayStopLine")
-
 
 func _build_parked_vehicle(parent: Node3D, position: Vector3, body_color: Color, variant: int, ambulance: bool = false) -> void:
     var car := Node3D.new()
@@ -1220,7 +1242,7 @@ func _build_market(center: Vector2) -> void:
     root.name = "MarketSquare"
     root.add_to_group("world_streamable_root")
     root.position = Vector3(center.x, 0, center.y)
-    add_child(root)
+    generation_context.world_root.add_child(root)
     var wall := _surface_mat(Color("#bca27c"), 0.9, "plaster")
     var roof := _surface_mat(Color("#6f4435"), 0.85, "terracotta")
     var awning := _surface_mat(Color("#b34f3c"), 0.96, "fabric")
@@ -1482,19 +1504,22 @@ func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
 
 
 func _start_world_chunk_streaming() -> void:
-    if is_instance_valid(world_chunk_streamer) or not is_instance_valid(static_geometry_batcher):
+    if is_instance_valid(world_chunk_streamer) or not is_instance_valid(world_chunk_generator):
         return
-    world_chunk_streamer = WorldChunkStreamerScript.new()
+    world_chunk_streamer = WorldChunkStreamerScript.new() as WorldChunkStreamer
     world_chunk_streamer.name = "WorldChunkStreamer"
     add_child(world_chunk_streamer)
-    world_chunk_streamer.call("configure", player, camera, day_night_cycle, visibility_distance)
-    world_chunk_streamer.call_deferred("build_from_world", self, static_geometry_batcher)
-
+    world_chunk_streamer.configure(
+        player, camera, day_night_cycle, visibility_distance,
+        Callable(world_chunk_generator, "build_chunk")
+    )
+    call_deferred("build_initial_chunks")
 
 func _release_world_build_caches() -> void:
     if is_instance_valid(generation_context):
         generation_context.release_temporary_resources()
     if is_instance_valid(building_factory):
         building_factory.clear_material_caches()
-    for references in [window_glow_materials, sign_glow_materials, lamps, accent_lights, traffic_signal_groups]:
-        references.clear()
+    if is_instance_valid(street_lighting_builder):
+        street_lighting_builder.lamps.clear()
+        street_lighting_builder.traffic_signal_groups.clear()

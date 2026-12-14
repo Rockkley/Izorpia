@@ -13,6 +13,35 @@ var lamp_bulb_count := 0
 
 func configure(generation_context: WorldGenerationContext) -> void:
     context = generation_context
+    _ensure_pool_material()
+
+
+func _ensure_pool_material() -> void:
+    if streetlamp_pool_material != null:
+        return
+    var pool_shader := Shader.new()
+    pool_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+uniform float night_amount = 0.0;
+void fragment() {
+    vec2 centered_uv = UV * 2.0 - vec2(1.0);
+    float radial_distance = length(centered_uv);
+    float core = 1.0 - smoothstep(0.02, 0.62, radial_distance);
+    float spill = 1.0 - smoothstep(0.16, 1.0, radial_distance);
+    float radial_falloff = clamp(core * 0.22 + spill * 0.16, 0.0, 0.36);
+    ALBEDO = vec3(1.0, 0.68, 0.40);
+    ALPHA = radial_falloff * night_amount;
+}
+"""
+    streetlamp_pool_material = ShaderMaterial.new()
+    streetlamp_pool_material.shader = pool_shader
+    streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
+
+
+func get_shared_pool_material() -> ShaderMaterial:
+    _ensure_pool_material()
+    return streetlamp_pool_material
 
 
 func _mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, node_name: String) -> MeshInstance3D:
@@ -182,27 +211,7 @@ func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
         return
     # One additive MultiMesh projects a soft night pool beneath every lamp.
     # This lights all streets without submitting 224 real-time OmniLights.
-    if streetlamp_pool_material == null:
-        var pool_shader := Shader.new()
-        pool_shader.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
-
-uniform float night_amount = 0.0;
-
-void fragment() {
-    vec2 centered_uv = UV * 2.0 - vec2(1.0);
-    float radial_distance = length(centered_uv);
-    float core = 1.0 - smoothstep(0.02, 0.62, radial_distance);
-    float spill = 1.0 - smoothstep(0.16, 1.0, radial_distance);
-    float radial_falloff = clamp(core * 0.22 + spill * 0.16, 0.0, 0.36);
-    ALBEDO = vec3(1.0, 0.68, 0.40);
-    ALPHA = radial_falloff * night_amount;
-}
-"""
-        streetlamp_pool_material = ShaderMaterial.new()
-        streetlamp_pool_material.shader = pool_shader
-        streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
+    _ensure_pool_material()
 
     var pool_mesh := PlaneMesh.new()
     pool_mesh.size = Vector2(12.0, 12.0)

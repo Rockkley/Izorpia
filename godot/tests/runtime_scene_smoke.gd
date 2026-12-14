@@ -294,7 +294,7 @@ func _run() -> void:
         push_error("The test streetlamp was freed before the proximity test.")
         quit(1)
         return
-    var test_player_position := world.get_node("Player").global_position
+    var test_player_position: Vector3 = world.get_node("Player").global_position
     test_player_position.x = lamp_for_test.global_position.x
     test_player_position.z = lamp_for_test.global_position.z
     world.get_node("Player").global_position = test_player_position
@@ -431,6 +431,11 @@ func _run() -> void:
             push_error("Streetlamp illumination radius must remain local (12 m), not bridge gaps across the street grid.")
             quit(1)
             return
+    var panorama_material := world.get("distant_city_material") as ShaderMaterial
+    if panorama_material == null:
+        push_error("Distant city panorama material is unavailable for daylight verification.")
+        quit(1)
+        return
     world.set("world_time", 12.0)
     world.call("_update_sun", 1.0)
     if day_night_cycle.get_active_shadowed_local_light_count() != 0:

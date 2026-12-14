@@ -1506,6 +1506,7 @@ func _start_world_chunk_streaming() -> void:
 func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     var chunk_root := Node3D.new()
     chunk_root.name = "WorldChunk_" + WorldChunkBuilderScript.chunk_key(coordinates)
+    chunk_root.visible = false
     world_chunk_streamer.add_child(chunk_root)
     chunk_root.set_meta("chunk_coordinates", coordinates)
 
@@ -1528,6 +1529,11 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     # Chunk-local batching replaces the temporary source meshes immediately;
     # no scene-wide post-generation serialization pass is required.
     await static_geometry_batcher.combine_registered_into(chunk_root, true)
+    # Source meshes are queued for deletion by the batcher. Let Godot flush
+    # those deletions before packing the chunk, otherwise source and merged
+    # copies can both be serialized into the cache.
+    await get_tree().process_frame
+    chunk_root.visible = true
     static_geometry_batcher.release_temporary_resources()
 
     lamps = street_lighting_builder.lamps

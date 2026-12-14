@@ -1,3 +1,10 @@
+## 2026-12-14 — Complete exterior house shells and roof closure
+
+- Closed the visible wall-to-roof gaps across all five generated residential roof styles. Flat roof decks overlap the wall line, pitched roof eaves are aligned to the actual wall boundary, and shed-roof houses use a sloped-top four-wall shell that fills the high-side facade wedge.
+- Residential exterior walls remain opaque and exterior-only, but now render two-sided to avoid missing facades from mobile back-face/winding differences. No interior wall, floor, or ceiling geometry is added; each base shell stays at eight triangles.
+- Runtime mesh tests verify outward face winding and the shed-shell roof profile. Full-world smoke tests verify all five roof styles, wall/roof overlap, zero interior meshes, and the retained material policy after static batching.
+- CI exports an Android debug APK. Final visual coverage and performance still require checking on the target handset.
+
 ## 2026-12-14 — Nighttime shadows from local light sources
 
 - Streetlamps, facade/sign accent lights and traffic-signal OmniLights now use the lower-cost dual-paraboloid shadow mode.

@@ -210,26 +210,41 @@ func _run() -> void:
         return
     var total_house_shell_triangles := 0
     var total_house_roof_triangles := 0
+    var roof_style_counts := [0, 0, 0, 0, 0]
     for house in city_houses:
         var shell_triangles := int(house.get_meta("house_shell_triangle_count", 0))
         var roof_triangles := int(house.get_meta("house_roof_triangle_count", 999))
         var legacy_shingle_meshes := int(house.get_meta("house_roof_shingle_mesh_count", -1))
+        var roof_style := int(house.get_meta("house_roof_style", -1))
+        var roof_wall_gap := float(house.get_meta("house_roof_wall_gap", 999.0))
+        var shell_profile := String(house.get_meta("house_shell_profile", "missing"))
         if shell_triangles != 8 or roof_triangles > 12 or legacy_shingle_meshes != 0:
-            push_error("House shell must retain all four complete exterior walls with no redundant interior faces: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
+            push_error("House shell must retain four exterior walls with no hidden interior faces: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
             quit(1)
             return
-        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_BACK:
-            push_error("House exterior walls must use opaque front-face rendering so reverse interior-facing surfaces are culled: " + house.name)
+        if roof_style < 0 or roof_style >= roof_style_counts.size():
+            push_error("House roof profile metadata is missing or outside the five supported styles: " + house.name)
+            quit(1)
+            return
+        roof_style_counts[roof_style] += 1
+        if roof_wall_gap > 0.001:
+            push_error("A residential roof leaves an exposed vertical gap above its wall shell: %s style=%d gap=%.3f" % [house.name, roof_style, roof_wall_gap])
+            quit(1)
+            return
+        if (roof_style == 3 and shell_profile != "shed") or (roof_style != 3 and shell_profile != "rectangular"):
+            push_error("The house shell profile does not match its roof geometry: " + house.name)
+            quit(1)
+            return
+        if int(house.get_meta("house_wall_cull_mode", -1)) != BaseMaterial3D.CULL_DISABLED:
+            push_error("Opaque exterior walls must render from either side without adding interior geometry: " + house.name)
             quit(1)
             return
         if int(house.get_meta("house_window_transparency", -1)) != BaseMaterial3D.TRANSPARENCY_DISABLED or int(house.get_meta("house_interior_mesh_count", -1)) != 0:
             push_error("Sealed houses must not render transparent windows or interior geometry: " + house.name)
             quit(1)
             return
-        total_house_shell_triangles += shell_triangles
-        total_house_roof_triangles += roof_triangles
         # House meshes are intentionally consumed by StaticGeometryBatcher;
-        # their architectural details are validated on the merged batches below.
+        # validate their chimney contact on every generated house before merging.
         var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))
         var cap_gap: float = float(house.get_meta("chimney_cap_gap", 1.0))
         var opening_above_cap: bool = bool(house.get_meta("chimney_opening_above_cap", false))
@@ -237,12 +252,19 @@ func _run() -> void:
             push_error("House chimney geometry is disconnected: %s roof_error=%.3f cap_gap=%.3f" % [house.name, roof_error, cap_gap])
             quit(1)
             return
+        total_house_shell_triangles += shell_triangles
+        total_house_roof_triangles += roof_triangles
+    for style_count in roof_style_counts:
+        if style_count <= 0:
+            push_error("The runtime world did not generate every supported residential roof style.")
+            quit(1)
+            return
 
     if total_house_shell_triangles <= 0 or total_house_roof_triangles <= 0:
         push_error("Complete house shell/roof triangle metrics were not collected.")
         quit(1)
         return
-    print("HOUSE_FACADE_INTEGRITY_OK houses=%d shell_triangles=%d roof_triangles=%d old_roof_tile_boxes_per_house=50" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles])
+    print("HOUSE_FACADE_INTEGRITY_OK houses=%d shell_triangles=%d roof_triangles=%d roof_styles=%s roof_wall_gap=closed" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles, str(roof_style_counts)])
 
     var world_lamps: Array = world.get("lamps")
     if world_lamps.size() != 224 or int(world.get("lamp_bulb_count")) != world_lamps.size():
@@ -1437,6 +1459,10 @@ func _run() -> void:
         var house_material := batch_mesh.material_override as StandardMaterial3D
         if house_material == null or house_material.albedo_texture == null:
             push_error("A merged residential batch lost its albedo texture resource.")
+            quit(1)
+            return
+        if house_material.cull_mode != BaseMaterial3D.CULL_DISABLED:
+            push_error("A merged residential batch lost its two-sided opaque wall/roof render policy.")
             quit(1)
             return
         var texture_family := String(house_material.get_meta("light_receiver_texture", ""))

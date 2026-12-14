@@ -69,12 +69,34 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var wall := _surface_mat(wall_color, 0.92, wall_texture)
     var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
     var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
-    # The shell contains only four exterior facade planes (no interior
-    # geometry). Keep front-face rendering enabled so reverse interior-facing
-    # surfaces are culled. Windows remain opaque too. Roof panels are
-    # intentionally double-sided to prevent reversed winding from dropping a
-    # roof on the mobile renderer.
-    wall.cull_mode = BaseMaterial3D.CULL_BACK
+    var roof_style: int = index % 5
+    var roof_panel_width := 0.0
+    var roof_slope := 0.30
+    var roof_y: float = height + 0.03
+    var shed_wall_eave_y: float = height + 0.06
+    if roof_style == 3:
+        # The shed roof rises across the full facade width. Align its lower
+        # plane with the low wall edge; the shell closes the high-side wedge.
+        roof_y = height + 0.02 + sin(roof_slope) * width * 0.5 + 0.09 * cos(roof_slope) - 0.18
+    elif roof_style != 1:
+        roof_panel_width = width * (0.61 if index % 3 == 0 else 0.68)
+        roof_slope = [0.46, 0.60, 0.76][posmod(index, 3)]
+        # Roof panels overhang the wall edge. Position their underside just
+        # inside the wall top so the eave cannot expose a strip of sky.
+        roof_y = height + sin(roof_slope) * (width * 0.265) + 0.09 * cos(roof_slope) - 0.04
+
+    var masonry_mesh: ArrayMesh
+    if roof_style == 3:
+        masonry_mesh = HOUSE_MESH_FACTORY.create_shed_house_shell(
+            width, height, depth, roof_slope, shed_wall_eave_y
+        )
+    else:
+        masonry_mesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth)
+
+    # These are opaque exterior-only surfaces. Double-sided rendering guards
+    # against mobile back-face/winding differences without adding hidden room
+    # faces, a floor or a ceiling.
+    wall.cull_mode = BaseMaterial3D.CULL_DISABLED
     roof.cull_mode = BaseMaterial3D.CULL_DISABLED
     roof_alt.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -88,10 +110,13 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     var garage_side: float = -1.0 if index % 2 == 0 else 1.0
     # Keep all four exterior wall planes intact. Window and door frames/glass
     # remain independent meshes on the outside; no wall polygons are removed.
-    var masonry_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth)
     _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
     var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
+    var roof_wall_overlap := 0.08 if roof_style == 1 else 0.04
     root.set_meta("house_shell_triangle_count", shell_triangles)
+    root.set_meta("house_shell_profile", "shed" if roof_style == 3 else "rectangular")
+    root.set_meta("house_roof_style", roof_style)
+    root.set_meta("house_roof_wall_gap", -roof_wall_overlap)
     root.set_meta("house_wall_cull_mode", wall.cull_mode)
     root.set_meta("house_window_transparency", BaseMaterial3D.TRANSPARENCY_DISABLED)
     root.set_meta("house_interior_mesh_count", 0)
@@ -131,8 +156,6 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         _box(root, Vector3(side * (width * 0.5 + 0.07), height - 0.14, 0),
             Vector3(0.18, 0.22, depth + 0.16), stone, "SideCornice")
 
-    var roof_y: float = height + width * 0.14
-    var roof_style: int = index % 5
     var roof_triangle_count := 0
     if roof_style == 1:
         _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
@@ -149,22 +172,20 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     elif roof_style == 3:
         var shed := _box(root, Vector3(0, roof_y + 0.18, 0),
             Vector3(width + 0.55, 0.18, depth + 0.72), roof, "ShedRoof")
-        shed.rotation.z = -0.30
+        shed.rotation.z = -roof_slope
         _box(root, Vector3(0, roof_y - 0.20, -depth * 0.5),
             Vector3(width + 0.12, 0.30, 0.16), dark_stone, "ShedEave")
     else:
-        var panel_w: float = width * (0.61 if index % 3 == 0 else 0.68)
-        var slope: float = [0.46, 0.60, 0.76][posmod(index, 3)]
-        var roof_panel_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_roof_panel(panel_w, depth + 0.72)
+        var roof_panel_mesh: ArrayMesh = HOUSE_MESH_FACTORY.create_roof_panel(roof_panel_width, depth + 0.72)
         var left := _mesh(root, roof_panel_mesh, Vector3(-width * 0.235, roof_y, 0), roof, "RoofLeft")
-        left.rotation.z = slope
+        left.rotation.z = roof_slope
         var right := _mesh(root, roof_panel_mesh, Vector3(width * 0.235, roof_y, 0), roof, "RoofRight")
-        right.rotation.z = -slope
+        right.rotation.z = -roof_slope
         roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(roof_panel_mesh) * 2
-        var ridge_y: float = roof_y + sin(slope) * panel_w * 0.5
+        var ridge_y: float = roof_y + sin(roof_slope) * roof_panel_width * 0.5
         _box(root, Vector3(0, ridge_y + 0.08, 0),
             Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
-        var eave_y: float = roof_y - sin(slope) * panel_w * 0.5
+        var eave_y: float = roof_y - sin(roof_slope) * (width * 0.305) - 0.09 * cos(roof_slope)
         _add_gable_end(root, width * 1.08, eave_y, ridge_y, depth + 0.62, wall)
 
     _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),

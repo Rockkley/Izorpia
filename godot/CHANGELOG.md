@@ -1,3 +1,7 @@
+## 2026-12-14 — Preserve live interaction links during chunk caching
+
+- Restore Node references from their serialized relative paths on the still-live generated chunk immediately after cache packing. Previously the packing preparation removed indicator/target metadata from the live tree as a side effect, so interactables in chunks that stayed resident lost their sibling highlight reference.
+
 ## 2026-12-14 — Streamed lamp material registration
 
 - Keep the world-level lamp emissive-material reference synchronized when each spatial chunk generates its streetlamps. The day/night controller already registers each chunk's material; this restores the scene-level reference used by runtime diagnostics and lighting controls.

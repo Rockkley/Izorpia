@@ -313,7 +313,7 @@ func _count_generated_groups(root: Node3D) -> void:
 func _queue_generated_chunk(key: String, record: Dictionary) -> void:
     if bool(record.get("queued", false)) or not _chunk_generator.is_valid():
         return
-    if _generation_queue.size() >= MAX_PENDING_GENERATION_CELLS:
+    if not _force_full_load and _generation_queue.size() >= MAX_PENDING_GENERATION_CELLS:
         return
     record["queued"] = true
     _chunks[key] = record

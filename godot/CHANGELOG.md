@@ -1,3 +1,7 @@
+## 2026-12-14 — Chunk boundary ownership
+
+- Made regional lamp and traffic-signal selection half-open on each axis, matching city-block and vegetation ownership. This prevents duplicate fixtures when a position lies exactly on a shared chunk edge.
+
 ## 2026-12-14 — Building shell culling and roof visibility
 
 - Structural house walls now use back-face culling; the shell remains four exterior wall planes only, with no interior wall, floor or ceiling meshes.

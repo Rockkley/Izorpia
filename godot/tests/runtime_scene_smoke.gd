@@ -1691,47 +1691,59 @@ func _validate_house_roof_geometry(house: Node3D) -> bool:
     var height := float(house.get_meta("house_height", 0.0))
     var slope := float(house.get_meta("house_roof_slope", 0.0))
     var roof_style := int(house.get_meta("house_roof_style", -1))
-    if width <= 0.0 or height <= 0.0:
+    if width <= 0.0 or height <= 0.0 or not bool(house.get_meta("house_roof_audit_captured", false)):
+        return false
+    if not house.has_meta("house_shell_max_y"):
         return false
 
+    # StaticGeometryBatcher intentionally removes source MeshInstance3D nodes
+    # after merging them. Validate the exact captured source transforms rather
+    # than looking up temporary child nodes that no longer exist.
     if roof_style == 1:
-        var flat_deck := house.get_node_or_null("FlatRoofDeck") as MeshInstance3D
-        if flat_deck == null or not (flat_deck.mesh is BoxMesh):
+        if not bool(house.get_meta("house_roof_flat_box_mesh", false)):
             return false
-        var bottom_y := flat_deck.position.y - flat_deck.scale.y * 0.5
-        return flat_deck.scale.x >= width and bottom_y < height - 0.05
+        var flat_position: Vector3 = house.get_meta("house_roof_flat_position", Vector3.ZERO)
+        var flat_scale: Vector3 = house.get_meta("house_roof_flat_scale", Vector3.ZERO)
+        var bottom_y := flat_position.y - flat_scale.y * 0.5
+        return flat_scale.x >= width and bottom_y < height - 0.05
 
+    var shell_max_y := float(house.get_meta("house_shell_max_y", -100000.0))
     if roof_style == 3:
-        var shed_roof := house.get_node_or_null("ShedRoof") as MeshInstance3D
-        var masonry := house.get_node_or_null("MasonryBody") as MeshInstance3D
-        if shed_roof == null or masonry == null or not (shed_roof.mesh is BoxMesh):
+        if not bool(house.get_meta("house_roof_shed_box_mesh", false)):
             return false
-        if absf(shed_roof.rotation.z + slope) > 0.001:
+        var roof_position: Vector3 = house.get_meta("house_roof_shed_position", Vector3.ZERO)
+        var roof_scale: Vector3 = house.get_meta("house_roof_shed_scale", Vector3.ZERO)
+        var roof_rotation := float(house.get_meta("house_roof_shed_rotation", 999.0))
+        if absf(roof_rotation + slope) > 0.001:
             return false
-        var lower_eave_y := shed_roof.position.y - tan(slope) * width * 0.5 - shed_roof.scale.y * 0.5 / cos(slope)
-        var upper_eave_y := shed_roof.position.y + tan(slope) * width * 0.5 - shed_roof.scale.y * 0.5 / cos(slope)
-        var shell_faces := masonry.mesh.get_faces()
-        var shell_max_y := -100000.0
-        for vertex in shell_faces:
-            shell_max_y = maxf(shell_max_y, vertex.y)
+        var lower_eave_y := roof_position.y - tan(slope) * width * 0.5 - roof_scale.y * 0.5 / cos(slope)
+        var upper_eave_y := roof_position.y + tan(slope) * width * 0.5 - roof_scale.y * 0.5 / cos(slope)
         return (
             absf(lower_eave_y - (height - 0.04)) < 0.01
             and absf(shell_max_y - upper_eave_y) < 0.01
         )
 
-    var left := house.get_node_or_null("RoofLeft") as MeshInstance3D
-    var right := house.get_node_or_null("RoofRight") as MeshInstance3D
-    if left == null or right == null or not (left.mesh is BoxMesh) or not (right.mesh is BoxMesh):
+    if roof_style < 0 or roof_style >= 5:
         return false
-    if absf(left.rotation.z - slope) > 0.001 or absf(right.rotation.z + slope) > 0.001:
+    if not bool(house.get_meta("house_roof_left_box_mesh", false)) or not bool(house.get_meta("house_roof_right_box_mesh", false)):
         return false
-    var half_panel := left.scale.x * 0.5
-    var left_outer_x := left.position.x - cos(slope) * half_panel
-    var right_outer_x := right.position.x + cos(slope) * half_panel
-    var left_eave_bottom := left.position.y - sin(slope) * half_panel - cos(slope) * left.scale.y * 0.5
-    var right_eave_bottom := right.position.y - sin(slope) * half_panel - cos(slope) * right.scale.y * 0.5
-    var left_ridge_top := left.position.y + sin(slope) * half_panel + cos(slope) * left.scale.y * 0.5
-    var right_ridge_top := right.position.y + sin(slope) * half_panel + cos(slope) * right.scale.y * 0.5
+    var left_position: Vector3 = house.get_meta("house_roof_left_position", Vector3.ZERO)
+    var left_scale: Vector3 = house.get_meta("house_roof_left_scale", Vector3.ZERO)
+    var left_rotation := float(house.get_meta("house_roof_left_rotation", 999.0))
+    var right_position: Vector3 = house.get_meta("house_roof_right_position", Vector3.ZERO)
+    var right_scale: Vector3 = house.get_meta("house_roof_right_scale", Vector3.ZERO)
+    var right_rotation := float(house.get_meta("house_roof_right_rotation", 999.0))
+    if absf(left_rotation - slope) > 0.001 or absf(right_rotation + slope) > 0.001:
+        return false
+
+    var left_half_panel := left_scale.x * 0.5
+    var right_half_panel := right_scale.x * 0.5
+    var left_outer_x := left_position.x - cos(slope) * left_half_panel
+    var right_outer_x := right_position.x + cos(slope) * right_half_panel
+    var left_eave_bottom := left_position.y - sin(slope) * left_half_panel - cos(slope) * left_scale.y * 0.5
+    var right_eave_bottom := right_position.y - sin(slope) * right_half_panel - cos(slope) * right_scale.y * 0.5
+    var left_ridge_top := left_position.y + sin(slope) * left_half_panel + cos(slope) * left_scale.y * 0.5
+    var right_ridge_top := right_position.y + sin(slope) * right_half_panel + cos(slope) * right_scale.y * 0.5
     var roof_valid := (
         left_outer_x <= -width * 0.5 + 0.001
         and right_outer_x >= width * 0.5 - 0.001
@@ -1740,12 +1752,12 @@ func _validate_house_roof_geometry(house: Node3D) -> bool:
         and absf(left_ridge_top - right_ridge_top) < 0.01
     )
     if not roof_valid:
-        print("HOUSE_ROOF_DEBUG name=%s style=%d width=%.4f height=%.4f slope=%.4f left_pos=%s left_scale=%s left_rotation=%.4f right_pos=%s right_scale=%s right_rotation=%.4f outer_x=[%.4f,%.4f] eave_y=[%.4f,%.4f] ridge_y=[%.4f,%.4f]" % [
+        print("HOUSE_ROOF_DEBUG name=%s style=%d width=%.4f height=%.4f slope=%.4f left_pos=%s left_scale=%s left_rotation=%.4f right_pos=%s right_scale=%s right_rotation=%.4f outer_x=[%.4f,%.4f] eave_y=[%.4f,%.4f] ridge_y=[%.4f,%.4f] shell_max_y=%.4f" % [
             house.name, roof_style, width, height, slope,
-            str(left.position), str(left.scale), left.rotation.z,
-            str(right.position), str(right.scale), right.rotation.z,
+            str(left_position), str(left_scale), left_rotation,
+            str(right_position), str(right_scale), right_rotation,
             left_outer_x, right_outer_x, left_eave_bottom, right_eave_bottom,
-            left_ridge_top, right_ridge_top
+            left_ridge_top, right_ridge_top, shell_max_y
         ])
     return roof_valid
 

@@ -338,6 +338,11 @@ func _run() -> void:
         push_error("The glowing bulb count must match exactly the player-near active streetlights.")
         quit(1)
         return
+    var active_lamp_sources_for_glow: Array[OmniLight3D] = []
+    for lamp_value in day_night_cycle.get("_lamps"):
+        var source_lamp := lamp_value as OmniLight3D
+        if source_lamp != null and source_lamp.light_energy > 0.01:
+            active_lamp_sources_for_glow.append(source_lamp)
     for glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
         var glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(glow_index)
         var glow_origin := (nearby_bulb_glow.global_transform * nearby_bulb_glow.multimesh.get_instance_transform(glow_index)).origin
@@ -346,9 +351,12 @@ func _run() -> void:
             glow_origin.z - world.get_node("Player").global_position.z
         ).length()
         if glow_data.a <= 0.01 or glow_distance > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
-            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f origin=%s player=%s" % [
+            var source_position := active_lamp_sources_for_glow[glow_index].global_position if glow_index < active_lamp_sources_for_glow.size() else Vector3.INF
+            var local_instance_transform := nearby_bulb_glow.multimesh.get_instance_transform(glow_index)
+            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f origin=%s source=%s player=%s node_transform=%s instance_transform=%s" % [
                 glow_index, glow_data.a, glow_distance, str(glow_origin),
-                str(world.get_node("Player").global_position)
+                str(source_position), str(world.get_node("Player").global_position),
+                str(nearby_bulb_glow.global_transform), str(local_instance_transform)
             ])
             quit(1)
             return

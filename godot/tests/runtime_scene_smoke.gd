@@ -1732,13 +1732,22 @@ func _validate_house_roof_geometry(house: Node3D) -> bool:
     var right_eave_bottom := right.position.y - sin(slope) * half_panel - cos(slope) * right.scale.y * 0.5
     var left_ridge_top := left.position.y + sin(slope) * half_panel + cos(slope) * left.scale.y * 0.5
     var right_ridge_top := right.position.y + sin(slope) * half_panel + cos(slope) * right.scale.y * 0.5
-    return (
+    var roof_valid := (
         left_outer_x <= -width * 0.5 + 0.001
         and right_outer_x >= width * 0.5 - 0.001
         and absf(left_eave_bottom - (height - 0.04)) < 0.01
         and absf(right_eave_bottom - (height - 0.04)) < 0.01
         and absf(left_ridge_top - right_ridge_top) < 0.01
     )
+    if not roof_valid:
+        print("HOUSE_ROOF_DEBUG name=%s style=%d width=%.4f height=%.4f slope=%.4f left_pos=%s left_scale=%s left_rotation=%.4f right_pos=%s right_scale=%s right_rotation=%.4f outer_x=[%.4f,%.4f] eave_y=[%.4f,%.4f] ridge_y=[%.4f,%.4f]" % [
+            house.name, roof_style, width, height, slope,
+            str(left.position), str(left.scale), left.rotation.z,
+            str(right.position), str(right.scale), right.rotation.z,
+            left_outer_x, right_outer_x, left_eave_bottom, right_eave_bottom,
+            left_ridge_top, right_ridge_top
+        ])
+    return roof_valid
 
 
 func _world_aabb(instance: VisualInstance3D) -> AABB:

@@ -141,6 +141,8 @@ func create_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, n
         house_ancestor = house_ancestor.get_parent()
     if belongs_to_house:
         instance.add_to_group("house_geometry")
+        if node_name == "MasonryBody":
+            instance.add_to_group("house_wall_shell")
         if node_name.contains("Roof"):
             instance.add_to_group("house_roof_detail")
         elif node_name.contains("Window"):

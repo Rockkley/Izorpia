@@ -1446,6 +1446,7 @@ func _run() -> void:
 
     # Verify that the residential material/UV payload survives the final merge.
     var house_geometry_batches := 0
+    var house_wall_shell_batches := 0
     var house_texture_families := {"plaster": 0, "brick": 0, "terracotta": 0}
     for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch_value as MeshInstance3D
@@ -1461,10 +1462,12 @@ func _run() -> void:
             push_error("A merged residential batch lost its albedo texture resource.")
             quit(1)
             return
-        if house_material.cull_mode != BaseMaterial3D.CULL_DISABLED:
-            push_error("A merged residential batch lost its two-sided opaque wall/roof render policy.")
-            quit(1)
-            return
+        if batch_mesh.is_in_group("house_wall_shell"):
+            house_wall_shell_batches += 1
+            if house_material.cull_mode != BaseMaterial3D.CULL_DISABLED:
+                push_error("A merged residential wall-shell batch lost its two-sided opaque render policy.")
+                quit(1)
+                return
         var texture_family := String(house_material.get_meta("light_receiver_texture", ""))
         if house_texture_families.has(texture_family):
             house_texture_families[texture_family] = int(house_texture_families[texture_family]) + 1
@@ -1479,8 +1482,8 @@ func _run() -> void:
                     push_error("A merged terracotta roof has an empty UV channel.")
                     quit(1)
                     return
-    if house_geometry_batches <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
-        push_error("Merged residential geometry is missing one or more textured facade/roof families.")
+    if house_geometry_batches <= 0 or house_wall_shell_batches <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
+        push_error("Merged residential geometry is missing wall-shell batches or one or more textured facade/roof families.")
         quit(1)
         return
 

@@ -180,9 +180,12 @@ func _run() -> void:
     var signal_lit_lenses := 0
     for signal_model_value in signal_models:
         var signal_model := signal_model_value as Node3D
-        var signal_housing := signal_model.get_node_or_null("ThreeAspectSignalHousing") as MeshInstance3D
-        if signal_housing == null or not signal_housing.is_in_group("traffic_light_support"):
-            push_error("A traffic signal head was consumed by static batching or is missing its housing.")
+        var signal_chunk := signal_model.get_parent() as Node3D
+        var signal_support_batches := signal_chunk.find_children("*", "MeshInstance3D", true, false).filter(
+            func(node): return node.is_in_group("static_merged_batch") and node.is_in_group("traffic_light_support")
+        )
+        if signal_support_batches.is_empty():
+            push_error("A traffic signal head has no chunk-local merged support geometry.")
             quit(1)
             return
         for lens_name in ["RedSignalLens", "AmberSignalLens", "GreenSignalLens"]:
@@ -198,8 +201,8 @@ func _run() -> void:
         push_error("The traffic signal cycle has not illuminated at least one lens per signal model.")
         quit(1)
         return
-    if light_supports < 40 or signal_supports < 20:
-        push_error("LOD-critical lamp/signal poles were not preserved. lamps=%d signals=%d" % [light_supports, signal_supports])
+    if light_supports < 20 or signal_supports < 4:
+        push_error("Chunk-batched lamp/signal support geometry is missing. lamps=%d signals=%d" % [light_supports, signal_supports])
         quit(1)
         return
 

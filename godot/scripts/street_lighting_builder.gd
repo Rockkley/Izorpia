@@ -66,7 +66,9 @@ func _set_loading_progress(message: String, progress: float) -> void:
 
 
 func _preserve_lod_critical_mesh(instance: MeshInstance3D, group_name: String) -> void:
-    context.preserve_lod_critical_mesh(instance, group_name)
+    # Poles, braces and signal housings are static. Keep their semantic group
+    # but allow chunk-local material batching; only lenses and PointLights stay live.
+    instance.add_to_group(group_name)
 
 
 func get_tree() -> SceneTree:

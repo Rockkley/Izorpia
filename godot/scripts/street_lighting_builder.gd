@@ -85,17 +85,22 @@ func build_street_lamps(chunk_coordinates: Vector2i = Vector2i(2147483647, 21474
     glass.emission_energy_multiplier = 1.35
     lamp_glow_material = glass
 
-    var lamp_specs: Array[Dictionary] = WorldGenerationPlan.street_lamp_specs(
+    var all_lamp_specs: Array[Dictionary] = WorldGenerationPlan.street_lamp_specs(
         WorldGenerationPlan.CITY_LANES, WorldGenerationPlan.LOT_CENTERS
     )
+    var lamp_specs: Array[Dictionary] = []
+    for spec_value in all_lamp_specs:
+        var spec: Dictionary = spec_value
+        var position: Vector2 = spec["position"]
+        if chunk_coordinates != Vector2i(2147483647, 2147483647) and WorldGenerationPlan.chunk_coordinates(Vector3(position.x, 0.0, position.y)) != chunk_coordinates:
+            continue
+        lamp_specs.append(spec)
 
     for i in lamp_specs.size():
         var spec: Dictionary = lamp_specs[i]
         var p: Vector2 = spec["position"]
-        if chunk_coordinates != Vector2i(2147483647, 2147483647) and WorldGenerationPlan.chunk_coordinates(Vector3(p.x, 0.0, p.y)) != chunk_coordinates:
-            continue
         var post := Node3D.new()
-        post.name = "DetailedStreetLamp_%02d" % i
+        post.name = "DetailedStreetLamp_%02d_%d_%d" % [i, chunk_coordinates.x, chunk_coordinates.y]
         post.add_to_group("world_streamable_root")
         post.position = Vector3(p.x, 0.0, p.y)
         post.rotation.y = float(spec["yaw"])

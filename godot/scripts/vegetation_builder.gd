@@ -108,3 +108,20 @@ func build() -> void:
         if (i + 1) % 3 == 0 or i == positions.size() - 1:
             _set_loading_progress("Посадка деревьев...", 0.50 + 0.10 * float(i + 1) / float(positions.size()))
             await get_tree().process_frame
+
+
+
+func build_chunk(coordinates: Vector2i) -> int:
+    var positions := WorldGenerationPlan.tree_positions(
+        WorldGenerationPlan.CITY_LIMIT, WorldGenerationPlan.LOT_CENTERS
+    )
+    var generated := 0
+    for index in range(positions.size()):
+        var position: Vector2 = positions[index]
+        if WorldGenerationPlan.chunk_coordinates(Vector3(position.x, 0.0, position.y)) != coordinates:
+            continue
+        create_tree_model(context.world_root, Vector3(position.x, 0.0, position.y), index)
+        generated += 1
+        if generated % 12 == 0:
+            await context.get_scene_tree().process_frame
+    return generated

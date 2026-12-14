@@ -227,7 +227,7 @@ func _chunk_distance_to_player(group: Dictionary) -> float:
     return Vector2(dx, dz).length()
 
 
-func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true) -> void:
+func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = true, output_parent: Node3D = null) -> void:
     var builder := SurfaceTool.new()
     builder.begin(Mesh.PRIMITIVE_TRIANGLES)
     var material: Material = group["material"]
@@ -278,9 +278,56 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
     batch.lod_bias = 1.25
     batch.set_meta("static_shadow_batch", true)
-    add_child(batch)
+    if output_parent != null:
+        output_parent.add_child(batch)
+    else:
+        add_child(batch)
     static_batch_count += 1
     static_shadow_batch_count += 1
+
+
+
+func combine_chunk(chunk_root: Node3D) -> int:
+    if chunk_root == null or not is_instance_valid(chunk_root):
+        return 0
+    var groups: Dictionary = {}
+    var processed_meshes := 0
+    var total_meshes := _registered_meshes.size()
+    for instance in _registered_meshes:
+        if not is_instance_valid(instance) or instance.mesh == null:
+            continue
+        if instance.has_meta("preserve_runtime") and bool(instance.get_meta("preserve_runtime")):
+            continue
+        var material: Material = instance.material_override
+        if material == null:
+            continue
+        var key := str(material.get_instance_id())
+        if not groups.has(key):
+            groups[key] = {
+                "instances": [],
+                "origin": Vector3.ZERO,
+                "material": material
+            }
+        var group: Dictionary = groups[key]
+        var instances: Array = group["instances"]
+        instances.append(instance)
+        group["instances"] = instances
+        processed_meshes += 1
+        if processed_meshes % 1024 == 0:
+            await get_tree().process_frame
+
+    _registered_meshes.clear()
+    merge_total_groups += groups.size()
+    var completed := 0
+    for key_value in groups.keys():
+        var key := String(key_value)
+        var generate_lod := lod_generated_meshes < INITIAL_LOD_BUDGET
+        _merge_static_group(key, groups[key], generate_lod, chunk_root)
+        completed += 1
+        if completed % 8 == 0:
+            await get_tree().process_frame
+    initial_batch_count = static_batch_count
+    return completed
 
 
 func release_temporary_resources() -> void:

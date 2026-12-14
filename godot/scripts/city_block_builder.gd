@@ -45,3 +45,40 @@ func _build_landmark(builder_name: String, center: Vector2) -> void:
     var builder: Callable = landmark_builders.get(builder_name, Callable())
     if builder.is_valid():
         builder.call(center)
+
+
+
+func build_chunk(coordinates: Vector2i) -> int:
+    var blocks := WorldGenerationPlan.city_block_specs(WorldGenerationPlan.LOT_CENTERS)
+    var generated := 0
+    for block in blocks:
+        var center: Vector2 = block["center"]
+        if WorldGenerationPlan.chunk_coordinates(Vector3(center.x, 0.0, center.y)) != coordinates:
+            continue
+        match String(block["special"]):
+            "church":
+                _build_landmark("church", center)
+            "market":
+                _build_landmark("market", center)
+            "hospital":
+                _build_landmark("hospital", center)
+            "parking":
+                _build_landmark("parking", center)
+            "park_exclusion":
+                pass
+            _:
+                for house_spec in block["houses"]:
+                    building_factory.add_city_house(
+                        house_spec["position"], int(house_spec["index"])
+                    )
+                    generated += 1
+        generated += 1
+        context.set_loading_progress(
+            "Загрузка квартала %d:%d..." % [coordinates.x, coordinates.y],
+            0.08 + 0.22 * float(int(block["block_index"]) + 1) / float(blocks.size())
+        )
+        await context.get_scene_tree().process_frame
+    if WorldGenerationPlan.chunk_coordinates(Vector3(54.0, 0.0, 54.0)) == coordinates:
+        _build_landmark("park", Vector2(54.0, 54.0))
+        generated += 1
+    return generated

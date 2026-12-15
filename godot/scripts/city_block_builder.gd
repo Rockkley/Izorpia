@@ -19,13 +19,13 @@ func build() -> void:
         var center: Vector2 = block["center"]
         match String(block["special"]):
             "church":
-                _build_landmark("church", center)
+                await _build_landmark("church", center)
             "market":
-                _build_landmark("market", center)
+                await _build_landmark("market", center)
             "hospital":
-                _build_landmark("hospital", center)
+                await _build_landmark("hospital", center)
             "parking":
-                _build_landmark("parking", center)
+                await _build_landmark("parking", center)
             "park_exclusion":
                 pass
             _:
@@ -33,12 +33,13 @@ func build() -> void:
                     var house_position: Vector2 = house_spec["position"]
                     var house_index: int = int(house_spec["index"])
                     building_factory.add_city_house(house_position, house_index)
+                    await context.world_root.get_tree().process_frame
         context.set_loading_progress(
             "Застройка города и общественных зон...",
             0.16 + 0.34 * float(int(block["block_index"]) + 1) / float(block_count)
         )
         await context.world_root.get_tree().process_frame
-    _build_landmark("park", Vector2(54.0, 54.0))
+    await _build_landmark("park", Vector2(54.0, 54.0))
 
 
 func build_region(bounds: AABB) -> void:
@@ -54,13 +55,13 @@ func build_region(bounds: AABB) -> void:
         block_count += 1
         match String(block["special"]):
             "church":
-                _build_landmark("church", center)
+                await _build_landmark("church", center)
             "market":
-                _build_landmark("market", center)
+                await _build_landmark("market", center)
             "hospital":
-                _build_landmark("hospital", center)
+                await _build_landmark("hospital", center)
             "parking":
-                _build_landmark("parking", center)
+                await _build_landmark("parking", center)
             "park_exclusion":
                 pass
             _:
@@ -68,10 +69,10 @@ func build_region(bounds: AABB) -> void:
                     var house_position: Vector2 = house_spec["position"]
                     var house_index: int = int(house_spec["index"])
                     building_factory.add_city_house(house_position, house_index)
-        if block_count % 2 == 0:
-            await context.world_root.get_tree().process_frame
+                    await context.world_root.get_tree().process_frame
+        await context.world_root.get_tree().process_frame
     if _contains_xz(bounds, Vector2(54.0, 54.0)):
-        _build_landmark("park", Vector2(54.0, 54.0))
+        await _build_landmark("park", Vector2(54.0, 54.0))
 
 
 func _contains_xz(bounds: AABB, position: Vector2) -> bool:
@@ -83,4 +84,4 @@ func _contains_xz(bounds: AABB, position: Vector2) -> bool:
 func _build_landmark(builder_name: String, center: Vector2) -> void:
     var builder: Callable = landmark_builders.get(builder_name, Callable())
     if builder.is_valid():
-        builder.call(center)
+        await builder.call(center)

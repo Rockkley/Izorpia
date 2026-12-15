@@ -82,7 +82,7 @@ func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> 
         instances.append(instance)
         group["instances"] = instances
         processed += 1
-        if processed % 512 == 0:
+        if processed % 128 == 0:
             await get_tree().process_frame
     _registered_meshes.clear()
 
@@ -90,7 +90,7 @@ func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> 
     keys.sort()
     for key_value in keys:
         var allow_lod := generate_lod and lod_generated_meshes < INITIAL_LOD_BUDGET
-        _merge_static_group(String(key_value), groups[key_value], allow_lod, target_root)
+        await _merge_static_group(String(key_value), groups[key_value], allow_lod, target_root)
     merge_total_groups += keys.size()
     return keys.size()
 
@@ -131,7 +131,7 @@ func combine_initial() -> Dictionary:
         instances.append(instance)
         group["instances"] = instances
         processed_meshes += 1
-        if processed_meshes % 1024 == 0:
+        if processed_meshes % 128 == 0:
             await get_tree().process_frame
 
     _registered_meshes.clear()
@@ -155,9 +155,9 @@ func combine_initial() -> Dictionary:
         var group: Dictionary = groups[group_key]
         if float(entry["distance"]) <= INITIAL_RADIUS:
             var generate_initial_lod := lod_generated_meshes < INITIAL_LOD_BUDGET
-            _merge_static_group(group_key, group, generate_initial_lod)
+            await _merge_static_group(group_key, group, generate_initial_lod)
             initial_group_count += 1
-            if initial_group_count % 8 == 0:
+            if initial_group_count % 2 == 0:
                 progress_requested.emit("Подготовка ближайших кварталов...", 0.95)
                 await get_tree().process_frame
         else:
@@ -197,10 +197,9 @@ func finish_remaining(remaining_groups: Dictionary) -> void:
     var completed := 0
     for entry in sorted_groups:
         var group_key := String(entry["key"])
-        _merge_static_group(group_key, remaining_groups[group_key], false)
+        await _merge_static_group(group_key, remaining_groups[group_key], false)
         completed += 1
-        if completed % 2 == 0:
-            await get_tree().process_frame
+        await get_tree().process_frame
 
     merge_complete = true
     var elapsed := float(Time.get_ticks_usec() - merge_started_usec) / 1000000.0
@@ -294,6 +293,8 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     var inverse_origin := Transform3D(Basis(), origin).affine_inverse()
     var source_instances: Array = group["instances"]
     var merged_source_groups: Dictionary = {}
+    var appended_instances := 0
+    var merge_slice_started_usec := Time.get_ticks_usec()
 
     for instance in source_instances:
         if not is_instance_valid(instance) or instance.mesh == null:
@@ -308,16 +309,49 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
         for surface_index in source_mesh.get_surface_count():
             builder.append_from(source_mesh, surface_index, local_transform)
         instance.queue_free()
+        appended_instances += 1
+        if appended_instances % 48 == 0:
+            var slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
+            if slice_ms >= 8.0:
+                diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICE", {
+                    "group": key,
+                    "source_meshes": 48,
+                    "slice_ms": slice_ms
+                })
+            merge_slice_started_usec = Time.get_ticks_usec()
+            await get_tree().process_frame
 
+    if appended_instances >= 24:
+        var final_slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
+        if final_slice_ms >= 8.0:
+            diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICE", {
+                "group": key,
+                "source_meshes": appended_instances % 48,
+                "slice_ms": final_slice_ms
+            })
+        await get_tree().process_frame
+    var commit_started_usec := Time.get_ticks_usec()
     var merged_mesh := builder.commit()
+    var commit_ms := float(Time.get_ticks_usec() - commit_started_usec) / 1000.0
     if merged_mesh == null or merged_mesh.get_surface_count() == 0:
         return
     # LOD simplification can collapse small facade UV islands and roof features.
     # Preserve residential batches at full detail; other world batches still use LOD.
     var has_house_geometry: bool = merged_source_groups.has("house_geometry")
     var should_generate_lod: bool = generate_lod and not has_house_geometry
+    var lod_started_usec := Time.get_ticks_usec()
     var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if should_generate_lod else merged_mesh
+    var lod_ms := float(Time.get_ticks_usec() - lod_started_usec) / 1000.0
     var generated_lod: bool = should_generate_lod and optimized_mesh != merged_mesh
+    if commit_ms >= 8.0 or lod_ms >= 8.0:
+        diagnostic_event_requested.emit("STATIC_MERGE_EXPENSIVE_OPERATION", {
+            "group": key,
+            "source_meshes": source_instances.size(),
+            "triangles": _mesh_triangle_count(merged_mesh),
+            "surface_tool_commit_ms": commit_ms,
+            "lod_generation_ms": lod_ms,
+            "lod_generated": generated_lod
+        })
     var batch := MeshInstance3D.new()
     batch.name = "StaticMergedBatch_%s" % key
     batch.mesh = optimized_mesh

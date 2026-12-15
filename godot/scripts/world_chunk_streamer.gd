@@ -635,9 +635,11 @@ func _unload_chunk(key: String, record: Dictionary) -> void:
         return
     if is_instance_valid(day_night_cycle):
         day_night_cycle.unregister_streamed_root(root)
-    _queue_chunk_root_for_free(root)
+    # Remove the root from the loaded count before reserving it as a deferred
+    # free, so the same object occupies exactly one resident slot.
     record["loaded_root"] = null
     _chunks[key] = record
+    _queue_chunk_root_for_free(root)
 
 
 func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
@@ -680,6 +682,10 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
             continue
         selected_count += 1
         if loaded or scheduled_loads >= load_limit:
+            continue
+        # Cached PackedScenes are resident allocations too. Count them against
+        # the same budget as newly generated roots and deferred frees.
+        if _get_resident_reservation_count() >= resident_limit:
             continue
 
         if String(record.get("path", "")).is_empty():

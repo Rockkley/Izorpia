@@ -294,6 +294,16 @@ The procedural city is still generated and statically batched in full once at st
 - Flashlight regression assertions and diagnostics resolve asphalt through the preserved `surface_road` group. This verifies the actual merged/chunked mesh and its world-light layer, rather than relying on a source segment name removed during batching.
 
 
+# Runtime resident-memory cap — 2026-12-15
+
+- Android enters through `build_dynamic_world`: it registers metadata for 36 spatial cells and creates cell geometry on demand. The complete generated city is not constructed before streaming starts.
+- Production streaming now has a hard budget of 16 resident-or-reserved chunk slots. The reservation includes loaded roots, queued generations, the currently generating cell and roots waiting for end-of-frame deletion.
+- Eligible cells are ranked by horizontal distance to the player. The player safety zone and camera-frustum cells share the same fixed budget; cells outside the selected set are unloaded. Existing unload hysteresis is retained.
+- A cache-write failure no longer makes a chunk permanently resident. The root is released after it leaves the selected set and is regenerated from its deterministic spatial seed when requested again. Unreadable cache files are discarded before regeneration.
+- Headless CI retains its explicit full-city override for legacy whole-world assertions. Android does not enable it. A dedicated smoke probe disables the override, makes all cells eligible and verifies the 16-cell limit, then restores the headless test state.
+- Diagnostics record loaded, reserved, pending-unload, peak-reserved and uncached resident chunk counts alongside frame-time and memory samples.
+- This limit applies to generated chunk scenes, not to every byte of process RAM. Shared textures, shaders, terrain and the lightweight distant-city panorama remain global resources. Device profiling is still required to quantify handset RAM and frame pacing.
+
 ## 2026-12-13 — World-generation extraction
 
 - Extracted deterministic spatial plans for city blocks, contiguous house indices, tree positions, streetlamp placements, road segments and coordinate-based seeds.

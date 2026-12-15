@@ -1408,6 +1408,13 @@ func _run() -> void:
         push_error("Runtime diagnostics log is missing session or startup markers.")
         quit(1)
         return
+    logger.call("_process", 1.0)
+    var sampled_log: String = String(logger.call("get_log_text"))
+    for memory_key in ["resident_chunks", "resident_chunk_limit", "resident_reserved_chunks", "pending_unload_chunks", "peak_resident_reserved_chunks", "uncached_resident_chunks"]:
+        if not sampled_log.contains("\"" + memory_key + "\""):
+            push_error("Runtime diagnostics are missing streaming-memory metric: " + memory_key)
+            quit(1)
+            return
     var diagnostics_snapshot: Dictionary = world.call("get_diagnostics_snapshot")
     for required_key in [
         "fps", "frame_process_ms", "draw_calls", "render_objects",
@@ -1692,6 +1699,73 @@ func _run() -> void:
         quit(1)
         return
 
+    var resident_probe: Dictionary = await streamer.debug_resident_budget_probe()
+    if not bool(resident_probe.get("valid", false)) \
+            or not bool(resident_probe.get("all_chunks_were_eligible", false)) \
+            or int(resident_probe.get("limited_loaded_chunks", 0)) > int(resident_probe.get("resident_limit", 0)) \
+            or int(resident_probe.get("limited_reserved_chunks", 0)) > int(resident_probe.get("resident_limit", 0)) \
+            or int(resident_probe.get("restored_loaded_chunks", 0)) != int(resident_probe.get("total_chunks", 0)):
+        push_error("The runtime resident budget did not cap all eligible cells or restore the headless full-world test: " + str(resident_probe))
+        quit(1)
+        return
+
+    # A cache-write failure must never pin its chunk in RAM permanently.
+    var fallback_probe_key := "__failed_cache_eviction_probe__"
+    var fallback_probe_root := Node3D.new()
+    fallback_probe_root.name = "FailedCacheEvictionProbe"
+    streamer.add_child(fallback_probe_root)
+    var fallback_probe_record := {
+        "path": "",
+        "loaded_root": fallback_probe_root,
+        "fallback": true
+    }
+    streamed_chunk_records[fallback_probe_key] = fallback_probe_record
+    streamer.call("_unload_chunk", fallback_probe_key, fallback_probe_record)
+    await process_frame
+    var fallback_probe_released := not is_instance_valid(fallback_probe_root)
+    streamed_chunk_records.erase(fallback_probe_key)
+    if not fallback_probe_released:
+        push_error("A chunk with a failed cache write was kept resident instead of being regenerated on demand.")
+        quit(1)
+        return
+
+    # An unreadable PackedScene cache must be invalidated for deterministic regeneration.
+    var invalid_cache_path := WorldChunkBuilder.CACHE_DIRECTORY + "/streaming_cache_probe.scn"
+    var cache_directory_error := DirAccess.make_dir_recursive_absolute(
+        ProjectSettings.globalize_path(WorldChunkBuilder.CACHE_DIRECTORY)
+    )
+    var invalid_cache_file := FileAccess.open(invalid_cache_path, FileAccess.WRITE)
+    if cache_directory_error != OK and cache_directory_error != ERR_ALREADY_EXISTS:
+        push_error("Could not prepare the invalid-cache regression probe.")
+        quit(1)
+        return
+    if invalid_cache_file == null:
+        push_error("Could not create the invalid-cache regression probe.")
+        quit(1)
+        return
+    invalid_cache_file.store_string("not-a-packed-scene")
+    invalid_cache_file.close()
+    var invalid_cache_record := {
+        "path": invalid_cache_path,
+        "loaded_root": null,
+        "fallback": false,
+        "coordinates": Vector2i.ZERO
+    }
+    var invalid_cache_key := "__invalid_cache_regeneration_probe__"
+    streamed_chunk_records[invalid_cache_key] = invalid_cache_record
+    var invalid_cache_loaded: bool = streamer.call("_load_chunk", invalid_cache_key, invalid_cache_record)
+    var invalid_cache_rebuilt: Dictionary = streamed_chunk_records[invalid_cache_key]
+    var invalid_cache_discarded := (
+        not invalid_cache_loaded
+        and String(invalid_cache_rebuilt.get("path", "")).is_empty()
+        and not FileAccess.file_exists(invalid_cache_path)
+    )
+    streamed_chunk_records.erase(invalid_cache_key)
+    if not invalid_cache_discarded:
+        push_error("An unreadable chunk cache was not invalidated for deterministic regeneration.")
+        quit(1)
+        return
+
     var radius_probe: Dictionary = streamer.debug_visibility_radius_probe()
     if not bool(radius_probe.get("valid", false)) \
             or not bool(radius_probe.get("exactly_at_limit", false)) \
@@ -1703,6 +1777,10 @@ func _run() -> void:
         return
     if int(radius_probe.get("startup_budget", 0)) != 1 or int(radius_probe.get("tick_budget", 0)) != 1:
         push_error("Initial and incremental chunk generation must be bounded to one cell per scheduling step.")
+        quit(1)
+        return
+    if int(resident_probe.get("resident_limit", 0)) >= int(resident_probe.get("total_chunks", 0)):
+        push_error("The production resident limit must stay strictly below the complete city size.")
         quit(1)
         return
 

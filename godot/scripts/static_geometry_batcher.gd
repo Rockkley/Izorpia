@@ -7,6 +7,7 @@ signal diagnostic_event_requested(event_name: String, data: Dictionary)
 const CHUNK_SIZE := 72.0
 const INITIAL_RADIUS := 78.0
 const INITIAL_LOD_BUDGET := 96
+const MERGE_SOURCE_MESHES_PER_SLICE := 16
 
 var player: PlayerController
 var static_batch_count := 0
@@ -310,23 +311,23 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
             builder.append_from(source_mesh, surface_index, local_transform)
         instance.queue_free()
         appended_instances += 1
-        if appended_instances % 48 == 0:
+        if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE == 0:
             var slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
             if slice_ms >= 8.0:
                 diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICE", {
                     "group": key,
-                    "source_meshes": 48,
+                    "source_meshes": MERGE_SOURCE_MESHES_PER_SLICE,
                     "slice_ms": slice_ms
                 })
             merge_slice_started_usec = Time.get_ticks_usec()
             await get_tree().process_frame
 
-    if appended_instances >= 24:
+    if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE > 0:
         var final_slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
         if final_slice_ms >= 8.0:
             diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICE", {
                 "group": key,
-                "source_meshes": appended_instances % 48,
+                "source_meshes": appended_instances % MERGE_SOURCE_MESHES_PER_SLICE,
                 "slice_ms": final_slice_ms
             })
         await get_tree().process_frame

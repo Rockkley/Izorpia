@@ -393,6 +393,39 @@ func _run() -> void:
         quit(1)
         return
 
+    # A lamp at the outer edge of its player fade must not jump straight into
+    # the distant camera mode, even while the camera is aimed directly at it.
+    var edge_probe_camera_transform: Transform3D = test_camera.global_transform
+    test_camera.global_position = lamp_for_test.global_position + Vector3(0.0, 5.0, 8.0)
+    test_camera.look_at(lamp_for_test.global_position, Vector3.UP)
+    var edge_probe_player_position := test_player_position
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 11.8
+    edge_probe_player_position.z = lamp_for_test.global_position.z
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
+    if edge_probe_modes.has(lamp_for_test.get_instance_id()) or lamp_for_test.light_energy > 0.01:
+        push_error("A player-near streetlamp was reclassified as a 68% camera light at the end of its 6–12 m fade.")
+        quit(1)
+        return
+
+    # Beyond the local zone, the same source must fade smoothly into camera mode.
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 18.0
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    edge_probe_modes = day_night_cycle.get("_active_lamp_ids")
+    var expected_camera_fade := float(day_night_cycle.call("_camera_lamp_fade", 18.0))
+    if String(edge_probe_modes.get(lamp_for_test.get_instance_id(), "")) != "camera" \
+            or lamp_for_test.light_energy <= 0.01 \
+            or absf(expected_camera_fade - 0.34) > 0.01:
+        push_error("A camera-visible streetlamp did not use the smooth 12–24 m admission fade.")
+        quit(1)
+        return
+
+    world.get_node("Player").global_position = test_player_position
+    test_camera.global_transform = edge_probe_camera_transform
+    day_night_cycle.update_visual_state(0.0)
+
     # With the player outside the city but the camera aimed at a distant fixture,
     # at least one visible streetlamp should illuminate its own local area.
     var saved_player_position: Vector3 = world.get_node("Player").global_position

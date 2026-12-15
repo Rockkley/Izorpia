@@ -16,6 +16,7 @@ const STREET_LAMP_FULL_INTENSITY_RADIUS := 6.0
 const STREET_LAMP_VIEW_RADIUS := 72.0
 const STREET_LAMP_VIEW_HYSTERESIS_RADIUS := 4.0
 const STREET_LAMP_VIEW_INTENSITY := 0.68
+const STREET_LAMP_VIEW_FADE_DISTANCE := 24.0
 const STREET_LAMP_GLOW_BOUNDS_RADIUS := 112.0
 # Allocate the complete, known world Omni budget instead of globally turning
 # most nearby street lamps off. The player contributes two SpotLights separately.
@@ -104,6 +105,14 @@ func _lamp_screen_score(lamp: OmniLight3D) -> float:
     return distance + (1.0 - facing) * 18.0 + player_distance * 0.08
 
 
+func _camera_lamp_fade(player_distance: float) -> float:
+    return STREET_LAMP_VIEW_INTENSITY * smoothstep(
+        STREET_LAMP_DEACTIVATE_RADIUS,
+        STREET_LAMP_VIEW_FADE_DISTANCE,
+        player_distance
+    )
+
+
 func _create_lamp_bulb_glow_batch() -> void:
     if is_instance_valid(_lamp_bulb_glow_instance):
         return
@@ -185,7 +194,7 @@ func _update_lamp_bulb_glows(selected_lamp_ids: Dictionary, night_amount: float)
             var fade := (
                 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
                 if activation_mode == "player"
-                else STREET_LAMP_VIEW_INTENSITY
+                else _camera_lamp_fade(distance)
             )
             var local_bulb_position := lamp.global_position - _lamp_bulb_glow_instance.global_position
             var instance_transform := Transform3D(
@@ -221,23 +230,28 @@ func _update_local_lights() -> void:
             lamp.global_position.x - _player.global_position.x,
             lamp.global_position.z - _player.global_position.z
         ).length()
-        var was_active := _active_lamp_ids.has(instance_id)
-        var player_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_active else STREET_LAMP_ACTIVATE_RADIUS
+        var previous_mode := String(_active_lamp_ids.get(instance_id, ""))
+        var was_player_active := previous_mode == "player"
+        var was_active := not previous_mode.is_empty()
+        var player_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_player_active else STREET_LAMP_ACTIVATE_RADIUS
 
-        if player_distance <= player_radius:
-            var player_fade := 1.0 - smoothstep(
-                STREET_LAMP_FULL_INTENSITY_RADIUS,
-                STREET_LAMP_DEACTIVATE_RADIUS,
-                player_distance
-            )
-            if player_fade > 0.012:
-                # Player-near fixtures always outrank distant camera-visible bulbs.
-                ranked.append({
-                    "light": lamp,
-                    "score": player_distance,
-                    "mode": "player"
-                })
-                continue
+        if player_distance <= STREET_LAMP_DEACTIVATE_RADIUS:
+            if player_distance <= player_radius:
+                var player_fade := 1.0 - smoothstep(
+                    STREET_LAMP_FULL_INTENSITY_RADIUS,
+                    STREET_LAMP_DEACTIVATE_RADIUS,
+                    player_distance
+                )
+                if player_fade > 0.012:
+                    # Player-near fixtures always outrank distant camera-visible bulbs.
+                    ranked.append({
+                        "light": lamp,
+                        "score": player_distance,
+                        "mode": "player"
+                    })
+            # Do not let a near lamp jump into the distant camera mode when
+            # its local 6–12 m fade reaches zero.
+            continue
 
         if not is_instance_valid(_camera):
             continue
@@ -247,7 +261,8 @@ func _update_local_lights() -> void:
             view_radius += STREET_LAMP_VIEW_HYSTERESIS_RADIUS
         view_radius = minf(view_radius, _camera.far)
         var screen_score := _lamp_screen_score(lamp)
-        if camera_distance <= view_radius and is_finite(screen_score):
+        var camera_fade := _camera_lamp_fade(player_distance)
+        if camera_distance <= view_radius and is_finite(screen_score) and camera_fade > 0.012:
             ranked.append({
                 "light": lamp,
                 "score": 1000.0 + screen_score,
@@ -277,7 +292,7 @@ func _update_local_lights() -> void:
         if activation_mode == "player":
             fade = 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
         elif activation_mode == "camera":
-            fade = STREET_LAMP_VIEW_INTENSITY
+            fade = _camera_lamp_fade(distance)
         var energy := 2.35 * night * fade
         # Only the bounded selected set is visible to the Mobile renderer.
         # Camera-visible bulbs keep a subdued emission; near bulbs retain their

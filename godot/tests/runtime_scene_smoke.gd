@@ -451,7 +451,13 @@ func _run() -> void:
         quit(1)
         return
 
-    world.get_node("Player").global_position = Vector3(1000.0, saved_player_position.y, 1000.0)
+    # Keep the lamp inside the player-relative MultiMesh cull bounds while
+    # preserving a distant camera-to-lamp view.
+    world.get_node("Player").global_position = Vector3(
+        far_lamp_probe.global_position.x,
+        saved_player_position.y,
+        far_lamp_probe.global_position.z + 40.0
+    )
     test_camera.global_position = far_lamp_probe.global_position + Vector3(0.0, 30.0, 40.0)
     test_camera.look_at(far_lamp_probe.global_position, Vector3.UP)
     day_night_cycle.update_visual_state(0.0)
@@ -476,7 +482,13 @@ func _run() -> void:
         push_error("The camera-visible lamp bulbs do not match the selected distant light sources.")
         quit(1)
         return
+    var glow_bounds: AABB = nearby_bulb_glow.multimesh.custom_aabb
     for far_glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
+        var far_glow_transform := nearby_bulb_glow.multimesh.get_instance_transform(far_glow_index)
+        if not glow_bounds.has_point(far_glow_transform.origin):
+            push_error("A camera-visible bulb glow lies outside the player-relative MultiMesh cull bounds.")
+            quit(1)
+            return
         var far_glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(far_glow_index)
         if far_glow_data.a <= 0.01:
             push_error("A selected camera-visible streetlamp has no visible bulb emission.")

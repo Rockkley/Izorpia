@@ -8,6 +8,7 @@ const CHUNK_SIZE := 72.0
 const INITIAL_RADIUS := 78.0
 const INITIAL_LOD_BUDGET := 96
 const MERGE_SOURCE_MESHES_PER_SLICE := 16
+const MAX_SOURCE_MESHES_PER_BATCH := 64
 
 var player: PlayerController
 var static_batch_count := 0
@@ -36,6 +37,28 @@ func register_mesh(instance: MeshInstance3D) -> void:
 
 func get_registered_mesh_count() -> int:
     return _registered_meshes.size()
+
+
+func _split_static_group(group: Dictionary) -> Array[Dictionary]:
+    var source_instances: Array = group.get("instances", [])
+    var batches: Array[Dictionary] = []
+    if source_instances.size() <= MAX_SOURCE_MESHES_PER_BATCH:
+        batches.append(group)
+        return batches
+
+    var start := 0
+    while start < source_instances.size():
+        var batch_instances: Array = []
+        var end := mini(start + MAX_SOURCE_MESHES_PER_BATCH, source_instances.size())
+        for index in range(start, end):
+            batch_instances.append(source_instances[index])
+        batches.append({
+            "instances": batch_instances,
+            "origin": group["origin"],
+            "material": group["material"]
+        })
+        start = end
+    return batches
 
 
 func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> int:
@@ -90,8 +113,12 @@ func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> 
     var keys: Array = groups.keys()
     keys.sort()
     for key_value in keys:
-        var allow_lod := generate_lod and lod_generated_meshes < INITIAL_LOD_BUDGET
-        await _merge_static_group(String(key_value), groups[key_value], allow_lod, target_root)
+        var group_key := String(key_value)
+        var source_batches := _split_static_group(groups[key_value])
+        for batch_index in range(source_batches.size()):
+            var allow_lod := generate_lod and lod_generated_meshes < INITIAL_LOD_BUDGET
+            var batch_key := group_key if source_batches.size() == 1 else "%s:%02d" % [group_key, batch_index]
+            await _merge_static_group(batch_key, source_batches[batch_index], allow_lod, target_root)
     merge_total_groups += keys.size()
     return keys.size()
 
@@ -155,8 +182,11 @@ func combine_initial() -> Dictionary:
         var group_key := String(entry["key"])
         var group: Dictionary = groups[group_key]
         if float(entry["distance"]) <= INITIAL_RADIUS:
-            var generate_initial_lod := lod_generated_meshes < INITIAL_LOD_BUDGET
-            await _merge_static_group(group_key, group, generate_initial_lod)
+            var source_batches := _split_static_group(group)
+            for batch_index in range(source_batches.size()):
+                var generate_initial_lod := lod_generated_meshes < INITIAL_LOD_BUDGET
+                var batch_key := group_key if source_batches.size() == 1 else "%s:%02d" % [group_key, batch_index]
+                await _merge_static_group(batch_key, source_batches[batch_index], generate_initial_lod)
             initial_group_count += 1
             if initial_group_count % 2 == 0:
                 progress_requested.emit("Подготовка ближайших кварталов...", 0.95)
@@ -198,7 +228,10 @@ func finish_remaining(remaining_groups: Dictionary) -> void:
     var completed := 0
     for entry in sorted_groups:
         var group_key := String(entry["key"])
-        await _merge_static_group(group_key, remaining_groups[group_key], false)
+        var source_batches := _split_static_group(remaining_groups[group_key])
+        for batch_index in range(source_batches.size()):
+            var batch_key := group_key if source_batches.size() == 1 else "%s:%02d" % [group_key, batch_index]
+            await _merge_static_group(batch_key, source_batches[batch_index], false)
         completed += 1
         await get_tree().process_frame
 

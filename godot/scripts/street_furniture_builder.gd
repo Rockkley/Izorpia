@@ -283,14 +283,14 @@ func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: 
     return false
 
 func build() -> void:
-    _build_park_props()
-    _make_residential_frontage_props()
+    await _build_park_props()
+    await _make_residential_frontage_props()
 
 
 func build_region(region_root: Node3D, bounds: AABB) -> void:
     if bounds.has_point(Vector3(54.0, 0.0, 54.0)):
-        _build_park_props()
-    _make_residential_frontage_props(region_root)
+        await _build_park_props()
+    await _make_residential_frontage_props(region_root)
 
 
 func _build_park_props() -> void:
@@ -309,6 +309,7 @@ func _build_park_props() -> void:
     for prop_position in planter_positions:
         if not _is_near_road_or_sidewalk(prop_position, 1.0):
             _make_planter(prop_position, stone, soil, leaves)
+        await get_tree().process_frame
 
     var bin_positions: Array[Vector3] = [
         Vector3(park_center.x + 2.8, 0.0, park_center.y + 8.2),
@@ -319,10 +320,12 @@ func _build_park_props() -> void:
     for prop_position in bin_positions:
         if not _is_near_road_or_sidewalk(prop_position, 1.0):
             _make_trash_bin(prop_position, metal, stone)
+        await get_tree().process_frame
 
     var board_position := Vector3(park_center.x - 8.6, 0.0, park_center.y - 8.6)
     if not _is_near_road_or_sidewalk(board_position, 1.0):
         _make_noticeboard(board_position)
+    await get_tree().process_frame
 
 
 func _make_residential_frontage_props(region_root: Node3D = null) -> void:
@@ -391,6 +394,7 @@ func _make_residential_frontage_props(region_root: Node3D = null) -> void:
             if not _footprint_near_road_or_sidewalk(rack_position, Vector2(1.60, 0.52), rotation_y, 0.12) and not _is_inside_other_house(rack_position, house, 0.25):
                 _make_bike_rack(rack_position, rotation_y, metal)
                 bike_rack_count += 1
+        await get_tree().process_frame
 
     print("STREET_FURNITURE mailboxes=%d bins=%d hydrants=%d newspapers=%d bike_racks=%d" % [
         mailbox_count, bin_count, hydrant_count, newspaper_count, bike_rack_count

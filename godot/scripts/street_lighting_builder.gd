@@ -179,7 +179,7 @@ func build_street_lamps(region: AABB = AABB()) -> void:
             _add_world_interactable(post, Vector3(0.64, 2.72, -0.34),
                 "street_lamp", "Уличный фонарь", "Фонарь исправен, стекло ещё тёплое.", light)
 
-        if (local_index + 1) % 8 == 0:
+        if local_index % 2 == 1 or local_index == lamp_specs.size() - 1:
             if region.size == Vector3.ZERO:
                 _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(local_index + 1) / float(maxi(1, lamp_specs.size())))
             await get_tree().process_frame
@@ -298,7 +298,7 @@ func build_traffic_lights(region: AABB = AABB()) -> void:
                         "phase_offset": phase_offset
                     })
                     signal_count += 1
-                    if signal_count % 8 == 0:
+                    if signal_count % 2 == 0:
                         if region.size == Vector3.ZERO:
                             _set_loading_progress("Установка светофоров...", 0.73 + 0.14 * float(signal_count) / float(maxi(1, total_signals)))
                         await get_tree().process_frame

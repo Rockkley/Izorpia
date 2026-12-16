@@ -113,14 +113,16 @@ func combine_registered_into(target_root: Node3D, generate_lod: bool = true) -> 
     var keys: Array = groups.keys()
     keys.sort()
     var slow_slice_diagnostics: Dictionary = {}
+    var expensive_operation_diagnostics: Dictionary = {}
     for key_value in keys:
         var group_key := String(key_value)
         var source_batches := _split_static_group(groups[key_value])
         for batch_index in range(source_batches.size()):
             var allow_lod := generate_lod and lod_generated_meshes < INITIAL_LOD_BUDGET
             var batch_key := group_key if source_batches.size() == 1 else "%s:%02d" % [group_key, batch_index]
-            await _merge_static_group(batch_key, source_batches[batch_index], allow_lod, target_root, slow_slice_diagnostics)
+            await _merge_static_group(batch_key, source_batches[batch_index], allow_lod, target_root, slow_slice_diagnostics, expensive_operation_diagnostics)
     _emit_slow_slice_diagnostics(slow_slice_diagnostics)
+    _emit_expensive_operation_diagnostics(expensive_operation_diagnostics)
     merge_total_groups += keys.size()
     return keys.size()
 
@@ -180,6 +182,7 @@ func combine_initial() -> Dictionary:
 
     var remaining_groups: Dictionary = {}
     var slow_slice_diagnostics: Dictionary = {}
+    var expensive_operation_diagnostics: Dictionary = {}
     var initial_group_count := 0
     for entry in sorted_groups:
         var group_key := String(entry["key"])
@@ -189,7 +192,7 @@ func combine_initial() -> Dictionary:
             for batch_index in range(source_batches.size()):
                 var generate_initial_lod := lod_generated_meshes < INITIAL_LOD_BUDGET
                 var batch_key := group_key if source_batches.size() == 1 else "%s:%02d" % [group_key, batch_index]
-                await _merge_static_group(batch_key, source_batches[batch_index], generate_initial_lod, null, slow_slice_diagnostics)
+                await _merge_static_group(batch_key, source_batches[batch_index], generate_initial_lod, null, slow_slice_diagnostics, expensive_operation_diagnostics)
             initial_group_count += 1
             if initial_group_count % 2 == 0:
                 progress_requested.emit("Подготовка ближайших кварталов...", 0.95)
@@ -198,6 +201,7 @@ func combine_initial() -> Dictionary:
             remaining_groups[group_key] = group
 
     _emit_slow_slice_diagnostics(slow_slice_diagnostics)
+    _emit_expensive_operation_diagnostics(expensive_operation_diagnostics)
     initial_batch_count = static_batch_count
     print("STATIC_INITIAL_READY batches=%d total_groups=%d remaining_groups=%d source_meshes=%d lod_meshes=%d lod_budget=%d" % [
         initial_batch_count, merge_total_groups, remaining_groups.size(), total_meshes,
@@ -231,16 +235,18 @@ func finish_remaining(remaining_groups: Dictionary) -> void:
 
     var completed := 0
     var slow_slice_diagnostics: Dictionary = {}
+    var expensive_operation_diagnostics: Dictionary = {}
     for entry in sorted_groups:
         var group_key := String(entry["key"])
         var source_batches := _split_static_group(remaining_groups[group_key])
         for batch_index in range(source_batches.size()):
             var batch_key := group_key if source_batches.size() == 1 else "%s:%02d" % [group_key, batch_index]
-            await _merge_static_group(batch_key, source_batches[batch_index], false, null, slow_slice_diagnostics)
+            await _merge_static_group(batch_key, source_batches[batch_index], false, null, slow_slice_diagnostics, expensive_operation_diagnostics)
         completed += 1
         await get_tree().process_frame
 
     _emit_slow_slice_diagnostics(slow_slice_diagnostics)
+    _emit_expensive_operation_diagnostics(expensive_operation_diagnostics)
     merge_complete = true
     var elapsed := float(Time.get_ticks_usec() - merge_started_usec) / 1000000.0
     print("STATIC_MERGE_COMPLETE batches=%d shadow_batches=%d lod_meshes=%d lod_levels=%d seconds=%.2f" % [
@@ -338,12 +344,30 @@ func _emit_slow_slice_diagnostics(aggregate: Dictionary) -> void:
     })
 
 
+func _emit_expensive_operation_diagnostics(aggregate: Dictionary) -> void:
+    var expensive_group_count := int(aggregate.get("expensive_group_count", 0))
+    if expensive_group_count <= 0:
+        return
+    # DiagnosticsLogger flushes synchronously. Emit once per complete merge
+    # pass/chunk rather than once for every material group.
+    diagnostic_event_requested.emit("STATIC_MERGE_EXPENSIVE_OPERATIONS", {
+        "expensive_group_count": expensive_group_count,
+        "source_meshes": int(aggregate.get("source_meshes", 0)),
+        "triangles": int(aggregate.get("triangles", 0)),
+        "surface_tool_commit_total_ms": float(aggregate.get("surface_tool_commit_total_ms", 0.0)),
+        "surface_tool_commit_max_ms": float(aggregate.get("surface_tool_commit_max_ms", 0.0)),
+        "lod_generation_total_ms": float(aggregate.get("lod_generation_total_ms", 0.0)),
+        "lod_generation_max_ms": float(aggregate.get("lod_generation_max_ms", 0.0))
+    })
+
+
 func _merge_static_group(
     key: String,
     group: Dictionary,
     generate_lod: bool,
     target_parent: Node3D,
-    slow_slice_diagnostics: Dictionary
+    slow_slice_diagnostics: Dictionary,
+    expensive_operation_diagnostics: Dictionary
 ) -> void:
     var builder := SurfaceTool.new()
     builder.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -379,8 +403,10 @@ func _merge_static_group(
                 slow_slice_count += 1
                 slow_slice_total_ms += slice_ms
                 slow_slice_max_ms = maxf(slow_slice_max_ms, slice_ms)
-            merge_slice_started_usec = Time.get_ticks_usec()
             await get_tree().process_frame
+            # Start the next slice after the yielded frame; do not count its
+            # frame wait as time spent appending source meshes.
+            merge_slice_started_usec = Time.get_ticks_usec()
 
     if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE > 0:
         var final_slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
@@ -411,14 +437,29 @@ func _merge_static_group(
     var lod_ms := float(Time.get_ticks_usec() - lod_started_usec) / 1000.0
     var generated_lod: bool = should_generate_lod and optimized_mesh != merged_mesh
     if commit_ms >= 8.0 or lod_ms >= 8.0:
-        diagnostic_event_requested.emit("STATIC_MERGE_EXPENSIVE_OPERATION", {
-            "group": key,
-            "source_meshes": source_instances.size(),
-            "triangles": _mesh_triangle_count(merged_mesh),
-            "surface_tool_commit_ms": commit_ms,
-            "lod_generation_ms": lod_ms,
-            "lod_generated": generated_lod
-        })
+        expensive_operation_diagnostics["expensive_group_count"] = int(
+            expensive_operation_diagnostics.get("expensive_group_count", 0)
+        ) + 1
+        expensive_operation_diagnostics["source_meshes"] = int(
+            expensive_operation_diagnostics.get("source_meshes", 0)
+        ) + source_instances.size()
+        expensive_operation_diagnostics["triangles"] = int(
+            expensive_operation_diagnostics.get("triangles", 0)
+        ) + _mesh_triangle_count(merged_mesh)
+        expensive_operation_diagnostics["surface_tool_commit_total_ms"] = float(
+            expensive_operation_diagnostics.get("surface_tool_commit_total_ms", 0.0)
+        ) + commit_ms
+        expensive_operation_diagnostics["surface_tool_commit_max_ms"] = maxf(
+            float(expensive_operation_diagnostics.get("surface_tool_commit_max_ms", 0.0)),
+            commit_ms
+        )
+        expensive_operation_diagnostics["lod_generation_total_ms"] = float(
+            expensive_operation_diagnostics.get("lod_generation_total_ms", 0.0)
+        ) + lod_ms
+        expensive_operation_diagnostics["lod_generation_max_ms"] = maxf(
+            float(expensive_operation_diagnostics.get("lod_generation_max_ms", 0.0)),
+            lod_ms
+        )
     var batch := MeshInstance3D.new()
     batch.name = "StaticMergedBatch_%s" % key
     batch.mesh = optimized_mesh

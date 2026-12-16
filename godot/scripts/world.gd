@@ -966,6 +966,7 @@ func _build_church(center: Vector2) -> void:
     right.rotation.z = 0.55
     _add_detailed_door(root, Vector3(0, 1.25, -6.18), 1.55, 2.42, dark, stone,
         _mat(Color("#b28e52"), 0.4, 0.6))
+    await get_tree().process_frame
     for side in [-1.0, 1.0]:
         var window_pos := Vector3(side * 3.0, 3.2, -6.15)
         _box(root, window_pos, Vector3(1.0, 1.7, 0.13), glass, "ChurchStainedGlass")
@@ -975,11 +976,13 @@ func _build_church(center: Vector2) -> void:
             Vector3(1.18, 0.12, 0.20), stone, "ChurchWindowSill")
         _box(root, window_pos + Vector3(0, 0, -0.12),
             Vector3(0.08, 1.56, 0.08), dark, "ChurchWindowMullion")
+        await get_tree().process_frame
     for side in [-1.0, 1.0]:
         _box(root, Vector3(side * 4.45, 2.7, -6.10),
             Vector3(0.34, 5.0, 0.40), stone, "ChurchFacadePilaster")
         _box(root, Vector3(side * 4.45, 5.25, -6.14),
             Vector3(0.62, 0.22, 0.52), dark, "ChurchPilasterCapital")
+        await get_tree().process_frame
     _box(root, Vector3(0, 2.65, -6.30), Vector3(2.25, 0.20, 0.36),
         stone, "ChurchDoorCanopy")
     _box(root, Vector3(0, 7.2, -3.7), Vector3(3.1, 4.0, 3.1), stone, "BellTower")
@@ -989,6 +992,7 @@ func _build_church(center: Vector2) -> void:
     tower_roof.height = 3.0
     _mesh(root, tower_roof, Vector3(0, 10.7, -3.7), roof, "BellTowerRoof")
     _box(root, Vector3(0, 12.9, -3.7), Vector3(0.22, 1.4, 0.22), dark, "ChurchCrossVertical")
+    await get_tree().process_frame
     _box(root, Vector3(0, 13.15, -3.7), Vector3(0.85, 0.20, 0.22), dark, "ChurchCrossHorizontal")
     _add_world_interactable(root, Vector3(0.0, 1.0, -7.2), "church",
         "Дверь церкви", "Дверь закрыта, но внутри слышны голоса.")
@@ -1021,6 +1025,7 @@ func _build_park(center: Vector2) -> void:
         for offset in [-15.0, 15.0]:
             _box(root, Vector3(offset, 0.12, side * 15.0), Vector3(2.0, 0.08, 22.0), path, "ParkSecondaryWalk")
             _box(root, Vector3(side * 15.0, 0.12, offset), Vector3(22.0, 0.08, 2.0), path, "ParkSecondaryWalk")
+        await get_tree().process_frame
     _box(root, Vector3(0.0, 0.20, 0.0), Vector3(11.5, 0.16, 11.5), path, "ParkCentralPlaza")
     _box(root, Vector3(0.0, 0.30, 0.0), Vector3(5.2, 0.42, 5.2), stone, "FountainBase")
     var basin := CylinderMesh.new()
@@ -1060,7 +1065,7 @@ func _build_park(center: Vector2) -> void:
                 continue
             if _is_park_flowerbed_overlap(tree_world_position, Vector2(3.0, 3.0), 0.10):
                 continue
-            _create_tree_model(root, Vector3(x, 0.0, z), tree_index)
+            await _create_tree_model(root, Vector3(x, 0.0, z), tree_index)
             tree_index += 1
     for extra_position in [
         Vector2(-8.0, -22.0), Vector2(8.0, -22.0),
@@ -1068,7 +1073,7 @@ func _build_park(center: Vector2) -> void:
         Vector2(-12.0, -23.0), Vector2(12.0, -23.0),
         Vector2(-12.0, 23.0), Vector2(12.0, 23.0)
     ]:
-        _create_tree_model(root, Vector3(extra_position.x, 0.0, extra_position.y), tree_index)
+        await _create_tree_model(root, Vector3(extra_position.x, 0.0, extra_position.y), tree_index)
         tree_index += 1
     var border_stone := _mat(Color("#888477"), 0.95)
     var flower_colors: Array[Color] = [Color("#c36e78"), Color("#e2b56c"), Color("#a6b77a"), Color("#8e9dbb")]
@@ -1087,6 +1092,9 @@ func _build_park(center: Vector2) -> void:
             flower.height = 0.18
             _mesh(bed_root, flower, Vector3(0.0, 0.70, -1.35 + float(k) * 0.45),
                 _mat(flower_colors[k % flower_colors.size()]), "ParkFlower")
+            if k % 3 == 2:
+                await get_tree().process_frame
+        await get_tree().process_frame
     var bench_wood := _mat(Color("#765238"), 0.86)
     var bench_dark_wood := _mat(Color("#503b2d"), 0.9)
     var bench_metal := _mat(Color("#394746"), 0.48, 0.55)
@@ -1096,6 +1104,7 @@ func _build_park(center: Vector2) -> void:
         for offset in [-11.0, -9.0, 9.0, 11.0]:
             _make_bench(root, Vector3(side * 10.0, 0.0, offset), PI * 0.5,
                 bench_wood, bench_dark_wood, bench_metal)
+            await get_tree().process_frame
     var playground := Node3D.new()
     playground.name = "ParkPlayground"
     playground.position = Vector3(-21.0, 0.0, -21.0)
@@ -1154,10 +1163,12 @@ func _build_hospital(center: Vector2) -> void:
         for x in [-4.7, -1.8, 1.8, 4.7]:
             _add_detailed_window(root, Vector3(x, floor_y, -5.96), 1.18, 1.10,
                 white, hospital_glass, green, -1.0, int(floor_y * 10.0 + x * 3.0))
+            await get_tree().process_frame
     for side in [-1.0, 1.0]:
         for z in [-3.4, 0.0, 3.4]:
             _add_detailed_window(root, Vector3(side * 6.98, 4.8, z), 1.05, 1.0,
                 white, hospital_glass, green, side, int(z * 10.0 + side * 4.0))
+            await get_tree().process_frame
     _box(root, Vector3(0.0, 1.25, -6.02), Vector3(2.7, 2.5, 0.18), glass, "HospitalEntranceGlass")
     _box(root, Vector3(0.0, 2.62, -6.20), Vector3(4.2, 0.22, 1.65), white, "HospitalEntranceCanopy")
     for x in [-1.8, 1.8]:
@@ -1190,6 +1201,7 @@ func _build_hospital(center: Vector2) -> void:
         _add_city_parking_bay(root, Vector3(x, 0.11, -10.0), Vector2(2.25, 5.2), parking_line)
         if i == 1 or i == 3:
             _build_parked_vehicle(root, Vector3(x, 0.0, -10.0), Color("#80918f"), i)
+        await get_tree().process_frame
     _add_world_interactable(root, Vector3(0.0, 1.0, -7.2), "hospital",
         "Больница", "У входа работает приёмное отделение.")
 
@@ -1216,6 +1228,7 @@ func _build_public_parking(center: Vector2) -> void:
             if slot % 3 != 1:
                 _build_parked_vehicle(root, Vector3(x, 0.0, z), car_colors[slot % car_colors.size()], slot)
             slot += 1
+            await get_tree().process_frame
     _box(root, Vector3(0.0, 0.06, -10.6), Vector3(9.0, 0.10, 2.6), asphalt, "ParkingEntranceApron")
     for x in [-4.1, 4.1]:
         _box(root, Vector3(x, 0.55, -10.3), Vector3(0.24, 1.1, 0.24), curb, "ParkingEntryBollard")
@@ -1305,6 +1318,7 @@ func _build_market(center: Vector2) -> void:
             var crate := _box(root, Vector3(x + item_x, 1.55, -5.78), Vector3(0.35, 0.28, 0.35), _mat(Color("#8c754c")), "ProduceCrate")
         _add_world_interactable(root, Vector3(x, 0.65, -6.85), "market_stall",
             "Прилавок", "Продавец перебирает ящики с сезонными фруктами.")
+        await get_tree().process_frame
     var collision := StaticBody3D.new()
     var shape := CollisionShape3D.new()
     var box := BoxShape3D.new()
@@ -1348,7 +1362,7 @@ func _create_wall_sconce(parent: Node3D, position: Vector3, metal: Material, glo
     building_factory._create_wall_sconce(parent, position, metal, glow_color)
 
 func _create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void:
-    vegetation_builder.create_tree_model(parent, position, variant)
+    await vegetation_builder.create_tree_model(parent, position, variant)
 
 func _make_trees() -> void:
     await vegetation_builder.build()
@@ -1458,10 +1472,10 @@ func _is_inside_other_house(position: Vector3, excluded_house: Node3D, padding: 
     return street_furniture_builder._is_inside_other_house(position, excluded_house, padding)
 
 func _make_street_furniture() -> void:
-    street_furniture_builder.build()
+    await street_furniture_builder.build()
 
 func _make_residential_frontage_props() -> void:
-    street_furniture_builder._make_residential_frontage_props()
+    await street_furniture_builder._make_residential_frontage_props()
 
 func _make_mailbox(position: Vector3, rotation_y: float, metal: Material) -> void:
     street_furniture_builder._make_mailbox(position, rotation_y, metal)
@@ -1572,20 +1586,42 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
         Callable(self, "_set_loading_progress")
     )
 
-    await city_block_builder.build_region(region)
-    await vegetation_builder.build_region(region)
-    await street_lighting_builder.build_street_lamps(region)
-    # Keep the world's public lighting reference in sync with the shared
-    # emissive material created for streamed lamp models. Day/night registration
-    # discovers every chunk material, while the reference is also used by
-    # runtime diagnostics and scene-level lighting controls.
-    lamp_glow_material = street_lighting_builder.lamp_glow_material
-    await street_lighting_builder.build_traffic_lights(region)
-    street_furniture_builder.build_region(chunk_root, region)
+    var chunk_key := WorldChunkBuilderScript.chunk_key(coordinates)
+    var chunk_generation_started_usec := Time.get_ticks_usec()
+    var stage_started_usec := chunk_generation_started_usec
+    var stage_timings_ms: Dictionary = {}
 
-    # Chunk-local batching replaces the temporary source meshes immediately;
-    # no scene-wide post-generation serialization pass is required.
+    await city_block_builder.build_region(region)
+    stage_timings_ms["city_blocks"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+
+    stage_started_usec = Time.get_ticks_usec()
+    await vegetation_builder.build_region(region)
+    stage_timings_ms["vegetation"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+
+    stage_started_usec = Time.get_ticks_usec()
+    await street_lighting_builder.build_street_lamps(region)
+    stage_timings_ms["street_lamps"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+    lamp_glow_material = street_lighting_builder.lamp_glow_material
+
+    stage_started_usec = Time.get_ticks_usec()
+    await street_lighting_builder.build_traffic_lights(region)
+    stage_timings_ms["traffic_lights"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+
+    stage_started_usec = Time.get_ticks_usec()
+    await street_furniture_builder.build_region(chunk_root, region)
+    stage_timings_ms["street_furniture"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+
+    stage_started_usec = Time.get_ticks_usec()
     await static_geometry_batcher.combine_registered_into(chunk_root, true)
+    stage_timings_ms["static_batching"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+
+    # DiagnosticsLogger flushes each event synchronously. Keep all six stage
+    # measurements, but persist them as one record per completed chunk.
+    _record_diagnostic_event("CHUNK_GENERATION_STAGES", {
+        "chunk": chunk_key,
+        "stage_elapsed_ms": stage_timings_ms,
+        "total_elapsed_ms": float(Time.get_ticks_usec() - chunk_generation_started_usec) / 1000.0
+    })
     # Source meshes are queued for deletion by the batcher. Let Godot flush
     # those deletions before packing the chunk, otherwise source and merged
     # copies can both be serialized into the cache.

@@ -329,6 +329,9 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
     var merged_source_groups: Dictionary = {}
     var appended_instances := 0
     var merge_slice_started_usec := Time.get_ticks_usec()
+    var slow_slice_count := 0
+    var slow_slice_total_ms := 0.0
+    var slow_slice_max_ms := 0.0
 
     for instance in source_instances:
         if not is_instance_valid(instance) or instance.mesh == null:
@@ -347,23 +350,26 @@ func _merge_static_group(key: String, group: Dictionary, generate_lod: bool = tr
         if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE == 0:
             var slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
             if slice_ms >= 8.0:
-                diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICE", {
-                    "group": key,
-                    "source_meshes": MERGE_SOURCE_MESHES_PER_SLICE,
-                    "slice_ms": slice_ms
-                })
+                slow_slice_count += 1
+                slow_slice_total_ms += slice_ms
+                slow_slice_max_ms = maxf(slow_slice_max_ms, slice_ms)
             merge_slice_started_usec = Time.get_ticks_usec()
             await get_tree().process_frame
 
     if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE > 0:
         var final_slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
         if final_slice_ms >= 8.0:
-            diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICE", {
-                "group": key,
-                "source_meshes": appended_instances % MERGE_SOURCE_MESHES_PER_SLICE,
-                "slice_ms": final_slice_ms
-            })
+            slow_slice_count += 1
+            slow_slice_total_ms += final_slice_ms
+            slow_slice_max_ms = maxf(slow_slice_max_ms, final_slice_ms)
         await get_tree().process_frame
+    if slow_slice_count > 0:
+        diagnostic_event_requested.emit("STATIC_MERGE_SLOW_SLICES", {
+            "group": key,
+            "slow_slice_count": slow_slice_count,
+            "slow_slice_total_ms": slow_slice_total_ms,
+            "slow_slice_max_ms": slow_slice_max_ms
+        })
     var commit_started_usec := Time.get_ticks_usec()
     var merged_mesh := builder.commit()
     var commit_ms := float(Time.get_ticks_usec() - commit_started_usec) / 1000.0

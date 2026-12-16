@@ -434,6 +434,10 @@ func _process_generation_queue() -> void:
             _load_failure_count += 1
             _chunks[key] = record
             _active_generation_key = ""
+            # A failed generation releases its resident reservation too.
+            # Re-rank immediately so another desired cell can use the slot.
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
             continue
         # The player may have crossed the load boundary while this cell was
         # being generated. Do not retain a now-irrelevant scene in memory.

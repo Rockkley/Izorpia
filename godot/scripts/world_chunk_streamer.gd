@@ -162,12 +162,18 @@ func _get_resident_reservation_count() -> int:
     return get_loaded_chunk_count() + _generation_queue.size() + active_count + _get_pending_unload_count()
 
 
+func _is_chunk_generation_retry_suppressed(record: Dictionary) -> bool:
+    return int(record.get("generation_retry_after_msec", 0)) > Time.get_ticks_msec()
+
+
 func _get_selected_chunk_keys() -> Dictionary:
     var candidates: Array[Dictionary] = []
     for key_value in _chunks.keys():
         var key := String(key_value)
         var record: Dictionary = _chunks[key]
         var loaded := is_instance_valid(record.get("loaded_root") as Node3D)
+        if not loaded and _is_chunk_generation_retry_suppressed(record):
+            continue
         if _should_load_chunk(record, loaded):
             candidates.append({
                 "key": key,
@@ -717,6 +723,8 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
         var record: Dictionary = _chunks[key]
         var root := record.get("loaded_root") as Node3D
         var loaded := is_instance_valid(root)
+        if not loaded and _is_chunk_generation_retry_suppressed(record):
+            continue
         if _should_load_chunk(record, loaded):
             desired_chunks.append({
                 "key": key,
@@ -792,6 +800,8 @@ func _has_desired_unloaded_chunks() -> bool:
         return false
     for record_value in _chunks.values():
         var record: Dictionary = record_value
+        if _is_chunk_generation_retry_suppressed(record):
+            continue
         if _should_load_chunk(record, false) and not is_instance_valid(record.get("loaded_root") as Node3D):
             return true
     return false

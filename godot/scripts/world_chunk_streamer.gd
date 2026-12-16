@@ -383,7 +383,10 @@ func _count_generated_groups(root: Node3D) -> void:
 
 
 func _queue_generated_chunk(key: String, record: Dictionary) -> void:
-    if bool(record.get("queued", false)) or not _chunk_generator.is_valid():
+    # The queue flag is cleared as soon as an item is dequeued. Keep the active
+    # key reserved too, otherwise a 0.5 s tick can enqueue the same cell again
+    # while its asynchronous generator is still yielding across frames.
+    if key == _active_generation_key or bool(record.get("queued", false)) or not _chunk_generator.is_valid():
         return
     if not _force_full_load:
         if _generation_queue.size() >= MAX_PENDING_GENERATION_CELLS:

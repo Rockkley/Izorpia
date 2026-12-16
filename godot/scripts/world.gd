@@ -1586,53 +1586,41 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
         Callable(self, "_set_loading_progress")
     )
 
-    var stage_started_usec := Time.get_ticks_usec()
+    var chunk_key := WorldChunkBuilderScript.chunk_key(coordinates)
+    var chunk_generation_started_usec := Time.get_ticks_usec()
+    var stage_started_usec := chunk_generation_started_usec
+    var stage_timings_ms: Dictionary = {}
+
     await city_block_builder.build_region(region)
-    _record_diagnostic_event("CHUNK_GENERATION_STAGE", {
-        "chunk": WorldChunkBuilderScript.chunk_key(coordinates),
-        "stage": "city_blocks",
-        "elapsed_ms": float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
-    })
+    stage_timings_ms["city_blocks"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await vegetation_builder.build_region(region)
-    _record_diagnostic_event("CHUNK_GENERATION_STAGE", {
-        "chunk": WorldChunkBuilderScript.chunk_key(coordinates),
-        "stage": "vegetation",
-        "elapsed_ms": float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
-    })
+    stage_timings_ms["vegetation"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await street_lighting_builder.build_street_lamps(region)
-    _record_diagnostic_event("CHUNK_GENERATION_STAGE", {
-        "chunk": WorldChunkBuilderScript.chunk_key(coordinates),
-        "stage": "street_lamps",
-        "elapsed_ms": float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
-    })
+    stage_timings_ms["street_lamps"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
     lamp_glow_material = street_lighting_builder.lamp_glow_material
 
     stage_started_usec = Time.get_ticks_usec()
     await street_lighting_builder.build_traffic_lights(region)
-    _record_diagnostic_event("CHUNK_GENERATION_STAGE", {
-        "chunk": WorldChunkBuilderScript.chunk_key(coordinates),
-        "stage": "traffic_lights",
-        "elapsed_ms": float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
-    })
+    stage_timings_ms["traffic_lights"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await street_furniture_builder.build_region(chunk_root, region)
-    _record_diagnostic_event("CHUNK_GENERATION_STAGE", {
-        "chunk": WorldChunkBuilderScript.chunk_key(coordinates),
-        "stage": "street_furniture",
-        "elapsed_ms": float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
-    })
+    stage_timings_ms["street_furniture"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await static_geometry_batcher.combine_registered_into(chunk_root, true)
-    _record_diagnostic_event("CHUNK_GENERATION_STAGE", {
-        "chunk": WorldChunkBuilderScript.chunk_key(coordinates),
-        "stage": "static_batching",
-        "elapsed_ms": float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+    stage_timings_ms["static_batching"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
+
+    # DiagnosticsLogger flushes each event synchronously. Keep all six stage
+    # measurements, but persist them as one record per completed chunk.
+    _record_diagnostic_event("CHUNK_GENERATION_STAGES", {
+        "chunk": chunk_key,
+        "stage_elapsed_ms": stage_timings_ms,
+        "total_elapsed_ms": float(Time.get_ticks_usec() - chunk_generation_started_usec) / 1000.0
     })
     # Source meshes are queued for deletion by the batcher. Let Godot flush
     # those deletions before packing the chunk, otherwise source and merged

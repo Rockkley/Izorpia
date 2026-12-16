@@ -400,6 +400,7 @@ func _run() -> void:
     test_camera.look_at(lamp_for_test.global_position, Vector3.UP)
     var edge_probe_player_position := test_player_position
     edge_probe_player_position.x = lamp_for_test.global_position.x + 11.8
+    edge_probe_player_position.y = lamp_for_test.global_position.y
     edge_probe_player_position.z = lamp_for_test.global_position.z
     world.get_node("Player").global_position = edge_probe_player_position
     day_night_cycle.update_visual_state(0.0)

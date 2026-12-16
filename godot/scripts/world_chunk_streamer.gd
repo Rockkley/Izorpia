@@ -162,6 +162,31 @@ func _get_resident_reservation_count() -> int:
     return get_loaded_chunk_count() + _generation_queue.size() + active_count + _get_pending_unload_count()
 
 
+func _get_selected_chunk_keys() -> Dictionary:
+    var candidates: Array[Dictionary] = []
+    for key_value in _chunks.keys():
+        var key := String(key_value)
+        var record: Dictionary = _chunks[key]
+        var loaded := is_instance_valid(record.get("loaded_root") as Node3D)
+        if _should_load_chunk(record, loaded):
+            candidates.append({
+                "key": key,
+                "distance": _chunk_distance_to_player(record)
+            })
+    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        return float(a["distance"]) < float(b["distance"])
+    )
+    var selected: Dictionary = {}
+    var limit := mini(candidates.size(), _get_resident_chunk_limit())
+    for index in range(limit):
+        selected[String(candidates[index]["key"])] = true
+    return selected
+
+
+func _is_chunk_selected_for_residency(key: String) -> bool:
+    return _force_full_load or _get_selected_chunk_keys().has(key)
+
+
 func _record_peak_resident_reservations() -> void:
     peak_resident_reserved_chunks = maxi(
         peak_resident_reserved_chunks,
@@ -415,7 +440,10 @@ func _process_generation_queue() -> void:
         _record_peak_resident_reservations()
         var record: Dictionary = _chunks.get(key, {})
         record["queued"] = false
-        if not _should_load_chunk(record, false) and not _force_full_load:
+        if not _force_full_load and (
+            not _should_load_chunk(record, false)
+            or not _is_chunk_selected_for_residency(key)
+        ):
             _chunks[key] = record
             _active_generation_key = ""
             # Dropping a stale queued cell releases its resident reservation.
@@ -443,7 +471,10 @@ func _process_generation_queue() -> void:
             continue
         # The player may have crossed the load boundary while this cell was
         # being generated. Do not retain a now-irrelevant scene in memory.
-        if not _should_load_chunk(record, false) and not _force_full_load:
+        if not _force_full_load and (
+            not _should_load_chunk(record, false)
+            or not _is_chunk_selected_for_residency(key)
+        ):
             if is_instance_valid(day_night_cycle):
                 day_night_cycle.register_streamed_root(root)
                 day_night_cycle.unregister_streamed_root(root)

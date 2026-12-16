@@ -55,6 +55,7 @@ var _generation_queue: Array[Dictionary] = []
 var _generation_busy := false
 var _active_generation_key := ""
 var _pending_unload_roots: Array[WeakRef] = []
+var _pending_unload_refresh_scheduled := false
 var peak_resident_reserved_chunks := 0
 var generated_chunk_count := 0
 var last_chunk_generation_ms := 0.0
@@ -174,6 +175,22 @@ func _queue_chunk_root_for_free(root: Node3D) -> void:
     root.visible = false
     root.queue_free()
     _record_peak_resident_reservations()
+    if build_complete and not _pending_unload_refresh_scheduled:
+        _pending_unload_refresh_scheduled = true
+        call_deferred("_refresh_after_pending_unloads")
+
+
+func _refresh_after_pending_unloads() -> void:
+    # queue_free() is deferred. Wait until every evicted root has actually
+    # left memory before trying to reserve a replacement cell.
+    await get_tree().process_frame
+    while _get_pending_unload_count() > 0:
+        await get_tree().process_frame
+    _pending_unload_refresh_scheduled = false
+    if not build_complete or not is_inside_tree():
+        return
+    _update_accumulator = 0.0
+    _refresh_chunks(false)
 
 
 func get_chunk_cache_failure_count() -> int:

@@ -451,13 +451,40 @@ func _run() -> void:
         quit(1)
         return
 
-    # Keep the lamp inside the player-relative MultiMesh cull bounds while
-    # preserving a distant camera-to-lamp view.
-    world.get_node("Player").global_position = Vector3(
-        far_lamp_probe.global_position.x,
-        saved_player_position.y,
-        far_lamp_probe.global_position.z + 40.0
-    )
+    # Keep the bulb inside the player-relative MultiMesh cull bounds, but
+    # place the player outside every registered lamp's local activation zone.
+    var camera_probe_player_position := Vector3.ZERO
+    var best_camera_probe_clearance := -INF
+    var probe_directions: Array[Vector2] = [
+        Vector2(1.0, 0.0), Vector2(-1.0, 0.0),
+        Vector2(0.0, 1.0), Vector2(0.0, -1.0),
+        Vector2(0.7071, 0.7071), Vector2(-0.7071, 0.7071),
+        Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)
+    ]
+    for direction in probe_directions:
+        var candidate_player_position := far_lamp_probe.global_position + Vector3(
+            direction.x * 18.0,
+            saved_player_position.y - far_lamp_probe.global_position.y,
+            direction.y * 18.0
+        )
+        var nearest_lamp_distance := INF
+        for lamp_value in registered_lamps_for_test:
+            var candidate_lamp := lamp_value as OmniLight3D
+            if not is_instance_valid(candidate_lamp):
+                continue
+            var distance_to_candidate := Vector2(
+                candidate_lamp.global_position.x - candidate_player_position.x,
+                candidate_lamp.global_position.z - candidate_player_position.z
+            ).length()
+            nearest_lamp_distance = minf(nearest_lamp_distance, distance_to_candidate)
+        if nearest_lamp_distance > best_camera_probe_clearance:
+            best_camera_probe_clearance = nearest_lamp_distance
+            camera_probe_player_position = candidate_player_position
+    if best_camera_probe_clearance <= WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS:
+        push_error("The runtime scene has no player position outside all streetlamp local activation zones for the camera-only probe.")
+        quit(1)
+        return
+    world.get_node("Player").global_position = camera_probe_player_position
     test_camera.global_position = far_lamp_probe.global_position + Vector3(0.0, 30.0, 40.0)
     test_camera.look_at(far_lamp_probe.global_position, Vector3.UP)
     day_night_cycle.update_visual_state(0.0)

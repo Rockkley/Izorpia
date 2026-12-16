@@ -231,9 +231,10 @@ func _update_local_lights() -> void:
             lamp.global_position.z - _player.global_position.z
         ).length()
         var previous_mode := String(_active_lamp_ids.get(instance_id, ""))
-        var was_player_active := previous_mode == "player"
         var was_active := not previous_mode.is_empty()
-        var player_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_player_active else STREET_LAMP_ACTIVATE_RADIUS
+        # Previously selected camera lamps enter the local fade at its outer
+        # edge, overlapping the camera fade instead of leaving a dark handoff.
+        var player_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_active else STREET_LAMP_ACTIVATE_RADIUS
 
         if player_distance <= STREET_LAMP_DEACTIVATE_RADIUS:
             if player_distance <= player_radius:

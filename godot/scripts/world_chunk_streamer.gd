@@ -417,6 +417,11 @@ func _process_generation_queue() -> void:
         if not _should_load_chunk(record, false) and not _force_full_load:
             _chunks[key] = record
             _active_generation_key = ""
+            # Dropping a stale queued cell releases its resident reservation.
+            # Re-rank immediately so a newly visible candidate can use the slot
+            # instead of waiting for the next 0.5-second tick.
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
             continue
 
         var coordinates: Vector2i = record["coordinates"]

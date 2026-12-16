@@ -11,6 +11,7 @@ const MIN_FPS_TO_START_STREAMING := 24.0
 const MAX_FRAME_BUDGET_DEFERRAL_USEC := 1000000
 const MAX_PENDING_GENERATION_CELLS := 2
 const MAX_RESIDENT_CHUNKS := 16
+const GENERATION_FAILURE_RETRY_DELAY_MSEC := 1500
 const INITIAL_LOADS_PER_UPDATE := 1
 const MAX_LOADS_PER_UPDATE := 1
 
@@ -432,6 +433,7 @@ func _process_generation_queue() -> void:
         if not is_instance_valid(root):
             push_warning("Procedural generator returned no root for chunk " + key)
             _load_failure_count += 1
+            record["generation_retry_after_msec"] = Time.get_ticks_msec() + GENERATION_FAILURE_RETRY_DELAY_MSEC
             _chunks[key] = record
             _active_generation_key = ""
             # A failed generation releases its resident reservation too.
@@ -482,6 +484,7 @@ func _process_generation_queue() -> void:
             record["fallback"] = false
 
         record["loaded_root"] = root
+        record.erase("generation_retry_after_msec")
         _chunks[key] = record
         _active_generation_key = ""
         _record_peak_resident_reservations()
@@ -710,7 +713,14 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
                 _unload_chunk(key, record)
             continue
         selected_count += 1
-        if loaded or scheduled_loads >= load_limit:
+        if loaded:
+            continue
+        # A failed cell remains eligible, but must not be retried from the
+        # immediate refresh inside the queue processor. Leave room for other
+        # selected cells and retry this one on a later streaming tick.
+        if int(record.get("generation_retry_after_msec", 0)) > Time.get_ticks_msec():
+            continue
+        if scheduled_loads >= load_limit:
             continue
         # Cached PackedScenes are resident allocations too. Count them against
         # the same budget as newly generated roots and deferred frees.

@@ -501,6 +501,24 @@ func _process_generation_queue() -> void:
         # scene cache. The wait is bounded so a permanently slow device does not
         # starve streaming forever; it simply progresses at a reduced cadence.
         await _wait_for_generation_frame_budget()
+        # The frame-budget wait can span several frames. Re-evaluate the
+        # top-16 ranking after that yield, before serializing and installing
+        # a chunk that may no longer be among the selected cells.
+        if not _force_full_load and (
+            not _should_load_chunk(record, false)
+            or not _is_chunk_selected_for_residency(key)
+        ):
+            if is_instance_valid(day_night_cycle):
+                day_night_cycle.register_streamed_root(root)
+                day_night_cycle.unregister_streamed_root(root)
+            _active_generation_key = ""
+            _queue_chunk_root_for_free(root)
+            record["loaded_root"] = null
+            record["queued"] = false
+            _chunks[key] = record
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
+            continue
         var path := WorldChunkBuilderScript.chunk_path(coordinates)
         var cache_started_usec := Time.get_ticks_usec()
         var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)

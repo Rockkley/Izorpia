@@ -2,10 +2,49 @@ extends RefCounted
 class_name HouseMeshFactory
 
 
-static func create_house_shell(width: float, height: float, depth: float) -> ArrayMesh:
-    # Keep the complete exterior facade planes. Windows and doors are separate
-    # exterior details; cutting holes here removed visible wall regions when
-    # viewed from oblique camera angles.
+static func create_shed_house_shell(width: float, height: float, depth: float,
+        roof_angle: float, wall_eave_y: float) -> ArrayMesh:
+    # A shed roof is not horizontal at the wall line. Use a sloped top edge on
+    # the front/rear walls and matching heights on both side walls so the
+    # exterior remains sealed beneath the roof without an interior box.
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var half_width := width * 0.5
+    var half_depth := depth * 0.5
+    var high_eave_y := wall_eave_y + tan(roof_angle) * width
+
+    var front_lb := Vector3(-half_width, 0.0, -half_depth)
+    var front_lt := Vector3(-half_width, high_eave_y, -half_depth)
+    var front_rt := Vector3(half_width, wall_eave_y, -half_depth)
+    var front_rb := Vector3(half_width, 0.0, -half_depth)
+    _add_quad(surface, front_lb, front_lt, front_rt, front_rb)
+
+    var rear_lb := Vector3(-half_width, 0.0, half_depth)
+    var rear_lt := Vector3(-half_width, high_eave_y, half_depth)
+    var rear_rt := Vector3(half_width, wall_eave_y, half_depth)
+    var rear_rb := Vector3(half_width, 0.0, half_depth)
+    _add_quad(surface, rear_lb, rear_rb, rear_rt, rear_lt)
+
+    _add_quad(surface,
+        Vector3(-half_width, 0.0, -half_depth),
+        Vector3(-half_width, 0.0, half_depth),
+        Vector3(-half_width, high_eave_y, half_depth),
+        Vector3(-half_width, high_eave_y, -half_depth))
+    _add_quad(surface,
+        Vector3(half_width, 0.0, half_depth),
+        Vector3(half_width, 0.0, -half_depth),
+        Vector3(half_width, wall_eave_y, -half_depth),
+        Vector3(half_width, wall_eave_y, half_depth))
+    surface.generate_normals()
+    return surface.commit()
+
+
+static func create_house_shell(width: float, height: float, depth: float,
+        side_wall_top_y: float = -1.0) -> ArrayMesh:
+    # Four exterior-only wall planes. Pitched houses lower the two side-wall
+    # eaves to meet the roof underside; the front/rear facade remains full
+    # height so its gable end closes the triangular roof volume.
+    var side_top := height if side_wall_top_y < 0.0 else clampf(side_wall_top_y, 0.0, height)
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     _add_facade(surface, width, height, -depth * 0.5, true)
@@ -16,13 +55,13 @@ static func create_house_shell(width: float, height: float, depth: float) -> Arr
     _add_quad(surface,
         Vector3(-half_width, 0.0, -half_depth),
         Vector3(-half_width, 0.0, half_depth),
-        Vector3(-half_width, height, half_depth),
-        Vector3(-half_width, height, -half_depth))
+        Vector3(-half_width, side_top, half_depth),
+        Vector3(-half_width, side_top, -half_depth))
     _add_quad(surface,
         Vector3(half_width, 0.0, half_depth),
         Vector3(half_width, 0.0, -half_depth),
-        Vector3(half_width, height, -half_depth),
-        Vector3(half_width, height, half_depth))
+        Vector3(half_width, side_top, -half_depth),
+        Vector3(half_width, side_top, half_depth))
     surface.generate_normals()
     return surface.commit()
 

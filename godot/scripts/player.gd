@@ -34,8 +34,11 @@ var sprite_base_position := Vector3.ZERO
 var sprite_idle_offset := Vector3.ZERO
 var idle_sway_phase := 0.0
 var idle_sway_strength := 0.0
-var shadow_proxy: MeshInstance3D
 var local_light_fill: OmniLight3D
+var _nearby_world_light_color := Color.WHITE
+var _nearby_world_light_energy := 0.0
+const FLASHLIGHT_CHARACTER_FILL_ENERGY := 0.65
+var _world_day_amount := 1.0
 var flashlight_sway_phase := 0.0
 var flashlight_sway_strength := 0.0
 var flashlight_facing_steps := 0.0
@@ -97,9 +100,9 @@ func _ready() -> void:
     # Layer 1 receives world lighting/shadows; layer 2 is reserved for character fill.
     sprite.layers = 3
     sprite.centered = true
-    # The sprite's tall billboard shadow was visibly displaced by the sun.
-    # A small ground-plane shadow below the feet gives a stable contact cue.
-    sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # The alpha-cut sprite casts its own true silhouette under directional
+    # daylight. Nighttime local lights and the flashlight stay unshadowed.
+    sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     add_child(sprite)
     local_light_fill = OmniLight3D.new()
     local_light_fill.name = "CharacterColoredLight"
@@ -112,7 +115,6 @@ func _ready() -> void:
     local_light_fill.light_specular = 0.0
     local_light_fill.shadow_enabled = false
     sprite.add_child(local_light_fill)
-    _create_shadow_proxy()
 
     flashlight = SpotLight3D.new()
     flashlight.name = "PlayerFlashlight"
@@ -148,26 +150,6 @@ func initialize_visuals() -> void:
     # Physics stays disabled until WorldController has built terrain collision.
     await _load_original_sheets()
     _update_sprite(false)
-
-func _create_shadow_proxy() -> void:
-    # The old flattened sphere sat almost entirely inside the pavement and
-    # barely changed the sun's shadow map. A full-height shadow-only capsule
-    # gives the directional light a useful silhouette while remaining invisible.
-    var shadow_mesh := CapsuleMesh.new()
-    shadow_mesh.radius = 0.22
-    shadow_mesh.height = 1.72
-    shadow_mesh.radial_segments = 8
-    shadow_mesh.rings = 4
-
-    shadow_proxy = MeshInstance3D.new()
-    shadow_proxy.name = "PlayerShadowCaster"
-    shadow_proxy.mesh = shadow_mesh
-    # Capsule bottom is ~0.04 m above the character origin, avoiding z-fighting
-    # with both road (0.03 m) and sidewalk (0.085 m) top surfaces after grounding.
-    shadow_proxy.position = Vector3(0.0, 0.90, 0.0)
-    shadow_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-    shadow_proxy.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-    add_child(shadow_proxy)
 
 func _load_original_sheets() -> void:
     direction_frames = await _load_sheet("res://assets/characters/human_iso_walk_8dir.png", 8, 4)
@@ -635,29 +617,42 @@ func set_camera_yaw_steps(value: float) -> void:
     camera_yaw_steps = value
 
 func set_world_illumination(daylight: float) -> void:
-    if sprite == null:
-        return
-    var day_amount: float = smoothstep(0.0, 0.78, clampf(daylight, 0.0, 1.0))
-    # Sprite3D receives real 3D lighting (including building shadows), while
-    # this cool night tint prevents its albedo from staying unnaturally bright
-    # against the dark world. Light sources can still illuminate the shaded
-    # sprite because this is an albedo tint, not an unlit overlay.
-    sprite.modulate = Color("#596780").lerp(Color.WHITE, day_amount)
-    # Do not submit the player shadow caster to the scene at night. This avoids
-    # residual contact marks when the directional sun is below the horizon.
-    if shadow_proxy != null:
-        shadow_proxy.visible = day_amount > 0.025
+    _world_day_amount = clampf(daylight, 0.0, 1.0)
+    # Keep the sprite albedo neutral. World lights and the character fill must
+    # provide the visible day/night response instead of a blue overlay tint.
+    if sprite != null:
+        sprite.modulate = Color.WHITE
 
-func set_local_light(color: Color, energy: float) -> void:
+
+func _apply_character_fill() -> void:
     if local_light_fill == null:
         return
-    local_light_fill.light_color = color
-    local_light_fill.light_energy = clampf(energy, 0.0, 1.8)
+    var source_color := _nearby_world_light_color
+    var source_energy := _nearby_world_light_energy
+    if flashlight != null and flashlight.visible:
+        # The flashlight is in front of the billboard plane and points away
+        # from the character. This isolated layer-2 fill lights the sprite
+        # without leaking onto the world or allocating a shadow map.
+        if source_energy > 0.015:
+            source_color = source_color.lerp(Color.WHITE, 0.55)
+        else:
+            source_color = Color.WHITE
+        source_energy = maxf(source_energy, FLASHLIGHT_CHARACTER_FILL_ENERGY)
+    local_light_fill.light_color = source_color
+    local_light_fill.light_energy = clampf(source_energy, 0.0, 1.8)
     local_light_fill.visible = local_light_fill.light_energy > 0.015
+
+
+func set_local_light(color: Color, energy: float) -> void:
+    _nearby_world_light_color = color
+    _nearby_world_light_energy = clampf(energy, 0.0, 1.8)
+    _apply_character_fill()
 
 
 func set_flashlight(enabled: bool) -> void:
     if flashlight:
         flashlight.visible = enabled
+        flashlight.shadow_enabled = false
     if flashlight_ground_fill:
         flashlight_ground_fill.visible = enabled
+    _apply_character_fill()

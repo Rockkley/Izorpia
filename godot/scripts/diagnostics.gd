@@ -78,6 +78,18 @@ func _process(delta: float) -> void:
         var snapshot: Dictionary = _world.call("get_diagnostics_snapshot")
         for key in snapshot:
             fields[key] = snapshot[key]
+    # Read streamer counters directly so the logger does not require a new
+    # dependency or API on the FROZEN WorldController.
+    if is_instance_valid(_world):
+        var streamer := _world.get("world_chunk_streamer") as Node
+        if is_instance_valid(streamer) and streamer.has_method("get_streaming_metrics"):
+            var stream_metrics: Dictionary = streamer.call("get_streaming_metrics")
+            fields["resident_chunks"] = int(stream_metrics.get("loaded_chunks", 0))
+            fields["resident_chunk_limit"] = int(stream_metrics.get("resident_chunk_limit", 0))
+            fields["resident_reserved_chunks"] = int(stream_metrics.get("resident_reserved_chunks", 0))
+            fields["pending_unload_chunks"] = int(stream_metrics.get("pending_unload_chunks", 0))
+            fields["peak_resident_reserved_chunks"] = int(stream_metrics.get("peak_resident_reserved_chunks", 0))
+            fields["uncached_resident_chunks"] = int(stream_metrics.get("uncached_resident_chunks", 0))
     _write_record("SAMPLE", fields, true)
     _sample_elapsed = 0.0
     _sample_frame_count = 0

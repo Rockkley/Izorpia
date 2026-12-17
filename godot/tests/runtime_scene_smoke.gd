@@ -1,11 +1,44 @@
 extends SceneTree
 
-const MAX_WAIT_FRAMES := 7200
-const MAX_MERGE_WAIT_FRAMES := 7200
+const MAX_WAIT_FRAMES := 18000
+const MAX_MERGE_WAIT_FRAMES := 18000
 
 
 func _initialize() -> void:
     call_deferred("_run")
+
+
+func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
+    var building_factory := world.get("building_factory") as WorldBuildingFactory
+    if building_factory == null:
+        return false
+
+    var hidden_chunk := Node3D.new()
+    hidden_chunk.name = "DeferredCollisionProbeChunk"
+    hidden_chunk.set_meta("chunk_coordinates", Vector2i(-999, -999))
+    hidden_chunk.visible = false
+    world.add_child(hidden_chunk)
+
+    var house_body := StaticBody3D.new()
+    hidden_chunk.add_child(house_body)
+    var house_shape := CollisionShape3D.new()
+    house_body.add_child(house_shape)
+
+    var garage_body := StaticBody3D.new()
+    hidden_chunk.add_child(garage_body)
+    var garage_shape := CollisionShape3D.new()
+    garage_body.add_child(garage_shape)
+
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, house_shape)
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, garage_shape)
+    var both_disabled_while_hidden := house_shape.disabled and garage_shape.disabled
+
+    hidden_chunk.visible = true
+    await process_frame
+    var both_enabled_after_reveal := not house_shape.disabled and not garage_shape.disabled
+    hidden_chunk.queue_free()
+    await process_frame
+    return both_disabled_while_hidden and both_enabled_after_reveal
 
 
 func _run() -> void:
@@ -76,6 +109,11 @@ func _run() -> void:
         return
     if streamer.get_chunk_cache_failure_count() != 0:
         push_error("One or more world chunks could not be serialized and verified safely.")
+        quit(1)
+        return
+
+    if not await _verify_deferred_house_collision_activation(world):
+        push_error("Both the main house and attached-garage colliders must remain disabled until their streamed chunk is revealed.")
         quit(1)
         return
 

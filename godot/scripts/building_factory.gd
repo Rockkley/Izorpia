@@ -66,6 +66,12 @@ func _yield_house_build_slice() -> bool:
     return not context.is_generation_cancelled()
 
 
+func _enable_deferred_house_collision(collision_shape_ref: WeakRef) -> void:
+    var collision_shape := collision_shape_ref.get_ref() as CollisionShape3D
+    if is_instance_valid(collision_shape):
+        collision_shape.disabled = false
+
+
 func _build_house_async(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
     var wall_texture: String = "brick" if index % 5 == 2 else "plaster"
     var wall_color: Color = WALL_COLORS[index % WALL_COLORS.size()]
@@ -161,6 +167,15 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     collision_shape.shape = building_box
     collision_shape.position.y = height * 0.5
     collision_body.add_child(collision_shape)
+    # Streamed chunk roots stay hidden until their geometry and cache are ready.
+    # Keep their physical shells inactive until the root is revealed, otherwise
+    # the player could collide with houses that are not yet rendered.
+    if context.world_root.has_meta("chunk_coordinates") and not context.world_root.visible:
+        collision_shape.disabled = true
+        context.world_root.visibility_changed.connect(
+            Callable(self, "_enable_deferred_house_collision").bind(weakref(collision_shape)),
+            CONNECT_ONE_SHOT
+        )
     if not await _yield_house_build_slice():
         return
 

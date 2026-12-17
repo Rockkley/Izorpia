@@ -218,7 +218,7 @@ func _ready() -> void:
     street_lighting_builder = StreetLightingBuilderScript.new()
     street_lighting_builder.configure(generation_context)
     city_block_builder = CityBlockBuilderScript.new()
-    city_block_builder.configure(generation_context, building_factory, {
+    city_block_builder.configure(generation_context, Callable(self, "_build_city_house_async"), {
         "church": Callable(self, "_build_church"),
         "market": Callable(self, "_build_market"),
         "hospital": Callable(self, "_build_hospital"),
@@ -1554,6 +1554,13 @@ func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
     if is_instance_valid(static_geometry_batcher):
         await static_geometry_batcher.finish_remaining(remaining_groups)
     _start_world_chunk_streaming()
+
+
+func _build_city_house_async(position: Vector2, index: int) -> void:
+    if not is_instance_valid(building_factory):
+        return
+    building_factory.add_city_house(position, index)
+    await get_tree().process_frame
 
 
 func _start_world_chunk_streaming() -> void:

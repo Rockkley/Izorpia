@@ -314,3 +314,9 @@ The procedural city is still generated and statically batched in full once at st
 - Added deterministic-plan smoke tests to CI. Full runtime scene smoke and Android export remain mandatory.
 - Initial whole-map generation is unchanged; on-demand chunk generation remains the separately scoped PR17.
 
+
+
+## Integrated streaming and lighting validation
+- Full-stack Android validation run #441 passed Godot parsing, mesh LOD, full-world runtime smoke, deterministic generation and Android export.
+- Follow-up regression coverage includes attached-garage collision deferral and camera-to-player streetlamp hysteresis at 11.8 m.
+- A fresh run is required after any change to the integration branch; see PR #52 for the current artifact and result.

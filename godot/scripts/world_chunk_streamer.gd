@@ -512,6 +512,10 @@ func _process_generation_queue() -> void:
         # callback fires. Let the streamer own its deferred free so resident
         # reservations remain correct.
         if generation_cancelled or bool(root.get_meta("chunk_generation_cancelled", false)):
+            # Builder registries share arrays with the day/night controller.
+            # Remove partial lights/signals/materials before their root is freed.
+            if is_instance_valid(day_night_cycle):
+                day_night_cycle.unregister_streamed_root(root)
             _active_generation_key = ""
             _queue_chunk_root_for_free(root)
             record["loaded_root"] = null

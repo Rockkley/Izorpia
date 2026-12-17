@@ -2,13 +2,17 @@ class_name CityBlockBuilder
 extends RefCounted
 
 var context: WorldGenerationContext
-var building_factory: WorldBuildingFactory
+var house_builder: Callable
 var landmark_builders: Dictionary = {}
 
 
-func configure(generation_context: WorldGenerationContext, factory: WorldBuildingFactory, builders: Dictionary) -> void:
+func configure(
+    generation_context: WorldGenerationContext,
+    house_builder_callback: Callable,
+    builders: Dictionary
+) -> void:
     context = generation_context
-    building_factory = factory
+    house_builder = house_builder_callback
     landmark_builders = builders
 
 
@@ -32,8 +36,7 @@ func build() -> void:
                 for house_spec in block["houses"]:
                     var house_position: Vector2 = house_spec["position"]
                     var house_index: int = int(house_spec["index"])
-                    building_factory.add_city_house(house_position, house_index)
-                    await context.world_root.get_tree().process_frame
+                    await _build_city_house(house_position, house_index)
         context.set_loading_progress(
             "Застройка города и общественных зон...",
             0.16 + 0.34 * float(int(block["block_index"]) + 1) / float(block_count)
@@ -68,11 +71,15 @@ func build_region(bounds: AABB) -> void:
                 for house_spec in block["houses"]:
                     var house_position: Vector2 = house_spec["position"]
                     var house_index: int = int(house_spec["index"])
-                    building_factory.add_city_house(house_position, house_index)
-                    await context.world_root.get_tree().process_frame
+                    await _build_city_house(house_position, house_index)
         await context.world_root.get_tree().process_frame
     if _contains_xz(bounds, Vector2(54.0, 54.0)):
         await _build_landmark("park", Vector2(54.0, 54.0))
+
+
+func _build_city_house(position: Vector2, index: int) -> void:
+    if house_builder.is_valid():
+        await house_builder.call(position, index)
 
 
 func _contains_xz(bounds: AABB, position: Vector2) -> bool:

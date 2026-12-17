@@ -565,6 +565,15 @@ func update_visual_state(delta: float) -> void:
 
     _update_local_lights()
 
+    # Clear every previous accent selection before ranking. A light that
+    # moved behind/outside the camera receives an infinite screen score and
+    # is omitted from ranked_accents; without this reset it would keep its
+    # previous energy and violate the one-light Mobile budget.
+    for light in _accent_lights:
+        if is_instance_valid(light):
+            light.visible = false
+            light.light_energy = 0.0
+
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:
         if is_instance_valid(light):

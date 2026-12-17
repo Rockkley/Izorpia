@@ -321,11 +321,11 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
             _add_detailed_window(root, front_window, 0.96, 0.88,
                 stone, glass, shutter, -1.0, index)
             if not await _yield_house_build_slice():
-        return
+                return
         _add_detailed_window(root, rear_window, 0.82, 0.66,
             stone, glass, shutter, 1.0, index + 1)
         if not await _yield_house_build_slice():
-        return
+            return
         if index % 3 == 0 and side < 0.0 and side != garage_side:
             _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
                 window_color, 0.42, 4.4)
@@ -338,11 +338,11 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
             _add_detailed_window(root, upper_front, 0.74, 0.58,
                 stone, glass, shutter, -1.0, index + 2)
             if not await _yield_house_build_slice():
-        return
+                return
             _add_detailed_window(root, upper_rear, 0.68, 0.54,
                 stone, glass, shutter, 1.0, index + 3)
             if not await _yield_house_build_slice():
-        return
+                return
 
     # Rain pipes, gutter outlets and an illuminated wall sconce.
     for side in [-1.0, 1.0]:
@@ -366,12 +366,12 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     if index % 3 == 0:
         _add_house_balcony(root, width, depth, height, stone, metal)
         if not await _yield_house_build_slice():
-        return
+            return
     if index % 4 == 2:
         _add_flower_box(root, Vector3(width * 0.27, height * 0.66 - 0.64,
             -depth * 0.5 - 0.28), stone, shutter)
         if not await _yield_house_build_slice():
-        return
+            return
 
     # Shopfronts get a projecting framed sign and striped awning.
     if index % 3 == 1:
@@ -401,7 +401,7 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
         _box(root, Vector3(0, height * 0.53 - 0.07, -depth * 0.5 - 0.80),
             Vector3(width * 0.73, 0.09, 0.10), sign_frame, "AwningFrontBar")
         if not await _yield_house_build_slice():
-        return
+            return
 
     # Place the chimney directly on the actual roof surface. The previous
     # cap formula scaled with the house width independently of the stack,

@@ -301,6 +301,35 @@ func _run() -> void:
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     day_night_cycle.update_visual_state(0.0)
+
+    # A camera-selected lamp must remain selected while its local fade is
+    # below the visibility cutoff; otherwise it loses its previous-mode state
+    # and cannot re-enter the player zone until the narrower 10 m radius.
+    var handoff_player := world.get_node("Player") as Node3D
+    var saved_active_lamp_ids: Dictionary = day_night_cycle.get("_active_lamp_ids").duplicate()
+    var forced_camera_lamp_ids: Dictionary = saved_active_lamp_ids.duplicate()
+    forced_camera_lamp_ids[lamp_for_test.get_instance_id()] = "camera"
+    day_night_cycle.set("_active_lamp_ids", forced_camera_lamp_ids)
+    var handoff_position := handoff_player.global_position
+    handoff_position.x = lamp_for_test.global_position.x
+    handoff_position.z = lamp_for_test.global_position.z + 11.8
+    handoff_player.global_position = handoff_position
+    day_night_cycle.update_visual_state(0.0)
+    var first_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    day_night_cycle.update_visual_state(0.0)
+    var retained_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    handoff_player.global_position = test_player_position
+    day_night_cycle.set("_active_lamp_ids", saved_active_lamp_ids)
+    day_night_cycle.update_visual_state(0.0)
+    if first_handoff_mode != "player" or retained_handoff_mode != "player":
+        push_error("A previously camera-selected streetlamp lost hysteresis inside the 10–12 m handoff band.")
+        quit(1)
+        return
+
     var active_lamp_points := day_night_cycle.get_active_lamp_count()
     for lamp_value in day_night_cycle.get("_lamps"):
         var lamp := lamp_value as OmniLight3D

@@ -25,7 +25,9 @@ func get_tree() -> SceneTree:
     return context.world_root.get_tree()
 
 
-func create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void:
+func create_tree_model(parent: Node3D, position: Vector3, variant: int) -> bool:
+    if not context.is_generation_current():
+        return false
     var created_components := 0
     var root := Node3D.new()
     root.name = "LowPolyTree_%02d" % variant
@@ -58,6 +60,9 @@ func create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void:
         created_components += 1
         if created_components % TREE_COMPONENTS_PER_FRAME == 0:
             await get_tree().process_frame
+            if not context.is_generation_current():
+                root.queue_free()
+                return false
 
     var leaf_palette: Array[Color] = [
         Color("#31573b"), Color("#406b43"), Color("#557a48"),
@@ -86,6 +91,9 @@ func create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void:
         created_components += 1
         if created_components % TREE_COMPONENTS_PER_FRAME == 0:
             await get_tree().process_frame
+            if not context.is_generation_current():
+                root.queue_free()
+                return false
 
     if variant % 4 == 1:
         for fruit_index in range(4):
@@ -100,6 +108,10 @@ func create_tree_model(parent: Node3D, position: Vector3, variant: int) -> void:
             created_components += 1
             if created_components % TREE_COMPONENTS_PER_FRAME == 0:
                 await get_tree().process_frame
+            if not context.is_generation_current():
+                root.queue_free()
+                return false
+    return context.is_generation_current()
 
 
 func build() -> void:
@@ -116,7 +128,8 @@ func build() -> void:
             positions.append(Vector2(center + side * 11.0, -edge + 28.0))
             positions.append(Vector2(center + side * 11.0, edge - 28.0))
     for i in positions.size():
-        await create_tree_model(context.world_root, Vector3(positions[i].x, 0.0, positions[i].y), i)
+        if not await create_tree_model(context.world_root, Vector3(positions[i].x, 0.0, positions[i].y), i):
+            return
         if (i + 1) % 3 == 0 or i == positions.size() - 1:
             _set_loading_progress("Посадка деревьев...", 0.50 + 0.10 * float(i + 1) / float(positions.size()))
 
@@ -131,11 +144,12 @@ func build_region(bounds: AABB) -> void:
         if position.x < bounds.position.x or position.x >= bounds.position.x + bounds.size.x \
                 or position.y < bounds.position.z or position.y >= bounds.position.z + bounds.size.z:
             continue
-        await create_tree_model(
+        if not await create_tree_model(
             context.world_root,
             Vector3(position.x, 0.0, position.y),
             i
-        )
+        ):
+            return
         created += 1
         if created % 2 == 0:
             _set_loading_progress("Посадка ближайших деревьев...", 0.50 + 0.10 * float(created) / float(maxi(1, positions.size())))

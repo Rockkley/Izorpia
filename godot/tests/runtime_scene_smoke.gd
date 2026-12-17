@@ -283,6 +283,23 @@ func _run() -> void:
         quit(1)
         return
     day_night_cycle.set_camera(test_camera)
+    # A cached glow material may be shared by two resident streamed chunks.
+    # Removing one root must not unregister it while another root still uses it.
+    for registry_case in [
+        {"group": "world_window_glow_material", "registry": "_window_glow_materials"},
+        {"group": "world_sign_glow_material", "registry": "_sign_glow_materials"},
+        {"group": "world_lamp_glow_material", "registry": "_lamp_glow_materials"}
+    ]:
+        var registry_valid := await _verify_shared_glow_material_registry(
+            world,
+            day_night_cycle,
+            String(registry_case["group"]),
+            String(registry_case["registry"])
+        )
+        if not registry_valid:
+            push_error("A shared streamed glow material was removed while another live root still referenced it: " + String(registry_case["group"]))
+            quit(1)
+            return
     var saved_lighting_player_position: Vector3 = world.get_node("Player").global_position
     var registered_lamps_for_test: Array = day_night_cycle.get("_lamps")
     if registered_lamps_for_test.is_empty():
@@ -2012,3 +2029,45 @@ func _distance_to_aabb(point: Vector3, bounds: AABB) -> float:
         clampf(point.z, bounds.position.z, bounds.position.z + bounds.size.z)
     )
     return point.distance_to(closest_point)
+
+func _verify_shared_glow_material_registry(
+    world: Node3D,
+    day_night_cycle: WorldDayNightCycle,
+    group_name: String,
+    registry_name: String
+) -> bool:
+    var shared_material := StandardMaterial3D.new()
+    shared_material.set_meta(group_name, true)
+
+    var first_root := Node3D.new()
+    first_root.name = "SharedGlowMaterialFirstRoot"
+    var first_mesh := MeshInstance3D.new()
+    first_mesh.material_override = shared_material
+    first_mesh.add_to_group(group_name)
+    first_root.add_child(first_mesh)
+    world.add_child(first_root)
+
+    var second_root := Node3D.new()
+    second_root.name = "SharedGlowMaterialSecondRoot"
+    var second_mesh := MeshInstance3D.new()
+    second_mesh.material_override = shared_material
+    second_mesh.add_to_group(group_name)
+    second_root.add_child(second_mesh)
+    world.add_child(second_root)
+
+    day_night_cycle.register_streamed_root(first_root)
+    day_night_cycle.register_streamed_root(second_root)
+    var registry: Array = day_night_cycle.get(registry_name)
+    var valid := registry.has(shared_material)
+
+    day_night_cycle.unregister_streamed_root(first_root)
+    valid = valid and registry.has(shared_material)
+    first_root.queue_free()
+    await world.get_tree().process_frame
+
+    day_night_cycle.unregister_streamed_root(second_root)
+    valid = valid and not registry.has(shared_material)
+    second_root.queue_free()
+    await world.get_tree().process_frame
+    return valid
+

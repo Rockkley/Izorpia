@@ -6,6 +6,7 @@ var surface_library: WorldSurfaceLibrary
 var static_geometry_batcher: StaticGeometryBatcher
 var interaction_service: WorldInteractionService
 var progress_callback: Callable
+var generation_guard: Callable
 var primitive_mesh_cache: Dictionary = {}
 var unit_box_mesh: BoxMesh
 var ground_tile_count := 0
@@ -23,6 +24,14 @@ func configure(root: Node3D, surfaces: WorldSurfaceLibrary, batcher: StaticGeome
     static_geometry_batcher = batcher
     interaction_service = interactions
     progress_callback = progress
+
+
+func set_generation_guard(guard: Callable) -> void:
+    generation_guard = guard
+
+
+func is_generation_current() -> bool:
+    return not generation_guard.is_valid() or bool(generation_guard.call())
 
 
 func set_loading_progress(message: String, progress: float) -> void:

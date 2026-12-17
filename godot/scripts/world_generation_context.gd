@@ -6,6 +6,7 @@ var surface_library: WorldSurfaceLibrary
 var static_geometry_batcher: StaticGeometryBatcher
 var interaction_service: WorldInteractionService
 var progress_callback: Callable
+var generation_cancelled_callback: Callable = Callable()
 var primitive_mesh_cache: Dictionary = {}
 var unit_box_mesh: BoxMesh
 var ground_tile_count := 0
@@ -23,6 +24,14 @@ func configure(root: Node3D, surfaces: WorldSurfaceLibrary, batcher: StaticGeome
     static_geometry_batcher = batcher
     interaction_service = interactions
     progress_callback = progress
+
+
+func set_generation_cancelled_callback(callback: Callable) -> void:
+    generation_cancelled_callback = callback
+
+
+func is_generation_cancelled() -> bool:
+    return generation_cancelled_callback.is_valid() and bool(generation_cancelled_callback.call())
 
 
 func set_loading_progress(message: String, progress: float) -> void:
@@ -141,6 +150,8 @@ func create_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, material: Material, n
         house_ancestor = house_ancestor.get_parent()
     if belongs_to_house:
         instance.add_to_group("house_geometry")
+        if node_name == "MasonryBody":
+            instance.add_to_group("house_wall_shell")
         if node_name.contains("Roof"):
             instance.add_to_group("house_roof_detail")
         elif node_name.contains("Window"):

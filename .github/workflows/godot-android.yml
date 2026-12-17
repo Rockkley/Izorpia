@@ -2,7 +2,7 @@ name: Godot Android prototype
 
 on:
   push:
-    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders, refactor/17-roof-shell-culling, refactor/19-player-radius-streaming, refactor/20-night-local-light-shadows, refactor/21-complete-house-shells, fix/22-lighting-roofs-performance, ci/validate-garage-collision]
+    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders, refactor/17-roof-shell-culling, refactor/19-player-radius-streaming, refactor/20-night-local-light-shadows, refactor/21-complete-house-shells, fix/22-lighting-roofs-performance, fix/23-streaming-memory-guard, fix/24-frame-budget-generation, fix/25-camera-visible-streetlamps, ci/**]
     paths:
       - 'godot/**'
       - '.github/workflows/godot-android.yml'
@@ -84,7 +84,7 @@ jobs:
       - name: Full-world LOD and glasses runtime smoke test
         run: |
           set -o pipefail
-          timeout 300s godot --headless --path godot --script res://tests/runtime_scene_smoke.gd 2>&1 | tee /tmp/godot-smoke-test.log
+          timeout 180s godot --headless --path godot --script res://tests/runtime_scene_smoke.gd 2>&1 | tee /tmp/godot-smoke-test.log
           if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script|Invalid call|Invalid type' /tmp/godot-smoke-test.log; then
             echo 'Full-world runtime smoke test failed.'
             exit 1

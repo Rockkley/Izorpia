@@ -63,6 +63,8 @@ func build_region(bounds: AABB) -> void:
     var blocks := WorldGenerationPlan.city_block_specs(WorldGenerationPlan.LOT_CENTERS)
     var block_count := 0
     for block in blocks:
+        if not context.is_generation_current():
+            return
         var center: Vector2 = block["center"]
         if not _contains_xz(bounds, center):
             continue
@@ -82,7 +84,14 @@ func build_region(bounds: AABB) -> void:
                 for house_spec in block["houses"]:
                     var house_position: Vector2 = house_spec["position"]
                     var house_index: int = int(house_spec["index"])
-                    building_factory.add_city_house(house_position, house_index)
+                    if not context.is_generation_current():
+                        return
+                    if async_house_builder.is_valid():
+                        var house_completed = await async_house_builder.call(house_position, house_index)
+                        if not bool(house_completed) or not context.is_generation_current():
+                            return
+                    else:
+                        building_factory.add_city_house(house_position, house_index)
                     await context.world_root.get_tree().process_frame
         await context.world_root.get_tree().process_frame
         if not context.is_generation_current():

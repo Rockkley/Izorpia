@@ -5,9 +5,6 @@ var context: WorldGenerationContext
 var lamps: Array[OmniLight3D] = []
 var traffic_signal_groups: Array[Dictionary] = []
 var lamp_glow_material: StandardMaterial3D
-var streetlamp_pool_material: ShaderMaterial
-var streetlamp_pool_instance: MultiMeshInstance3D
-var streetlamp_pool_count := 0
 var lamp_bulb_count := 0
 
 
@@ -44,14 +41,13 @@ func get_tree() -> SceneTree:
     return context.world_root.get_tree()
 
 
-func build_street_lamps(region: AABB = AABB(), create_pools: bool = true) -> void:
+func build_street_lamps(region: AABB = AABB()) -> void:
     var metal := _mat(Color("#303938"), 0.42, 0.55)
     var metal_edge := _mat(Color("#66706a"), 0.50, 0.45)
     var glass := _mat(Color("#f1c987"), 0.26)
-    glass.set_meta("world_lamp_glow_material", true)
-    glass.emission_enabled = true
-    glass.emission = Color("#ffbf70")
-    glass.emission_energy_multiplier = 1.35
+    # Outer lantern glazing remains non-emissive. Each lamp's inner bulb gets
+    # its own emissive material which is enabled only inside the player radius.
+    glass.emission_enabled = false
     lamp_glow_material = glass
 
     var all_lamp_specs: Array[Dictionary] = WorldGenerationPlan.street_lamp_specs(
@@ -171,10 +167,9 @@ func build_street_lamps(region: AABB = AABB(), create_pools: bool = true) -> voi
         light.visible = false
         light.light_cull_mask = 1
         # Wider falloff lets the selected nearby lamps reach road and sidewalk receivers.
-        light.omni_range = 26.0
+        light.omni_range = 12.0
         light.omni_attenuation = 1.0
         light.light_specular = 0.90
-        light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
         light.shadow_enabled = false
         post.add_child(light)
         lamps.append(light)
@@ -184,71 +179,10 @@ func build_street_lamps(region: AABB = AABB(), create_pools: bool = true) -> voi
             _add_world_interactable(post, Vector3(0.64, 2.72, -0.34),
                 "street_lamp", "Уличный фонарь", "Фонарь исправен, стекло ещё тёплое.", light)
 
-        if (local_index + 1) % 8 == 0:
+        if local_index % 2 == 1 or local_index == lamp_specs.size() - 1:
             if region.size == Vector3.ZERO:
                 _set_loading_progress("Установка уличного освещения...", 0.60 + 0.13 * float(local_index + 1) / float(maxi(1, lamp_specs.size())))
             await get_tree().process_frame
-
-    if create_pools and not lamp_specs.is_empty():
-        _create_streetlamp_ground_pools(lamp_specs)
-
-func _create_streetlamp_ground_pools(lamp_specs: Array[Dictionary]) -> void:
-    # One additive MultiMesh projects a soft night pool beneath every lamp.
-    # This lights all streets without submitting 224 real-time OmniLights.
-    var pool_shader := Shader.new()
-    pool_shader.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
-
-uniform float night_amount = 0.0;
-
-void fragment() {
-    vec2 centered_uv = UV * 2.0 - vec2(1.0);
-    float radial_distance = length(centered_uv);
-    float core = 1.0 - smoothstep(0.02, 0.62, radial_distance);
-    float spill = 1.0 - smoothstep(0.16, 1.0, radial_distance);
-    float radial_falloff = clamp(core * 0.22 + spill * 0.16, 0.0, 0.36);
-    ALBEDO = vec3(1.0, 0.68, 0.40);
-    ALPHA = radial_falloff * night_amount;
-}
-"""
-    streetlamp_pool_material = ShaderMaterial.new()
-    streetlamp_pool_material.shader = pool_shader
-    streetlamp_pool_material.set_shader_parameter("night_amount", 0.0)
-
-    var pool_mesh := PlaneMesh.new()
-    pool_mesh.size = Vector2(12.0, 12.0)
-    var multi := MultiMesh.new()
-    multi.transform_format = MultiMesh.TRANSFORM_3D
-    multi.mesh = pool_mesh
-    multi.instance_count = lamp_specs.size()
-    for i in lamp_specs.size():
-        var p: Vector2 = lamp_specs[i]["position"]
-        # Sidewalk slabs top out at y=0.085. The old y=0.065 plane
-        # was below them, hiding lamp pools on pedestrian surfaces.
-        multi.set_instance_transform(i, Transform3D(
-            Basis.IDENTITY,
-            Vector3(p.x, 0.0, p.y)
-        ))
-    # MultiMesh is culled as one object. Its default bounds do not cover
-    # instances distributed over the city, so the renderer can discard all
-    # 224 ground pools. Include every 12 m pool footprint in the local AABB.
-    multi.custom_aabb = AABB(
-        Vector3(-WorldGenerationPlan.CITY_LIMIT - 6.0, -0.20, -WorldGenerationPlan.CITY_LIMIT - 6.0),
-        Vector3(WorldGenerationPlan.CITY_LIMIT * 2.0 + 12.0, 0.40, WorldGenerationPlan.CITY_LIMIT * 2.0 + 12.0)
-    )
-
-    streetlamp_pool_instance = MultiMeshInstance3D.new()
-    streetlamp_pool_instance.name = "StreetLampGroundGlowPools"
-    streetlamp_pool_instance.multimesh = multi
-    streetlamp_pool_instance.position.y = 0.095
-    streetlamp_pool_instance.material_override = streetlamp_pool_material
-    streetlamp_pool_instance.layers = 1
-    streetlamp_pool_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    streetlamp_pool_instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-    streetlamp_pool_instance.extra_cull_margin = 4.0
-    context.world_root.add_child(streetlamp_pool_instance)
-    streetlamp_pool_count = multi.instance_count
 
 func build_traffic_lights(region: AABB = AABB()) -> void:
     var pole_material := _mat(Color("#303a39"), 0.42, 0.55)
@@ -350,7 +284,6 @@ func build_traffic_lights(region: AABB = AABB()) -> void:
                     point_light.omni_range = 4.2
                     point_light.omni_attenuation = 1.25
                     point_light.light_specular = 0.30
-                    point_light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
                     point_light.shadow_enabled = false
                     root.add_child(point_light)
 
@@ -365,7 +298,7 @@ func build_traffic_lights(region: AABB = AABB()) -> void:
                         "phase_offset": phase_offset
                     })
                     signal_count += 1
-                    if signal_count % 8 == 0:
+                    if signal_count % 2 == 0:
                         if region.size == Vector3.ZERO:
                             _set_loading_progress("Установка светофоров...", 0.73 + 0.14 * float(signal_count) / float(maxi(1, total_signals)))
                         await get_tree().process_frame

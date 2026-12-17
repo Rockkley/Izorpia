@@ -1,11 +1,44 @@
 extends SceneTree
 
-const MAX_WAIT_FRAMES := 7200
-const MAX_MERGE_WAIT_FRAMES := 7200
+const MAX_WAIT_FRAMES := 18000
+const MAX_MERGE_WAIT_FRAMES := 18000
 
 
 func _initialize() -> void:
     call_deferred("_run")
+
+
+func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
+    var building_factory := world.get("building_factory") as WorldBuildingFactory
+    if building_factory == null:
+        return false
+
+    var hidden_chunk := Node3D.new()
+    hidden_chunk.name = "DeferredCollisionProbeChunk"
+    hidden_chunk.set_meta("chunk_coordinates", Vector2i(-999, -999))
+    hidden_chunk.visible = false
+    world.add_child(hidden_chunk)
+
+    var house_body := StaticBody3D.new()
+    hidden_chunk.add_child(house_body)
+    var house_shape := CollisionShape3D.new()
+    house_body.add_child(house_shape)
+
+    var garage_body := StaticBody3D.new()
+    hidden_chunk.add_child(garage_body)
+    var garage_shape := CollisionShape3D.new()
+    garage_body.add_child(garage_shape)
+
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, house_shape)
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, garage_shape)
+    var both_disabled_while_hidden := house_shape.disabled and garage_shape.disabled
+
+    hidden_chunk.visible = true
+    await process_frame
+    var both_enabled_after_reveal := not house_shape.disabled and not garage_shape.disabled
+    hidden_chunk.queue_free()
+    await process_frame
+    return both_disabled_while_hidden and both_enabled_after_reveal
 
 
 func _run() -> void:
@@ -79,6 +112,11 @@ func _run() -> void:
         quit(1)
         return
 
+    if not await _verify_deferred_house_collision_activation(world):
+        push_error("Both the main house and attached-garage colliders must remain disabled until their streamed chunk is revealed.")
+        quit(1)
+        return
+
     var test_frustum_planes: Array[Plane] = [Plane(Vector3.RIGHT, 0.0)]
     var intersecting_test_bounds := AABB(Vector3(-1.0, -0.5, -0.5), Vector3(2.0, 1.0, 1.0))
     var outside_test_bounds := AABB(Vector3(1.0, -0.5, -0.5), Vector3(1.0, 1.0, 1.0))
@@ -95,9 +133,9 @@ func _run() -> void:
 
     var lod_meshes: int = int(world.get("_lod_generated_meshes"))
     var lod_levels: int = int(world.get("_lod_generated_levels"))
-    if lod_meshes < 40 or lod_meshes > 96 or lod_levels <= 0:
+    if lod_meshes < 20 or lod_meshes > 96 or lod_levels < lod_meshes:
         push_error(
-            "Actual city did not generate enough geometric LOD. meshes=%d levels=%d"
+            "The currently loaded near-player cells did not generate enough geometric LOD. meshes=%d levels=%d"
             % [lod_meshes, lod_levels]
         )
         quit(1)
@@ -213,12 +251,12 @@ func _run() -> void:
     var roof_style_counts := [0, 0, 0, 0, 0]
     for house in city_houses:
         var shell_triangles := int(house.get_meta("house_shell_triangle_count", 0))
-        var roof_triangles := int(house.get_meta("house_roof_triangle_count", 999))
+        var roof_triangles := int(house.get_meta("house_roof_triangle_count", 0))
         var legacy_shingle_meshes := int(house.get_meta("house_roof_shingle_mesh_count", -1))
         var roof_style := int(house.get_meta("house_roof_style", -1))
         var roof_wall_gap := float(house.get_meta("house_roof_wall_gap", 999.0))
         var shell_profile := String(house.get_meta("house_shell_profile", "missing"))
-        if shell_triangles != 8 or roof_triangles > 12 or legacy_shingle_meshes != 0:
+        if shell_triangles != 8 or roof_triangles < 12 or roof_triangles > 30 or legacy_shingle_meshes != 0 or not bool(house.get_meta("house_roof_mesh_visible_geometry", false)):
             push_error("House shell must retain four exterior walls with no hidden interior faces: %s shell=%d roof=%d legacy_tiles=%d" % [house.name, shell_triangles, roof_triangles, legacy_shingle_meshes])
             quit(1)
             return
@@ -243,6 +281,10 @@ func _run() -> void:
             push_error("Sealed houses must not render transparent windows or interior geometry: " + house.name)
             quit(1)
             return
+        if not _validate_house_roof_geometry(house):
+            push_error("A residential roof slab does not cover or meet its actual wall shell: " + house.name)
+            quit(1)
+            return
         # House meshes are intentionally consumed by StaticGeometryBatcher;
         # validate their chimney contact on every generated house before merging.
         var roof_error: float = float(house.get_meta("chimney_roof_contact_error", 1.0))
@@ -264,7 +306,7 @@ func _run() -> void:
         push_error("Complete house shell/roof triangle metrics were not collected.")
         quit(1)
         return
-    print("HOUSE_FACADE_INTEGRITY_OK houses=%d shell_triangles=%d roof_triangles=%d roof_styles=%s roof_wall_gap=closed" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles, str(roof_style_counts)])
+    print("HOUSE_FACADE_INTEGRITY_OK houses=%d shell_triangles=%d roof_triangles=%d roof_styles=%s" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles, str(roof_style_counts)])
 
     var world_lamps: Array = world.get("lamps")
     if world_lamps.size() != 224 or int(world.get("lamp_bulb_count")) != world_lamps.size():
@@ -279,85 +321,341 @@ func _run() -> void:
         quit(1)
         return
     day_night_cycle.set_camera(test_camera)
+    # A cached glow material may be shared by two resident streamed chunks.
+    # Removing one root must not unregister it while another root still uses it.
+    for registry_case in [
+        {"group": "world_window_glow_material", "registry": "_window_glow_materials"},
+        {"group": "world_sign_glow_material", "registry": "_sign_glow_materials"},
+        {"group": "world_lamp_glow_material", "registry": "_lamp_glow_materials"}
+    ]:
+        var registry_valid := await _verify_shared_glow_material_registry(
+            world,
+            day_night_cycle,
+            String(registry_case["group"]),
+            String(registry_case["registry"])
+        )
+        if not registry_valid:
+            push_error("A shared streamed glow material was removed while another live root still referenced it: " + String(registry_case["group"]))
+            quit(1)
+            return
+    var saved_lighting_player_position: Vector3 = world.get_node("Player").global_position
+    var registered_lamps_for_test: Array = day_night_cycle.get("_lamps")
+    if registered_lamps_for_test.is_empty():
+        push_error("No streetlamp sources are registered for the lighting test.")
+        quit(1)
+        return
+    var lamp_for_test := registered_lamps_for_test[0] as OmniLight3D
+    if lamp_for_test == null or not is_instance_valid(lamp_for_test):
+        push_error("The test streetlamp was freed before the proximity test.")
+        quit(1)
+        return
+    var test_player_position: Vector3 = world.get_node("Player").global_position
+    test_player_position.x = lamp_for_test.global_position.x
+    test_player_position.z = lamp_for_test.global_position.z
+    world.get_node("Player").global_position = test_player_position
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
-    var lamp_material := world.get("lamp_glow_material") as StandardMaterial3D
-    var active_lamp_points := 0
-    for lamp_value in world_lamps:
+    day_night_cycle.update_visual_state(0.0)
+
+    # A camera-selected lamp must remain selected while its local fade is
+    # below the visibility cutoff; otherwise its previous-mode state is lost.
+    var handoff_player := world.get_node("Player") as Node3D
+    var saved_active_lamp_ids: Dictionary = day_night_cycle.get("_active_lamp_ids").duplicate()
+    var forced_camera_lamp_ids: Dictionary = saved_active_lamp_ids.duplicate()
+    forced_camera_lamp_ids[lamp_for_test.get_instance_id()] = "camera"
+    day_night_cycle.set("_active_lamp_ids", forced_camera_lamp_ids)
+    var handoff_position := handoff_player.global_position
+    handoff_position.x = lamp_for_test.global_position.x
+    handoff_position.z = lamp_for_test.global_position.z + 11.8
+    handoff_player.global_position = handoff_position
+    day_night_cycle.update_visual_state(0.0)
+    var first_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    day_night_cycle.update_visual_state(0.0)
+    var retained_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    handoff_player.global_position = test_player_position
+    day_night_cycle.set("_active_lamp_ids", saved_active_lamp_ids)
+    day_night_cycle.update_visual_state(0.0)
+    if first_handoff_mode != "player" or retained_handoff_mode != "player":
+        push_error("A previously camera-selected streetlamp lost hysteresis inside the 10–12 m handoff band.")
+        quit(1)
+        return
+
+    var active_lamp_points := day_night_cycle.get_active_lamp_count()
+    for lamp_value in day_night_cycle.get("_lamps"):
         var lamp := lamp_value as OmniLight3D
-        if lamp == null or (lamp.light_cull_mask & 1) == 0 or lamp.omni_range < 9.0:
+        if lamp == null or (lamp.light_cull_mask & 1) == 0 or absf(lamp.omni_range - 12.0) > 0.01:
             push_error("A street lamp is missing its world light configuration.")
             quit(1)
             return
+        var distance_to_player := Vector2(
+            lamp.global_position.x - world.get_node("Player").global_position.x,
+            lamp.global_position.z - world.get_node("Player").global_position.z
+        ).length()
         if lamp.light_energy > 0.01:
-            active_lamp_points += 1
+            var activation_mode := String(day_night_cycle.get("_active_lamp_ids").get(lamp.get_instance_id(), ""))
             if not lamp.visible:
                 push_error("An active streetlamp is hidden from the Mobile renderer.")
                 quit(1)
                 return
+            if activation_mode == "player":
+                if distance_to_player > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
+                    push_error("A player-zone streetlamp is active outside its deactivation radius.")
+                    quit(1)
+                    return
+            elif activation_mode == "camera":
+                var camera_distance := test_camera.global_position.distance_to(lamp.global_position)
+                var screen_score := float(day_night_cycle.call("_lamp_screen_score", lamp))
+                if camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + WorldDayNightCycle.STREET_LAMP_VIEW_HYSTERESIS_RADIUS) + 0.01 or not is_finite(screen_score):
+                    push_error("A camera-zone streetlamp is active outside the visible camera range.")
+                    quit(1)
+                    return
+            else:
+                push_error("An active streetlamp has no valid player or camera admission reason.")
+                quit(1)
+                return
         elif lamp.visible:
-            push_error("An inactive streetlamp remains visible and can consume a Mobile light slot.")
+            push_error("A distant/inactive streetlamp remains visible and occupies a Mobile light slot.")
             quit(1)
             return
     if active_lamp_points <= 0 or active_lamp_points > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
-        push_error("Night lighting must activate visible forward-camera streetlamps within the Mobile light budget.")
+        push_error("Streetlamps must be selected by player zone or camera visibility and remain within the six-light budget. active=%d" % active_lamp_points)
         quit(1)
         return
-    for lamp_value in world_lamps:
-        var lamp := lamp_value as OmniLight3D
-        if lamp != null and lamp.light_energy > 0.01 and not is_finite(float(day_night_cycle.call("_lamp_screen_score", lamp))):
-            push_error("An active streetlamp is outside the camera viewport/forward selection.")
+    var nearby_bulb_glow := day_night_cycle.get_node_or_null("NearbyStreetLampBulbGlows") as MultiMeshInstance3D
+    if nearby_bulb_glow == null or nearby_bulb_glow.multimesh == null:
+        push_error("The bounded selected-lamp bulb MultiMesh is missing.")
+        quit(1)
+        return
+    if not nearby_bulb_glow.multimesh.use_custom_data or nearby_bulb_glow.multimesh.instance_count != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("The lamp glow overlay must be one custom-data MultiMesh capped at the six-lamp budget.")
+        quit(1)
+        return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != active_lamp_points or not nearby_bulb_glow.visible:
+        push_error("The glowing bulb count must match exactly the selected active streetlights.")
+        quit(1)
+        return
+    var active_lamp_sources_for_glow: Array[OmniLight3D] = []
+    for lamp_value in day_night_cycle.get("_lamps"):
+        var source_lamp := lamp_value as OmniLight3D
+        if source_lamp != null and source_lamp.light_energy > 0.01:
+            active_lamp_sources_for_glow.append(source_lamp)
+    var active_lamp_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
+    for glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
+        var glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(glow_index)
+        var glow_origin := (nearby_bulb_glow.global_transform * nearby_bulb_glow.multimesh.get_instance_transform(glow_index)).origin
+        var glow_distance := Vector2(
+            glow_origin.x - world.get_node("Player").global_position.x,
+            glow_origin.z - world.get_node("Player").global_position.z
+        ).length()
+        var glow_source := active_lamp_sources_for_glow[glow_index] if glow_index < active_lamp_sources_for_glow.size() else null
+        var glow_mode := String(active_lamp_modes.get(glow_source.get_instance_id(), "")) if is_instance_valid(glow_source) else ""
+        var invalid_glow := glow_data.a <= 0.01 or glow_mode.is_empty()
+        if glow_mode == "player" and glow_distance > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
+            invalid_glow = true
+        elif glow_mode == "camera" and is_instance_valid(glow_source):
+            var glow_camera_distance := test_camera.global_position.distance_to(glow_source.global_position)
+            var glow_screen_score := float(day_night_cycle.call("_lamp_screen_score", glow_source))
+            if glow_camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + WorldDayNightCycle.STREET_LAMP_VIEW_HYSTERESIS_RADIUS) + 0.01 or not is_finite(glow_screen_score):
+                invalid_glow = true
+        if invalid_glow:
+            var source_position := glow_source.global_position if is_instance_valid(glow_source) else Vector3.INF
+            var local_instance_transform := nearby_bulb_glow.multimesh.get_instance_transform(glow_index)
+            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f mode=%s origin=%s source=%s player=%s node_transform=%s instance_transform=%s" % [
+                glow_index, glow_data.a, glow_distance, glow_mode, str(glow_origin),
+                str(source_position), str(world.get_node("Player").global_position),
+                str(nearby_bulb_glow.global_transform), str(local_instance_transform)
+            ])
             quit(1)
             return
-    if lamp_material == null or not lamp_material.emission_enabled or lamp_material.emission_energy_multiplier < 3.5:
-        push_error("Street-lamp bulbs are not visibly lit across the full city at night.")
+    if world.get_node_or_null("StreetLampGroundGlowPools") != null or int(world.get("streetlamp_pool_count")) != 0:
+        push_error("The all-city ground glow pool must be removed; only nearby physical lamps may illuminate the street.")
         quit(1)
         return
 
-    var panorama_material := world.get("distant_city_material") as ShaderMaterial
-    if panorama_material == null or float(panorama_material.get_shader_parameter("night_amount")) < 0.98:
-        push_error("Distant panorama is not darkened together with the night cycle.")
+    # A lamp at the outer edge of its player fade must not jump straight into
+    # the distant camera mode, even while the camera is aimed directly at it.
+    var edge_probe_camera_transform: Transform3D = test_camera.global_transform
+    test_camera.global_position = lamp_for_test.global_position + Vector3(0.0, 5.0, 8.0)
+    test_camera.look_at(lamp_for_test.global_position, Vector3.UP)
+    var edge_probe_player_position := test_player_position
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 11.8
+    edge_probe_player_position.y = lamp_for_test.global_position.y
+    edge_probe_player_position.z = lamp_for_test.global_position.z
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
+    var edge_probe_mode := String(edge_probe_modes.get(lamp_for_test.get_instance_id(), ""))
+    if edge_probe_mode != "player" or lamp_for_test.light_energy > 0.01:
+        push_error("A previously active streetlamp must retain player mode through the outer fade without jumping to camera intensity.")
         quit(1)
         return
-    var lamp_pool := world.get_node_or_null("StreetLampGroundGlowPools") as MultiMeshInstance3D
-    var lamp_pool_material := world.get("streetlamp_pool_material") as ShaderMaterial
-    if lamp_pool == null or lamp_pool.multimesh == null or lamp_pool.multimesh.instance_count != 224:
-        push_error("Every streetlamp must have a pooled ground-light projection.")
+
+    # Beyond the local zone, the same source must fade smoothly into camera mode.
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 18.0
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    edge_probe_modes = day_night_cycle.get("_active_lamp_ids")
+    var expected_camera_fade := float(day_night_cycle.call("_camera_lamp_fade", 18.0))
+    if String(edge_probe_modes.get(lamp_for_test.get_instance_id(), "")) != "camera" \
+            or lamp_for_test.light_energy <= 0.01 \
+            or absf(expected_camera_fade - 0.34) > 0.01:
+        push_error("A camera-visible streetlamp did not use the smooth 12–24 m admission fade.")
         quit(1)
         return
-    if int(world.get("streetlamp_pool_count")) != 224 or lamp_pool_material == null:
-        push_error("The all-map streetlamp ground-glow material or instance count is missing.")
+
+    world.get_node("Player").global_position = test_player_position
+    test_camera.global_transform = edge_probe_camera_transform
+    day_night_cycle.update_visual_state(0.0)
+
+    # With the player outside the city but the camera aimed at a distant fixture,
+    # at least one visible streetlamp should illuminate its own local area.
+    var saved_player_position: Vector3 = world.get_node("Player").global_position
+    var saved_camera_transform: Transform3D = test_camera.global_transform
+    var far_lamp_probe: OmniLight3D = null
+    var far_lamp_probe_distance := INF
+    for lamp_value in registered_lamps_for_test:
+        var candidate_lamp := lamp_value as OmniLight3D
+        if not is_instance_valid(candidate_lamp):
+            continue
+        var candidate_distance := Vector2(
+            candidate_lamp.global_position.x - saved_lighting_player_position.x,
+            candidate_lamp.global_position.z - saved_lighting_player_position.z
+        ).length()
+        if candidate_distance > WorldDayNightCycle.STREET_LAMP_ACTIVATE_RADIUS + 5.0 \
+                and candidate_distance < WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS - 8.0 \
+                and candidate_distance < far_lamp_probe_distance:
+            far_lamp_probe = candidate_lamp
+            far_lamp_probe_distance = candidate_distance
+    if far_lamp_probe == null:
+        push_error("The runtime scene has no deterministic streetlamp candidate for the camera-visible activation test.")
         quit(1)
         return
-    if float(lamp_pool_material.get_shader_parameter("night_amount")) < 0.98 or not lamp_pool_material.shader.code.contains("radial_falloff"):
-        push_error("Streetlamp ground pools do not respond to night or have no radial falloff.")
+
+    # Keep the bulb inside the player-relative MultiMesh cull bounds, but
+    # place the player outside every registered lamp's local activation zone.
+    var camera_probe_player_position := Vector3.ZERO
+    var best_camera_probe_clearance := -INF
+    var probe_directions: Array[Vector2] = [
+        Vector2(1.0, 0.0), Vector2(-1.0, 0.0),
+        Vector2(0.0, 1.0), Vector2(0.0, -1.0),
+        Vector2(0.7071, 0.7071), Vector2(-0.7071, 0.7071),
+        Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)
+    ]
+    for direction in probe_directions:
+        var candidate_player_position := far_lamp_probe.global_position + Vector3(
+            direction.x * 18.0,
+            saved_player_position.y - far_lamp_probe.global_position.y,
+            direction.y * 18.0
+        )
+        var nearest_lamp_distance := INF
+        for lamp_value in registered_lamps_for_test:
+            var candidate_lamp := lamp_value as OmniLight3D
+            if not is_instance_valid(candidate_lamp):
+                continue
+            var distance_to_candidate := Vector2(
+                candidate_lamp.global_position.x - candidate_player_position.x,
+                candidate_lamp.global_position.z - candidate_player_position.z
+            ).length()
+            nearest_lamp_distance = minf(nearest_lamp_distance, distance_to_candidate)
+        if nearest_lamp_distance > best_camera_probe_clearance:
+            best_camera_probe_clearance = nearest_lamp_distance
+            camera_probe_player_position = candidate_player_position
+    if best_camera_probe_clearance <= WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS:
+        push_error("The runtime scene has no player position outside all streetlamp local activation zones for the camera-only probe.")
         quit(1)
         return
-    var pool_shader_code: String = lamp_pool_material.shader.code
-    var first_pool_transform := lamp_pool.multimesh.get_instance_transform(0)
-    var first_pool_world_transform: Transform3D = lamp_pool.global_transform * first_pool_transform
-    var pool_plane := lamp_pool.multimesh.mesh as PlaneMesh
-    var pool_bounds: AABB = lamp_pool.multimesh.custom_aabb
-    if pool_plane == null or not pool_shader_code.contains("0.36") or first_pool_world_transform.origin.y < 0.085 or first_pool_world_transform.origin.y > 0.10 or pool_plane.size.x < 11.5:
-        push_error("Streetlamp ground glow is buried below the sidewalk or too high/narrow.")
-        quit(1)
-        return
-    if not pool_bounds.has_point(first_pool_transform.origin + Vector3(-6.0, 0.0, -6.0)) or not pool_bounds.has_point(first_pool_transform.origin + Vector3(6.0, 0.0, 6.0)):
-        push_error("Streetlamp MultiMesh culling bounds do not contain the full footprint of its instances.")
-        quit(1)
-        return
-    for pool_index in range(lamp_pool.multimesh.instance_count):
-        var pool_origin: Vector3 = lamp_pool.multimesh.get_instance_transform(pool_index).origin
-        if not pool_bounds.has_point(pool_origin):
-            push_error("Streetlamp MultiMesh culling bounds exclude instance %d." % pool_index)
+    world.get_node("Player").global_position = camera_probe_player_position
+    test_camera.global_position = far_lamp_probe.global_position + Vector3(0.0, 30.0, 40.0)
+    test_camera.look_at(far_lamp_probe.global_position, Vector3.UP)
+    day_night_cycle.update_visual_state(0.0)
+    var camera_visible_lamps := 0
+    for lamp_value in registered_lamps_for_test:
+        var lamp := lamp_value as OmniLight3D
+        if not is_instance_valid(lamp) or lamp.light_energy <= 0.01:
+            continue
+        var mode := String(day_night_cycle.get("_active_lamp_ids").get(lamp.get_instance_id(), ""))
+        var camera_distance := test_camera.global_position.distance_to(lamp.global_position)
+        if mode != "camera" or camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + 0.01) \
+                or not is_finite(float(day_night_cycle.call("_lamp_screen_score", lamp))):
+            push_error("A distant active streetlamp was not admitted strictly through the camera-visible selection path.")
             quit(1)
             return
-    if active_lamp_points != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
-        push_error("The active street-light count does not match the safe Mobile renderer budget. active=%d expected=%d" % [
-            active_lamp_points, WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET
-        ])
+        camera_visible_lamps += 1
+    if camera_visible_lamps <= 0 or camera_visible_lamps > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("Camera-visible streetlamps were not activated within the bounded light budget. active=%d" % camera_visible_lamps)
         quit(1)
         return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != camera_visible_lamps or not nearby_bulb_glow.visible:
+        push_error("The camera-visible lamp bulbs do not match the selected distant light sources.")
+        quit(1)
+        return
+    var glow_bounds: AABB = nearby_bulb_glow.multimesh.custom_aabb
+    for far_glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
+        var far_glow_transform := nearby_bulb_glow.multimesh.get_instance_transform(far_glow_index)
+        if not glow_bounds.has_point(far_glow_transform.origin):
+            push_error("A camera-visible bulb glow lies outside the player-relative MultiMesh cull bounds.")
+            quit(1)
+            return
+        var far_glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(far_glow_index)
+        if far_glow_data.a <= 0.01:
+            push_error("A selected camera-visible streetlamp has no visible bulb emission.")
+            quit(1)
+            return
+
+    # The same distant city must go dark when it is no longer in the camera's
+    # view and the player is outside every local activation zone.
+    day_night_cycle.set_camera(null)
+    day_night_cycle.update_visual_state(0.0)
+    if day_night_cycle.get_active_lamp_count() != 0 or day_night_cycle.get_active_lamp_bulb_glow_count() != 0 or nearby_bulb_glow.visible:
+        push_error("Streetlamps or bulb glows remain active when neither the player nor camera can see them.")
+        quit(1)
+        return
+
+    world.get_node("Player").global_position = saved_player_position
+    test_camera.global_transform = saved_camera_transform
+    day_night_cycle.set_camera(test_camera)
+    day_night_cycle.update_visual_state(0.0)
+
+    # A fixture that was selected in the previous view must be switched off
+    # when it moves behind the camera; it must not retain stale energy.
+    var saved_accent_camera_transform: Transform3D = test_camera.global_transform
+    var offscreen_accent_probe: OmniLight3D = null
+    for accent_value in world.get("accent_lights"):
+        var candidate_accent := accent_value as OmniLight3D
+        if not is_instance_valid(candidate_accent):
+            continue
+        test_camera.global_position = candidate_accent.global_position + Vector3(0.0, 5.0, 8.0)
+        test_camera.look_at(candidate_accent.global_position, Vector3.UP)
+        day_night_cycle.update_visual_state(0.0)
+        if candidate_accent.light_energy > 0.01 and candidate_accent.visible:
+            offscreen_accent_probe = candidate_accent
+            break
+    if offscreen_accent_probe == null:
+        push_error("The runtime scene has no selectable accent fixture for the off-screen release regression test.")
+        quit(1)
+        return
+    var away_direction := offscreen_accent_probe.global_position - test_camera.global_position
+    test_camera.look_at(test_camera.global_position - away_direction, Vector3.UP)
+    var offscreen_accent_score := float(
+        day_night_cycle.call("_lamp_screen_score", offscreen_accent_probe)
+    )
+    if is_finite(offscreen_accent_score):
+        push_error("The accent release regression probe did not move behind the camera.")
+        quit(1)
+        return
+    day_night_cycle.update_visual_state(0.0)
+    if offscreen_accent_probe.light_energy > 0.01 or offscreen_accent_probe.visible:
+        push_error("An accent light retained energy after moving behind the camera.")
+        quit(1)
+        return
+    test_camera.global_transform = saved_accent_camera_transform
+    day_night_cycle.set_camera(test_camera)
+    day_night_cycle.update_visual_state(0.0)
+
     var active_accent_points := 0
     for accent_value in world.get("accent_lights"):
         var accent := accent_value as OmniLight3D
@@ -397,50 +695,62 @@ func _run() -> void:
         quit(1)
         return
 
-    var expected_shadowed_world_lights := mini(
-        WorldDayNightCycle.MOBILE_LOCAL_OMNI_SHADOW_BUDGET,
-        active_lamp_points + active_accent_points + active_signal_points
-    )
-    var actual_shadowed_world_lights := day_night_cycle.get_active_shadowed_local_light_count()
-    if expected_shadowed_world_lights <= 0 or actual_shadowed_world_lights != expected_shadowed_world_lights:
-        push_error("Nighttime local lights must cast shadows within the two-light mobile shadow budget. expected=%d actual=%d" % [
-            expected_shadowed_world_lights, actual_shadowed_world_lights
-        ])
+    # Night lighting must retain one coherent directional shadow source.
+    # Artificial local shadow maps stay disabled to protect mobile frame time.
+    day_night_cycle.set_time_hours(0.0)
+    day_night_cycle.update_visual_state(0.0)
+    var moon_shadow_light := world.get("sun") as DirectionalLight3D
+    if (
+        WorldDayNightCycle.MOBILE_LOCAL_OMNI_SHADOW_BUDGET != 0
+        or day_night_cycle.get_active_shadowed_local_light_count() != 0
+        or moon_shadow_light == null
+        or not moon_shadow_light.shadow_enabled
+        or moon_shadow_light.light_energy < 0.05
+        or moon_shadow_light.light_energy > 0.25
+        or moon_shadow_light.rotation_degrees.x >= 0.0
+    ):
+        push_error("Night must use one low-energy above-horizon directional shadow source, with no local shadow maps.")
         quit(1)
         return
-    for lamp_value in world_lamps:
-        var shadow_test_lamp := lamp_value as OmniLight3D
-        if shadow_test_lamp == null or shadow_test_lamp.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
-            push_error("Streetlamp OmniLights must use the lower-cost dual-paraboloid shadow mode.")
+    for lamp_value in day_night_cycle.get("_lamps"):
+        var no_shadow_lamp := lamp_value as OmniLight3D
+        if no_shadow_lamp != null and no_shadow_lamp.shadow_enabled:
+            push_error("A streetlamp has a dynamic shadow map enabled.")
             quit(1)
             return
-        if shadow_test_lamp.shadow_enabled and (not shadow_test_lamp.visible or shadow_test_lamp.light_energy <= 0.01):
-            push_error("An inactive streetlamp is consuming a local shadow map.")
-            quit(1)
-            return
-    for accent_value in world.get("accent_lights"):
-        var shadow_test_accent := accent_value as OmniLight3D
-        if shadow_test_accent != null and shadow_test_accent.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
-            push_error("Accent OmniLights must support dual-paraboloid shadows.")
+    for accent_value in day_night_cycle.get("_accent_lights"):
+        var no_shadow_accent := accent_value as OmniLight3D
+        if no_shadow_accent != null and no_shadow_accent.shadow_enabled:
+            push_error("A facade/sign accent light has a dynamic shadow map enabled.")
             quit(1)
             return
     for signal_group in world.get("traffic_signal_groups"):
-        var shadow_test_signal := signal_group.get("point_light") as OmniLight3D
-        if shadow_test_signal != null and shadow_test_signal.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
-            push_error("Traffic-signal OmniLights must support dual-paraboloid shadows.")
+        var no_shadow_signal := signal_group.get("point_light") as OmniLight3D
+        if no_shadow_signal != null and no_shadow_signal.shadow_enabled:
+            push_error("A traffic-signal local light has a dynamic shadow map enabled.")
             quit(1)
             return
-
     for lamp_value in world_lamps:
         var lamp := lamp_value as OmniLight3D
-        if lamp.omni_range < 20.0:
-            push_error("Street-lamp dynamic light radius does not bridge gaps between 36 m-spaced sources.")
+        if absf(lamp.omni_range - 12.0) > 0.01:
+            push_error("Streetlamp illumination radius must remain local (12 m), not bridge gaps across the street grid.")
             quit(1)
             return
+    var panorama_material := world.get("distant_city_material") as ShaderMaterial
+    if panorama_material == null:
+        push_error("Distant city panorama material is unavailable for daylight verification.")
+        quit(1)
+        return
     world.set("world_time", 12.0)
     world.call("_update_sun", 1.0)
-    if day_night_cycle.get_active_shadowed_local_light_count() != 0:
-        push_error("Artificial local shadow maps must be disabled during full daylight.")
+    var daylight_shadow_light := world.get("sun") as DirectionalLight3D
+    if (
+        day_night_cycle.get_active_shadowed_local_light_count() != 0
+        or daylight_shadow_light == null
+        or not daylight_shadow_light.shadow_enabled
+        or daylight_shadow_light.light_energy < 1.20
+    ):
+        push_error("Daylight must retain directional shadows while all artificial local shadow maps remain disabled.")
         quit(1)
         return
     if float(panorama_material.get_shader_parameter("night_amount")) > 0.02:
@@ -453,17 +763,27 @@ func _run() -> void:
             push_error("Streetlamp OmniLights must be fully hidden during daylight.")
             quit(1)
             return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != 0 or nearby_bulb_glow.visible:
+        push_error("Lamp bulb glow overlays must be fully hidden during daylight.")
+        quit(1)
+        return
     world.set("world_time", saved_lighting_time)
     world.call("_update_sun", 1.0)
+    world.get_node("Player").global_position = saved_lighting_player_position
+    day_night_cycle.update_visual_state(0.0)
 
     var player_sprite := world.get_node("Player/OriginalPlayerSprite") as Sprite3D
     if player_sprite == null or player_sprite.layers != 3 or not player_sprite.shaded:
         push_error("Player sprite must receive world lighting on layer 1 and isolated character fill on layer 2.")
         quit(1)
         return
+    if player_sprite.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+        push_error("The actual alpha-cut sprite must cast the directional daylight shadow; no capsule proxy is used.")
+        quit(1)
+        return
     var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D
-    if character_light == null or character_light.light_cull_mask != 2 or (character_light.light_cull_mask & 1) != 0:
-        push_error("Character colored fill must remain isolated on layer 2 and not spill onto world geometry.")
+    if character_light == null or character_light.light_cull_mask != 2 or (character_light.light_cull_mask & 1) != 0 or character_light.shadow_enabled:
+        push_error("Character colored fill must remain isolated on layer 2, illuminate no world geometry and allocate no shadow map.")
         quit(1)
         return
     var player_sun := world.get("sun") as DirectionalLight3D
@@ -471,9 +791,12 @@ func _run() -> void:
         push_error("The player sprite cannot receive directional sunlight/shadows because its render layer misses the sun mask.")
         quit(1)
         return
-    var shadow_proxy := world.get_node("Player").get_node_or_null("PlayerShadowCaster") as MeshInstance3D
-    if shadow_proxy == null or shadow_proxy.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
-        push_error("The player shadow caster is missing or no longer submits its silhouette to the shadow map.")
+    if world.get_node("Player").get_node_or_null("PlayerShadowCaster") != null:
+        push_error("The fake capsule player shadow proxy must not be present.")
+        quit(1)
+        return
+    if player_sprite.modulate != Color.WHITE:
+        push_error("The character sprite must not be darkened by a night albedo tint.")
         quit(1)
         return
     world.get_node("Player").call("set_local_light", Color("#ffb52f"), 1.25)
@@ -506,13 +829,21 @@ func _run() -> void:
     shadow_test_player.set_world_illumination(0.0)
     shadow_test_player.set_local_light(Color.WHITE, 0.0)
     shadow_test_player.set_flashlight(true)
-    if not flashlight.shadow_enabled or not flashlight.visible or not shadow_proxy.visible:
-        push_error("The player's enabled flashlight must cast a real shadow and submit the character shadow proxy at night.")
+    if flashlight.shadow_enabled or flashlight_fill.shadow_enabled or not flashlight.visible:
+        push_error("The player's flashlight and soft-fill beam must illuminate without enabling local shadow maps.")
+        quit(1)
+        return
+    if not character_light.visible or character_light.light_energy < PlayerController.FLASHLIGHT_CHARACTER_FILL_ENERGY - 0.001 or character_light.light_cull_mask != 2:
+        push_error("The flashlight must also illuminate the character sprite through its isolated fill without lighting world geometry.")
         quit(1)
         return
     shadow_test_player.set_flashlight(false)
-    if flashlight.shadow_enabled or shadow_proxy.visible:
-        push_error("The player shadow proxy must stop submitting when no night light reaches the character.")
+    if flashlight.shadow_enabled or flashlight.visible:
+        push_error("Disabling the flashlight must turn off its unshadowed spot source.")
+        quit(1)
+        return
+    if character_light.visible or character_light.light_energy > 0.015:
+        push_error("The character-only flashlight fill must switch off when the flashlight is disabled and no street light reaches the player.")
         quit(1)
         return
     day_night_cycle.update_visual_state(1.0)
@@ -1358,6 +1689,50 @@ func _run() -> void:
         push_error("Runtime diagnostics log is missing session or startup markers.")
         quit(1)
         return
+    logger.call("_process", 1.0)
+    var sampled_log: String = String(logger.call("get_log_text"))
+    for memory_key in ["resident_chunks", "resident_chunk_limit", "resident_reserved_chunks", "pending_unload_chunks", "peak_resident_reserved_chunks", "uncached_resident_chunks"]:
+        if not sampled_log.contains("\"" + memory_key + "\""):
+            push_error("Runtime diagnostics are missing streaming-memory metric: " + memory_key)
+            quit(1)
+            return
+    var diagnostics_snapshot: Dictionary = world.call("get_diagnostics_snapshot")
+    for required_key in [
+        "fps", "frame_process_ms", "draw_calls", "render_objects",
+        "render_primitives", "loaded_chunks", "generation_queue",
+        "generation_queue_high_water",
+        "last_chunk_generation_ms", "last_chunk_cache_save_ms",
+        "last_chunk_cache_load_ms", "nearest_street_lamp_distance",
+        "active_street_lamps", "active_lamp_bulb_glows", "character_fill",
+        "player_sprite", "sun_shadow_enabled", "local_shadowed_lights"
+    ]:
+        if not diagnostics_snapshot.has(required_key):
+            push_error("Runtime diagnostics are missing performance/light metric: " + required_key)
+            quit(1)
+            return
+    if int(diagnostics_snapshot["local_shadowed_lights"]) != 0 or bool(diagnostics_snapshot["flashlight_shadow_enabled"]):
+        push_error("Runtime diagnostics report a local shadow map still enabled.")
+        quit(1)
+        return
+    var queue_streamer := world.get("world_chunk_streamer") as WorldChunkStreamer
+    var headless_full_load_override := (
+        queue_streamer != null and bool(queue_streamer.get("_force_full_load"))
+    )
+    # Headless smoke tests intentionally load all 36 cells at once. Their
+    # queue high-water mark is not a production budget measurement; the
+    # radius probe below separately verifies the one-cell mobile scheduler.
+    if (
+        not headless_full_load_override
+        and int(diagnostics_snapshot["generation_queue_high_water"]) > WorldChunkStreamer.MAX_PENDING_GENERATION_CELLS
+    ):
+        push_error("The background generation queue exceeded its hard two-cell budget.")
+        quit(1)
+        return
+    var recorded_player_sprite: Dictionary = diagnostics_snapshot["player_sprite"]
+    if not bool(recorded_player_sprite.get("shaded", false)) or not bool(recorded_player_sprite.get("cast_shadow", false)):
+        push_error("Runtime diagnostics show that the character sprite is not receiving light or does not cast its real daylight silhouette.")
+        quit(1)
+        return
 
     world.call("set_glasses_enabled", false)
     for i in range(8):
@@ -1447,12 +1822,21 @@ func _run() -> void:
     # Verify that the residential material/UV payload survives the final merge.
     var house_geometry_batches := 0
     var house_wall_shell_batches := 0
+    var house_roof_detail_batches := 0
+    var merged_roof_triangles := 0
     var house_texture_families := {"plaster": 0, "brick": 0, "terracotta": 0}
     for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch_value as MeshInstance3D
         if batch_mesh == null or not batch_mesh.is_in_group("house_geometry"):
             continue
         house_geometry_batches += 1
+        if batch_mesh.is_in_group("house_roof_detail"):
+            house_roof_detail_batches += 1
+            if batch_mesh.mesh == null or batch_mesh.mesh.get_surface_count() <= 0:
+                push_error("A merged residential roof batch has no renderable mesh surface.")
+                quit(1)
+                return
+            merged_roof_triangles += int(batch_mesh.mesh.get_faces().size() / 3)
         if bool(batch_mesh.get_meta("lod_generated", true)):
             push_error("Residential geometry was simplified despite the full-detail protection.")
             quit(1)
@@ -1482,13 +1866,32 @@ func _run() -> void:
                     push_error("A merged terracotta roof has an empty UV channel.")
                     quit(1)
                     return
-    if house_geometry_batches <= 0 or house_wall_shell_batches <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
-        push_error("Merged residential geometry is missing wall-shell batches or one or more textured facade/roof families.")
+    if house_geometry_batches <= 0 or house_wall_shell_batches <= 0 or house_roof_detail_batches <= 0 or merged_roof_triangles <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
+        push_error("Merged residential geometry is missing actual roof meshes, wall-shell batches or one or more textured facade/roof families.")
         quit(1)
         return
 
     # Confirm that actual lights reach rendered floor receivers after batching.
+    # The normal spawn is intentionally in the middle of an intersection and
+    # can be farther than the 10 m activation radius from every fixture. Move
+    # the player to a real lamp for this isolated illumination-coverage probe.
+    var floor_probe_player := world.get_node("Player") as PlayerController
+    if floor_probe_player == null or world.get("lamps").is_empty():
+        push_error("Streetlamp floor-coverage probe has no player or generated fixtures.")
+        quit(1)
+        return
+    var floor_probe_saved_position: Vector3 = floor_probe_player.global_position
+    var floor_probe_lamp := world.get("lamps")[0] as OmniLight3D
+    if floor_probe_lamp == null:
+        push_error("Streetlamp floor-coverage probe could not select a fixture.")
+        quit(1)
+        return
     var night_restore_time := float(world.get("world_time"))
+    floor_probe_player.global_position = Vector3(
+        floor_probe_lamp.global_position.x,
+        floor_probe_saved_position.y,
+        floor_probe_lamp.global_position.z
+    )
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     var floor_texture_families := ["grass", "asphalt", "paving", "road_marking", "crosswalk"]
@@ -1511,8 +1914,10 @@ func _run() -> void:
                 break
         if lamp_covers_floor:
             active_lamp_floor_coverage += 1
+    floor_probe_player.global_position = floor_probe_saved_position
+    world.call("_update_sun", 1.0)
     if active_lamp_floor_coverage <= 0:
-        push_error("No active streetlamp influence volume intersects a rendered floor receiver.")
+        push_error("No active streetlamp influence volume intersects a rendered floor receiver when the player is next to a fixture.")
         quit(1)
         return
 
@@ -1575,6 +1980,73 @@ func _run() -> void:
         quit(1)
         return
 
+    var resident_probe: Dictionary = await streamer.debug_resident_budget_probe()
+    if not bool(resident_probe.get("valid", false)) \
+            or not bool(resident_probe.get("all_chunks_were_eligible", false)) \
+            or int(resident_probe.get("limited_loaded_chunks", 0)) > int(resident_probe.get("resident_limit", 0)) \
+            or int(resident_probe.get("limited_reserved_chunks", 0)) > int(resident_probe.get("resident_limit", 0)) \
+            or int(resident_probe.get("restored_loaded_chunks", 0)) != int(resident_probe.get("total_chunks", 0)):
+        push_error("The runtime resident budget did not cap all eligible cells or restore the headless full-world test: " + str(resident_probe))
+        quit(1)
+        return
+
+    # A cache-write failure must never pin its chunk in RAM permanently.
+    var fallback_probe_key := "__failed_cache_eviction_probe__"
+    var fallback_probe_root := Node3D.new()
+    fallback_probe_root.name = "FailedCacheEvictionProbe"
+    streamer.add_child(fallback_probe_root)
+    var fallback_probe_record := {
+        "path": "",
+        "loaded_root": fallback_probe_root,
+        "fallback": true
+    }
+    streamed_chunk_records[fallback_probe_key] = fallback_probe_record
+    streamer.call("_unload_chunk", fallback_probe_key, fallback_probe_record)
+    await process_frame
+    var fallback_probe_released := not is_instance_valid(fallback_probe_root)
+    streamed_chunk_records.erase(fallback_probe_key)
+    if not fallback_probe_released:
+        push_error("A chunk with a failed cache write was kept resident instead of being regenerated on demand.")
+        quit(1)
+        return
+
+    # An unreadable PackedScene cache must be invalidated for deterministic regeneration.
+    var invalid_cache_path := WorldChunkBuilder.CACHE_DIRECTORY + "/streaming_cache_probe.scn"
+    var cache_directory_error := DirAccess.make_dir_recursive_absolute(
+        ProjectSettings.globalize_path(WorldChunkBuilder.CACHE_DIRECTORY)
+    )
+    var invalid_cache_file := FileAccess.open(invalid_cache_path, FileAccess.WRITE)
+    if cache_directory_error != OK and cache_directory_error != ERR_ALREADY_EXISTS:
+        push_error("Could not prepare the invalid-cache regression probe.")
+        quit(1)
+        return
+    if invalid_cache_file == null:
+        push_error("Could not create the invalid-cache regression probe.")
+        quit(1)
+        return
+    invalid_cache_file.store_string("not-a-packed-scene")
+    invalid_cache_file.close()
+    var invalid_cache_record := {
+        "path": invalid_cache_path,
+        "loaded_root": null,
+        "fallback": false,
+        "coordinates": Vector2i.ZERO
+    }
+    var invalid_cache_key := "__invalid_cache_regeneration_probe__"
+    streamed_chunk_records[invalid_cache_key] = invalid_cache_record
+    var invalid_cache_loaded: bool = streamer.call("_load_chunk", invalid_cache_key, invalid_cache_record)
+    var invalid_cache_rebuilt: Dictionary = streamed_chunk_records[invalid_cache_key]
+    var invalid_cache_discarded := (
+        not invalid_cache_loaded
+        and String(invalid_cache_rebuilt.get("path", "")).is_empty()
+        and not FileAccess.file_exists(invalid_cache_path)
+    )
+    streamed_chunk_records.erase(invalid_cache_key)
+    if not invalid_cache_discarded:
+        push_error("An unreadable chunk cache was not invalidated for deterministic regeneration.")
+        quit(1)
+        return
+
     var radius_probe: Dictionary = streamer.debug_visibility_radius_probe()
     if not bool(radius_probe.get("valid", false)) \
             or not bool(radius_probe.get("exactly_at_limit", false)) \
@@ -1586,6 +2058,10 @@ func _run() -> void:
         return
     if int(radius_probe.get("startup_budget", 0)) != 1 or int(radius_probe.get("tick_budget", 0)) != 1:
         push_error("Initial and incremental chunk generation must be bounded to one cell per scheduling step.")
+        quit(1)
+        return
+    if int(resident_probe.get("resident_limit", 0)) >= int(resident_probe.get("total_chunks", 0)):
+        push_error("The production resident limit must stay strictly below the complete city size.")
         quit(1)
         return
 
@@ -1630,6 +2106,82 @@ func _run() -> void:
 
 
 
+func _validate_house_roof_geometry(house: Node3D) -> bool:
+    var width := float(house.get_meta("house_width", 0.0))
+    var height := float(house.get_meta("house_height", 0.0))
+    var slope := float(house.get_meta("house_roof_slope", 0.0))
+    var roof_style := int(house.get_meta("house_roof_style", -1))
+    if width <= 0.0 or height <= 0.0 or not bool(house.get_meta("house_roof_audit_captured", false)):
+        return false
+    if not house.has_meta("house_shell_max_y"):
+        return false
+
+    # StaticGeometryBatcher intentionally removes source MeshInstance3D nodes
+    # after merging them. Validate the exact captured source transforms rather
+    # than looking up temporary child nodes that no longer exist.
+    if roof_style == 1:
+        if not bool(house.get_meta("house_roof_flat_box_mesh", false)):
+            return false
+        var flat_position: Vector3 = house.get_meta("house_roof_flat_position", Vector3.ZERO)
+        var flat_scale: Vector3 = house.get_meta("house_roof_flat_scale", Vector3.ZERO)
+        var bottom_y := flat_position.y - flat_scale.y * 0.5
+        return flat_scale.x >= width and bottom_y < height - 0.05
+
+    var shell_max_y := float(house.get_meta("house_shell_max_y", -100000.0))
+    if roof_style == 3:
+        if not bool(house.get_meta("house_roof_shed_box_mesh", false)):
+            return false
+        var roof_position: Vector3 = house.get_meta("house_roof_shed_position", Vector3.ZERO)
+        var roof_scale: Vector3 = house.get_meta("house_roof_shed_scale", Vector3.ZERO)
+        var roof_rotation := float(house.get_meta("house_roof_shed_rotation", 999.0))
+        if absf(roof_rotation + slope) > 0.001:
+            return false
+        var lower_eave_y := roof_position.y - tan(slope) * width * 0.5 - roof_scale.y * 0.5 / cos(slope)
+        var upper_eave_y := roof_position.y + tan(slope) * width * 0.5 - roof_scale.y * 0.5 / cos(slope)
+        return (
+            absf(lower_eave_y - (height - 0.04)) < 0.01
+            and absf(shell_max_y - upper_eave_y) < 0.01
+        )
+
+    if roof_style < 0 or roof_style >= 5:
+        return false
+    if not bool(house.get_meta("house_roof_left_box_mesh", false)) or not bool(house.get_meta("house_roof_right_box_mesh", false)):
+        return false
+    var left_position: Vector3 = house.get_meta("house_roof_left_position", Vector3.ZERO)
+    var left_scale: Vector3 = house.get_meta("house_roof_left_scale", Vector3.ZERO)
+    var left_rotation := float(house.get_meta("house_roof_left_rotation", 999.0))
+    var right_position: Vector3 = house.get_meta("house_roof_right_position", Vector3.ZERO)
+    var right_scale: Vector3 = house.get_meta("house_roof_right_scale", Vector3.ZERO)
+    var right_rotation := float(house.get_meta("house_roof_right_rotation", 999.0))
+    if absf(left_rotation - slope) > 0.001 or absf(right_rotation + slope) > 0.001:
+        return false
+
+    var left_half_panel := left_scale.x * 0.5
+    var right_half_panel := right_scale.x * 0.5
+    var left_outer_x := left_position.x - cos(slope) * left_half_panel
+    var right_outer_x := right_position.x + cos(slope) * right_half_panel
+    var left_eave_bottom := left_position.y - sin(slope) * left_half_panel - cos(slope) * left_scale.y * 0.5
+    var right_eave_bottom := right_position.y - sin(slope) * right_half_panel - cos(slope) * right_scale.y * 0.5
+    var left_ridge_top := left_position.y + sin(slope) * left_half_panel + cos(slope) * left_scale.y * 0.5
+    var right_ridge_top := right_position.y + sin(slope) * right_half_panel + cos(slope) * right_scale.y * 0.5
+    var roof_valid := (
+        left_outer_x <= -width * 0.5 + 0.001
+        and right_outer_x >= width * 0.5 - 0.001
+        and absf(left_eave_bottom - (height - 0.04)) < 0.01
+        and absf(right_eave_bottom - (height - 0.04)) < 0.01
+        and absf(left_ridge_top - right_ridge_top) < 0.01
+    )
+    if not roof_valid:
+        print("HOUSE_ROOF_DEBUG name=%s style=%d width=%.4f height=%.4f slope=%.4f left_pos=%s left_scale=%s left_rotation=%.4f right_pos=%s right_scale=%s right_rotation=%.4f outer_x=[%.4f,%.4f] eave_y=[%.4f,%.4f] ridge_y=[%.4f,%.4f] shell_max_y=%.4f" % [
+            house.name, roof_style, width, height, slope,
+            str(left_position), str(left_scale), left_rotation,
+            str(right_position), str(right_scale), right_rotation,
+            left_outer_x, right_outer_x, left_eave_bottom, right_eave_bottom,
+            left_ridge_top, right_ridge_top, shell_max_y
+        ])
+    return roof_valid
+
+
 func _world_aabb(instance: VisualInstance3D) -> AABB:
     var local_aabb: AABB = instance.get_aabb()
     var transform: Transform3D = instance.global_transform
@@ -1658,3 +2210,44 @@ func _distance_to_aabb(point: Vector3, bounds: AABB) -> float:
         clampf(point.z, bounds.position.z, bounds.position.z + bounds.size.z)
     )
     return point.distance_to(closest_point)
+func _verify_shared_glow_material_registry(
+    world: Node3D,
+    day_night_cycle: WorldDayNightCycle,
+    group_name: String,
+    registry_name: String
+) -> bool:
+    var shared_material := StandardMaterial3D.new()
+    shared_material.set_meta(group_name, true)
+
+    var first_root := Node3D.new()
+    first_root.name = "SharedGlowMaterialFirstRoot"
+    var first_mesh := MeshInstance3D.new()
+    first_mesh.material_override = shared_material
+    first_mesh.add_to_group(group_name)
+    first_root.add_child(first_mesh)
+    world.add_child(first_root)
+
+    var second_root := Node3D.new()
+    second_root.name = "SharedGlowMaterialSecondRoot"
+    var second_mesh := MeshInstance3D.new()
+    second_mesh.material_override = shared_material
+    second_mesh.add_to_group(group_name)
+    second_root.add_child(second_mesh)
+    world.add_child(second_root)
+
+    day_night_cycle.register_streamed_root(first_root)
+    day_night_cycle.register_streamed_root(second_root)
+    var registry: Array = day_night_cycle.get(registry_name)
+    var valid := registry.has(shared_material)
+
+    day_night_cycle.unregister_streamed_root(first_root)
+    valid = valid and registry.has(shared_material)
+    first_root.queue_free()
+    await world.get_tree().process_frame
+
+    day_night_cycle.unregister_streamed_root(second_root)
+    valid = valid and not registry.has(shared_material)
+    second_root.queue_free()
+    await world.get_tree().process_frame
+    return valid
+

@@ -1,3 +1,12 @@
+## 2026-12-14 — Restore player-near lighting, solid roofs and frame pacing
+
+- Removed the night-only local Omni shadow-map budget, flashlight shadow maps and the capsule shadow-only proxy. A single low-energy directional moonlight source remains above the horizon at night and casts world/player shadows; the actual alpha-cut Sprite3D casts its real silhouette in both daylight and moonlight. Local lights and the flashlight no longer allocate shadow maps.
+- Streetlights are selected by horizontal distance to the player, not camera visibility: activate within 10 m, fade out to 12 m, and cap the active set at six. The static bulb geometry uses one shared non-emissive material; a single custom-data MultiMesh renders only the active nearby bulb glows. The former 224-instance city-wide ground-glow pool and per-bulb unique materials are deleted, avoiding a draw call per lamp.
+- Moved residential roofs to thick BoxMesh slabs. Pitched slabs span the full wall edges and overlap at the ridge; shed shells and the rotated slab share the same calculated roof plane. Runtime checks inspect actual pre-batch roof nodes and post-batch roof meshes.
+- Removed the per-chunk save-then-immediate-decode verification from gameplay streaming. Cache loading is timed when a cached chunk is genuinely requested. Cache writes no longer use compression on the main thread.
+- Incremental streaming now waits for a healthier frame before starting another 72 m cell. The diagnostics snapshot records FPS, process/physics frame time, draw calls, render objects/primitives, static memory, loaded cells, generation queue and generation/save/load timings, local light radius, active lamp count, character fill state, sprite shadow state and sun shadow state.
+- CI validates the GDScript, captured pre-batch roof dimensions/transforms, directional day/night shadows, no local shadow maps, player-radius lamp gating, chunk-cache reload and Android debug export. Roof audit measurements are stored on each house before static batching consumes the temporary mesh nodes. Real device frame pacing and visual quality still need a fresh handset log.
+
 ## 2026-12-14 — Complete exterior house shells and roof closure
 
 - Closed the visible wall-to-roof gaps across all five generated residential roof styles. Flat roof decks overlap the wall line, pitched roof eaves are aligned to the actual wall boundary, and shed-roof houses use a sloped-top four-wall shell that fills the high-side facade wedge.

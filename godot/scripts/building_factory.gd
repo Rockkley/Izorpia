@@ -7,6 +7,7 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 
 var context: WorldGenerationContext
 var accent_lights: Array[OmniLight3D] = []
+var _deferred_house_collision_shapes: Dictionary = {}
 var window_glow_materials: Array[StandardMaterial3D] = []
 var sign_glow_materials: Array[StandardMaterial3D] = []
 var _window_material_cache: Dictionary = {}
@@ -43,7 +44,9 @@ func _add_world_interactable(parent: Node3D, local_position: Vector3, action_id:
     context.add_interactable(parent, local_position, action_id, title, message, target)
 
 
-func add_city_house(position_2d: Vector2, index: int) -> void:
+func add_city_house_async(position_2d: Vector2, index: int) -> void:
+    if context.is_generation_cancelled():
+        return
     var widths := [5.4, 6.4, 5.8, 7.1, 6.0, 6.8, 5.6, 7.4, 6.2]
     var depths := [5.8, 6.8, 6.2, 7.2, 5.6, 6.5, 7.0, 6.0, 7.4]
     var heights := [3.0, 3.65, 4.15, 3.25, 4.6, 3.1, 3.85, 5.0, 3.45]
@@ -56,10 +59,79 @@ func add_city_house(position_2d: Vector2, index: int) -> void:
     var rotations := [0.0, PI * 0.5, PI, -PI * 0.5, 0.12, -0.12, PI * 0.25, -PI * 0.25]
     house.rotation.y = rotations[index % rotations.size()]
     context.world_root.add_child(house)
-    _build_house(house, widths[index % widths.size()], depths[index % depths.size()], heights[index % heights.size()], index)
+    await _build_house_async(house, widths[index % widths.size()], depths[index % depths.size()], heights[index % heights.size()], index)
 
 
-func _build_house(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
+func _yield_house_build_slice() -> bool:
+    await context.world_root.get_tree().process_frame
+    return not context.is_generation_cancelled()
+
+
+func _enable_deferred_house_collisions(
+    chunk_root_ref: WeakRef,
+    chunk_root_id: int
+) -> void:
+    var chunk_root := chunk_root_ref.get_ref() as Node3D
+    if not is_instance_valid(chunk_root):
+        _deferred_house_collision_shapes.erase(chunk_root_id)
+        return
+    # visibility_changed can fire for ancestor visibility changes too. Only
+    # enable collisions once this chunk's own visible flag is true.
+    if not chunk_root.visible:
+        return
+    var callback := Callable(self, "_enable_deferred_house_collisions").bind(
+        chunk_root_ref, chunk_root_id
+    )
+    if chunk_root.visibility_changed.is_connected(callback):
+        chunk_root.visibility_changed.disconnect(callback)
+    var shape_refs: Array = _deferred_house_collision_shapes.get(chunk_root_id, [])
+    _deferred_house_collision_shapes.erase(chunk_root_id)
+    for shape_ref in shape_refs:
+        var collision_shape := shape_ref.get_ref() as CollisionShape3D
+        if is_instance_valid(collision_shape):
+            collision_shape.disabled = false
+
+
+func _discard_deferred_house_collisions(chunk_root_id: int) -> void:
+    _deferred_house_collision_shapes.erase(chunk_root_id)
+
+
+func _defer_collision_until_chunk_visible(
+    chunk_root: Node3D,
+    collision_shape: CollisionShape3D
+) -> void:
+    if not is_instance_valid(chunk_root) or not is_instance_valid(collision_shape):
+        return
+    if not chunk_root.has_meta("chunk_coordinates") or chunk_root.visible:
+        return
+    collision_shape.disabled = true
+    _defer_house_collision_until_visible(chunk_root, collision_shape)
+
+
+func _defer_house_collision_until_visible(
+    chunk_root: Node3D,
+    collision_shape: CollisionShape3D
+) -> void:
+    var chunk_root_id := chunk_root.get_instance_id()
+    if not _deferred_house_collision_shapes.has(chunk_root_id):
+        _deferred_house_collision_shapes[chunk_root_id] = []
+        var chunk_root_ref: WeakRef = weakref(chunk_root)
+        var reveal_callback := Callable(self, "_enable_deferred_house_collisions").bind(
+            chunk_root_ref, chunk_root_id
+        )
+        if not chunk_root.visibility_changed.is_connected(reveal_callback):
+            chunk_root.visibility_changed.connect(reveal_callback)
+        var cleanup_callback := Callable(self, "_discard_deferred_house_collisions").bind(
+            chunk_root_id
+        )
+        if not chunk_root.tree_exiting.is_connected(cleanup_callback):
+            chunk_root.tree_exiting.connect(cleanup_callback, CONNECT_ONE_SHOT)
+    var shape_refs: Array = _deferred_house_collision_shapes[chunk_root_id]
+    shape_refs.append(weakref(collision_shape))
+    _deferred_house_collision_shapes[chunk_root_id] = shape_refs
+
+
+func _build_house_async(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
     var wall_texture: String = "brick" if index % 5 == 2 else "plaster"
     var wall_color: Color = WALL_COLORS[index % WALL_COLORS.size()]
     if index % 5 == 3:
@@ -154,6 +226,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     collision_shape.shape = building_box
     collision_shape.position.y = height * 0.5
     collision_body.add_child(collision_shape)
+    # Streamed chunk roots stay hidden until their geometry and cache are ready.
+    # Keep their physical shells inactive until the root is revealed, otherwise
+    # the player could collide with houses that are not yet rendered.
+    _defer_collision_until_chunk_visible(context.world_root, collision_shape)
+    if not await _yield_house_build_slice():
+        return
 
     # Layered stone pilasters, corner quoins and cornices break the large flat wall planes.
     for sx in [-1.0, 1.0]:
@@ -165,6 +243,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
                 sz * (depth * 0.5 - 0.12)), Vector3(0.30, 0.16, 0.30),
                 dark_stone, "CapitalBlock")
 
+    if not await _yield_house_build_slice():
+        return
     _box(root, Vector3(0, height * 0.36, -depth * 0.5 - 0.035),
         Vector3(width - 0.34, 0.075, 0.09), stone, "FrontStringCourse")
     _box(root, Vector3(0, height * 0.36, depth * 0.5 + 0.035),
@@ -177,6 +257,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         _box(root, Vector3(side * (width * 0.5 + 0.07), height - 0.14, 0),
             Vector3(0.18, 0.22, depth + 0.16), stone, "SideCornice")
 
+    if not await _yield_house_build_slice():
+        return
     var roof_triangle_count := 0
     if roof_style == 1:
         var flat_deck := _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
@@ -237,8 +319,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         _add_gable_end(root, width * 1.08, eave_y, ridge_y, depth + 0.62, wall)
         roof_triangle_count += 2
 
+    if not await _yield_house_build_slice():
+        return
     _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
         1.00, 2.02, wood, stone, metal)
+    if not await _yield_house_build_slice():
+        return
 
     root.set_meta("garage_side", garage_side)
     root.set_meta("house_roof_triangle_count", roof_triangle_count)
@@ -274,6 +360,9 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     garage_shape.position = Vector3(0.0, 1.20, garage_center_z)
     garage_collision.add_child(garage_shape)
     garage_root.add_child(garage_collision)
+    _defer_collision_until_chunk_visible(context.world_root, garage_shape)
+    if not await _yield_house_build_slice():
+        return
 
     var driveway := Node3D.new()
     driveway.name = "Driveway_%02d" % index
@@ -285,6 +374,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
     for side in [-1.0, 1.0]:
         _box(driveway, Vector3(side * 1.42, 0.095, 0.0),
             Vector3(0.055, 0.025, 1.55), dark_stone, "DrivewayEdge")
+    if not await _yield_house_build_slice():
+        return
 
     var window_colors: Array[Color] = [
         Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
@@ -299,8 +390,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         if side != garage_side:
             _add_detailed_window(root, front_window, 0.96, 0.88,
                 stone, glass, shutter, -1.0, index)
+            if not await _yield_house_build_slice():
+                return
         _add_detailed_window(root, rear_window, 0.82, 0.66,
             stone, glass, shutter, 1.0, index + 1)
+        if not await _yield_house_build_slice():
+            return
         if index % 3 == 0 and side < 0.0 and side != garage_side:
             _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
                 window_color, 0.42, 4.4)
@@ -312,8 +407,12 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
             var upper_rear := Vector3(wx, height * 0.29, depth * 0.5 + 0.025)
             _add_detailed_window(root, upper_front, 0.74, 0.58,
                 stone, glass, shutter, -1.0, index + 2)
+            if not await _yield_house_build_slice():
+                return
             _add_detailed_window(root, upper_rear, 0.68, 0.54,
                 stone, glass, shutter, 1.0, index + 3)
+            if not await _yield_house_build_slice():
+                return
 
     # Rain pipes, gutter outlets and an illuminated wall sconce.
     for side in [-1.0, 1.0]:
@@ -331,12 +430,18 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         _box(root, Vector3(side * width * 0.27, height + 0.04, -depth * 0.5 - 0.13),
             Vector3(0.36, 0.06, 0.10), metal, "GutterOutlet")
     _create_wall_sconce(root, Vector3(-0.72, 1.85, -depth * 0.5 - 0.15), metal, window_color)
+    if not await _yield_house_build_slice():
+        return
 
     if index % 3 == 0:
         _add_house_balcony(root, width, depth, height, stone, metal)
+        if not await _yield_house_build_slice():
+            return
     if index % 4 == 2:
         _add_flower_box(root, Vector3(width * 0.27, height * 0.66 - 0.64,
             -depth * 0.5 - 0.28), stone, shutter)
+        if not await _yield_house_build_slice():
+            return
 
     # Shopfronts get a projecting framed sign and striped awning.
     if index % 3 == 1:
@@ -365,6 +470,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
                 Vector3(width * 0.12, 0.12, 0.78), _mat(canopy_color), "StripedAwning")
         _box(root, Vector3(0, height * 0.53 - 0.07, -depth * 0.5 - 0.80),
             Vector3(width * 0.73, 0.09, 0.10), sign_frame, "AwningFrontBar")
+        if not await _yield_house_build_slice():
+            return
 
     # Place the chimney directly on the actual roof surface. The previous
     # cap formula scaled with the house width independently of the stack,
@@ -398,6 +505,8 @@ func _build_house(root: Node3D, width: float, depth: float, height: float, index
         absf((chimney_cap.position.y - chimney_cap.scale.y * 0.5) - chimney_stack_top))
     root.set_meta("chimney_opening_above_cap",
         chimney_opening.position.y >= chimney_cap.position.y + chimney_cap.scale.y * 0.5)
+    if not await _yield_house_build_slice():
+        return
 
 func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
     var key: String = glow_color.to_html(true)

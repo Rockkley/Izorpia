@@ -8,6 +8,39 @@ func _initialize() -> void:
     call_deferred("_run")
 
 
+func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
+    var building_factory := world.get("building_factory") as WorldBuildingFactory
+    if building_factory == null:
+        return false
+
+    var hidden_chunk := Node3D.new()
+    hidden_chunk.name = "DeferredCollisionProbeChunk"
+    hidden_chunk.set_meta("chunk_coordinates", Vector2i(-999, -999))
+    hidden_chunk.visible = false
+    world.add_child(hidden_chunk)
+
+    var house_body := StaticBody3D.new()
+    hidden_chunk.add_child(house_body)
+    var house_shape := CollisionShape3D.new()
+    house_body.add_child(house_shape)
+
+    var garage_body := StaticBody3D.new()
+    hidden_chunk.add_child(garage_body)
+    var garage_shape := CollisionShape3D.new()
+    garage_body.add_child(garage_shape)
+
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, house_shape)
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, garage_shape)
+    var both_disabled_while_hidden := house_shape.disabled and garage_shape.disabled
+
+    hidden_chunk.visible = true
+    await process_frame
+    var both_enabled_after_reveal := not house_shape.disabled and not garage_shape.disabled
+    hidden_chunk.queue_free()
+    await process_frame
+    return both_disabled_while_hidden and both_enabled_after_reveal
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -76,6 +109,11 @@ func _run() -> void:
         return
     if streamer.get_chunk_cache_failure_count() != 0:
         push_error("One or more world chunks could not be serialized and verified safely.")
+        quit(1)
+        return
+
+    if not await _verify_deferred_house_collision_activation(world):
+        push_error("Both the main house and attached-garage colliders must remain disabled until their streamed chunk is revealed.")
         quit(1)
         return
 
@@ -283,6 +321,23 @@ func _run() -> void:
         quit(1)
         return
     day_night_cycle.set_camera(test_camera)
+    # A cached glow material may be shared by two resident streamed chunks.
+    # Removing one root must not unregister it while another root still uses it.
+    for registry_case in [
+        {"group": "world_window_glow_material", "registry": "_window_glow_materials"},
+        {"group": "world_sign_glow_material", "registry": "_sign_glow_materials"},
+        {"group": "world_lamp_glow_material", "registry": "_lamp_glow_materials"}
+    ]:
+        var registry_valid := await _verify_shared_glow_material_registry(
+            world,
+            day_night_cycle,
+            String(registry_case["group"]),
+            String(registry_case["registry"])
+        )
+        if not registry_valid:
+            push_error("A shared streamed glow material was removed while another live root still referenced it: " + String(registry_case["group"]))
+            quit(1)
+            return
     var saved_lighting_player_position: Vector3 = world.get_node("Player").global_position
     var registered_lamps_for_test: Array = day_night_cycle.get("_lamps")
     if registered_lamps_for_test.is_empty():
@@ -301,6 +356,34 @@ func _run() -> void:
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     day_night_cycle.update_visual_state(0.0)
+
+    # A camera-selected lamp must remain selected while its local fade is
+    # below the visibility cutoff; otherwise its previous-mode state is lost.
+    var handoff_player := world.get_node("Player") as Node3D
+    var saved_active_lamp_ids: Dictionary = day_night_cycle.get("_active_lamp_ids").duplicate()
+    var forced_camera_lamp_ids: Dictionary = saved_active_lamp_ids.duplicate()
+    forced_camera_lamp_ids[lamp_for_test.get_instance_id()] = "camera"
+    day_night_cycle.set("_active_lamp_ids", forced_camera_lamp_ids)
+    var handoff_position := handoff_player.global_position
+    handoff_position.x = lamp_for_test.global_position.x
+    handoff_position.z = lamp_for_test.global_position.z + 11.8
+    handoff_player.global_position = handoff_position
+    day_night_cycle.update_visual_state(0.0)
+    var first_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    day_night_cycle.update_visual_state(0.0)
+    var retained_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    handoff_player.global_position = test_player_position
+    day_night_cycle.set("_active_lamp_ids", saved_active_lamp_ids)
+    day_night_cycle.update_visual_state(0.0)
+    if first_handoff_mode != "player" or retained_handoff_mode != "player":
+        push_error("A previously camera-selected streetlamp lost hysteresis inside the 10–12 m handoff band.")
+        quit(1)
+        return
+
     var active_lamp_points := day_night_cycle.get_active_lamp_count()
     for lamp_value in day_night_cycle.get("_lamps"):
         var lamp := lamp_value as OmniLight3D
@@ -405,8 +488,9 @@ func _run() -> void:
     world.get_node("Player").global_position = edge_probe_player_position
     day_night_cycle.update_visual_state(0.0)
     var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
-    if edge_probe_modes.has(lamp_for_test.get_instance_id()) or lamp_for_test.light_energy > 0.01:
-        push_error("A player-near streetlamp was reclassified as a 68% camera light at the end of its 6–12 m fade.")
+    var edge_probe_mode := String(edge_probe_modes.get(lamp_for_test.get_instance_id(), ""))
+    if edge_probe_mode != "player" or lamp_for_test.light_energy > 0.01:
+        push_error("A previously active streetlamp must retain player mode through the outer fade without jumping to camera intensity.")
         quit(1)
         return
 
@@ -536,6 +620,42 @@ func _run() -> void:
     day_night_cycle.set_camera(test_camera)
     day_night_cycle.update_visual_state(0.0)
 
+    # A fixture that was selected in the previous view must be switched off
+    # when it moves behind the camera; it must not retain stale energy.
+    var saved_accent_camera_transform: Transform3D = test_camera.global_transform
+    var offscreen_accent_probe: OmniLight3D = null
+    for accent_value in world.get("accent_lights"):
+        var candidate_accent := accent_value as OmniLight3D
+        if not is_instance_valid(candidate_accent):
+            continue
+        test_camera.global_position = candidate_accent.global_position + Vector3(0.0, 5.0, 8.0)
+        test_camera.look_at(candidate_accent.global_position, Vector3.UP)
+        day_night_cycle.update_visual_state(0.0)
+        if candidate_accent.light_energy > 0.01 and candidate_accent.visible:
+            offscreen_accent_probe = candidate_accent
+            break
+    if offscreen_accent_probe == null:
+        push_error("The runtime scene has no selectable accent fixture for the off-screen release regression test.")
+        quit(1)
+        return
+    var away_direction := offscreen_accent_probe.global_position - test_camera.global_position
+    test_camera.look_at(test_camera.global_position - away_direction, Vector3.UP)
+    var offscreen_accent_score := float(
+        day_night_cycle.call("_lamp_screen_score", offscreen_accent_probe)
+    )
+    if is_finite(offscreen_accent_score):
+        push_error("The accent release regression probe did not move behind the camera.")
+        quit(1)
+        return
+    day_night_cycle.update_visual_state(0.0)
+    if offscreen_accent_probe.light_energy > 0.01 or offscreen_accent_probe.visible:
+        push_error("An accent light retained energy after moving behind the camera.")
+        quit(1)
+        return
+    test_camera.global_transform = saved_accent_camera_transform
+    day_night_cycle.set_camera(test_camera)
+    day_night_cycle.update_visual_state(0.0)
+
     var active_accent_points := 0
     for accent_value in world.get("accent_lights"):
         var accent := accent_value as OmniLight3D
@@ -549,29 +669,6 @@ func _run() -> void:
             push_error("An inactive accent light remains visible in the Mobile light candidate list.")
             quit(1)
             return
-    print("ACCENT_BUDGET_DIAG world_count=%d controller_count=%d" % [
-        (world.get("accent_lights") as Array).size(),
-        (day_night_cycle.get("_accent_lights") as Array).size()
-    ])
-    var accent_world_ids: Dictionary = {}
-    for diagnostic_light_value in world.get("accent_lights"):
-        var diagnostic_light := diagnostic_light_value as OmniLight3D
-        if is_instance_valid(diagnostic_light):
-            var diagnostic_id := diagnostic_light.get_instance_id()
-            accent_world_ids[diagnostic_id] = int(accent_world_ids.get(diagnostic_id, 0)) + 1
-            print("ACCENT_BUDGET_WORLD id=%d name=%s energy=%.4f visible=%s controller_has=%s" % [
-                diagnostic_id, diagnostic_light.name, diagnostic_light.light_energy,
-                str(diagnostic_light.visible),
-                str((day_night_cycle.get("_accent_lights") as Array).has(diagnostic_light))
-            ])
-    for diagnostic_controller_value in day_night_cycle.get("_accent_lights"):
-        var diagnostic_controller_light := diagnostic_controller_value as OmniLight3D
-        if is_instance_valid(diagnostic_controller_light):
-            print("ACCENT_BUDGET_CONTROLLER id=%d name=%s energy=%.4f visible=%s world_has=%s" % [
-                diagnostic_controller_light.get_instance_id(), diagnostic_controller_light.name,
-                diagnostic_controller_light.light_energy, str(diagnostic_controller_light.visible),
-                str((world.get("accent_lights") as Array).has(diagnostic_controller_light))
-            ])
     var active_signal_points := 0
     for signal_group in world.get("traffic_signal_groups"):
         var signal_light := signal_group.get("point_light") as OmniLight3D
@@ -2113,3 +2210,44 @@ func _distance_to_aabb(point: Vector3, bounds: AABB) -> float:
         clampf(point.z, bounds.position.z, bounds.position.z + bounds.size.z)
     )
     return point.distance_to(closest_point)
+func _verify_shared_glow_material_registry(
+    world: Node3D,
+    day_night_cycle: WorldDayNightCycle,
+    group_name: String,
+    registry_name: String
+) -> bool:
+    var shared_material := StandardMaterial3D.new()
+    shared_material.set_meta(group_name, true)
+
+    var first_root := Node3D.new()
+    first_root.name = "SharedGlowMaterialFirstRoot"
+    var first_mesh := MeshInstance3D.new()
+    first_mesh.material_override = shared_material
+    first_mesh.add_to_group(group_name)
+    first_root.add_child(first_mesh)
+    world.add_child(first_root)
+
+    var second_root := Node3D.new()
+    second_root.name = "SharedGlowMaterialSecondRoot"
+    var second_mesh := MeshInstance3D.new()
+    second_mesh.material_override = shared_material
+    second_mesh.add_to_group(group_name)
+    second_root.add_child(second_mesh)
+    world.add_child(second_root)
+
+    day_night_cycle.register_streamed_root(first_root)
+    day_night_cycle.register_streamed_root(second_root)
+    var registry: Array = day_night_cycle.get(registry_name)
+    var valid := registry.has(shared_material)
+
+    day_night_cycle.unregister_streamed_root(first_root)
+    valid = valid and registry.has(shared_material)
+    first_root.queue_free()
+    await world.get_tree().process_frame
+
+    day_night_cycle.unregister_streamed_root(second_root)
+    valid = valid and not registry.has(shared_material)
+    second_root.queue_free()
+    await world.get_tree().process_frame
+    return valid
+

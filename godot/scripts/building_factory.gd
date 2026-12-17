@@ -96,6 +96,18 @@ func _discard_deferred_house_collisions(chunk_root_id: int) -> void:
     _deferred_house_collision_shapes.erase(chunk_root_id)
 
 
+func _defer_collision_until_chunk_visible(
+    chunk_root: Node3D,
+    collision_shape: CollisionShape3D
+) -> void:
+    if not is_instance_valid(chunk_root) or not is_instance_valid(collision_shape):
+        return
+    if not chunk_root.has_meta("chunk_coordinates") or chunk_root.visible:
+        return
+    collision_shape.disabled = true
+    _defer_house_collision_until_visible(chunk_root, collision_shape)
+
+
 func _defer_house_collision_until_visible(
     chunk_root: Node3D,
     collision_shape: CollisionShape3D
@@ -217,9 +229,7 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     # Streamed chunk roots stay hidden until their geometry and cache are ready.
     # Keep their physical shells inactive until the root is revealed, otherwise
     # the player could collide with houses that are not yet rendered.
-    if context.world_root.has_meta("chunk_coordinates") and not context.world_root.visible:
-        collision_shape.disabled = true
-        _defer_house_collision_until_visible(context.world_root, collision_shape)
+    _defer_collision_until_chunk_visible(context.world_root, collision_shape)
     if not await _yield_house_build_slice():
         return
 
@@ -350,6 +360,7 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     garage_shape.position = Vector3(0.0, 1.20, garage_center_z)
     garage_collision.add_child(garage_shape)
     garage_root.add_child(garage_collision)
+    _defer_collision_until_chunk_visible(context.world_root, garage_shape)
     if not await _yield_house_build_slice():
         return
 

@@ -1580,7 +1580,10 @@ func _start_world_chunk_streaming() -> void:
     )
 
 
-func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
+func _generate_world_chunk(
+    coordinates: Vector2i,
+    cancellation_checker: Callable = Callable()
+) -> Node3D:
     var chunk_root := Node3D.new()
     chunk_root.name = "WorldChunk_" + WorldChunkBuilderScript.chunk_key(coordinates)
     chunk_root.visible = false
@@ -1596,6 +1599,7 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
         chunk_root, surface_library, static_geometry_batcher, interaction_service,
         Callable(self, "_set_loading_progress")
     )
+    generation_context.set_generation_cancelled_callback(cancellation_checker)
 
     var chunk_key := WorldChunkBuilderScript.chunk_key(coordinates)
     var chunk_generation_started_usec := Time.get_ticks_usec()
@@ -1603,27 +1607,39 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     var stage_timings_ms: Dictionary = {}
 
     await city_block_builder.build_region(region)
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     stage_timings_ms["city_blocks"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await vegetation_builder.build_region(region)
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     stage_timings_ms["vegetation"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await street_lighting_builder.build_street_lamps(region)
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     stage_timings_ms["street_lamps"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
     lamp_glow_material = street_lighting_builder.lamp_glow_material
 
     stage_started_usec = Time.get_ticks_usec()
     await street_lighting_builder.build_traffic_lights(region)
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     stage_timings_ms["traffic_lights"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await street_furniture_builder.build_region(chunk_root, region)
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     stage_timings_ms["street_furniture"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await static_geometry_batcher.combine_registered_into(chunk_root, true)
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     stage_timings_ms["static_batching"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     # DiagnosticsLogger flushes each event synchronously. Keep all six stage
@@ -1637,6 +1653,8 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     # those deletions before packing the chunk, otherwise source and merged
     # copies can both be serialized into the cache.
     await get_tree().process_frame
+    if generation_context.is_generation_cancelled():
+        return _discard_incomplete_world_chunk(chunk_root)
     chunk_root.visible = true
     static_geometry_batcher.release_temporary_resources()
 
@@ -1647,11 +1665,27 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     traffic_signal_groups = street_lighting_builder.traffic_signal_groups
     lamp_bulb_count = street_lighting_builder.lamp_bulb_count
 
+    generation_context.set_generation_cancelled_callback(Callable())
     generation_context.configure(
         self, surface_library, static_geometry_batcher, interaction_service,
         Callable(self, "_set_loading_progress")
     )
     return chunk_root
+
+
+func _discard_incomplete_world_chunk(chunk_root: Node3D) -> Node3D:
+    if is_instance_valid(static_geometry_batcher):
+        static_geometry_batcher.release_temporary_resources()
+    if is_instance_valid(generation_context):
+        generation_context.set_generation_cancelled_callback(Callable())
+        generation_context.configure(
+            self, surface_library, static_geometry_batcher, interaction_service,
+            Callable(self, "_set_loading_progress")
+        )
+    if is_instance_valid(chunk_root):
+        chunk_root.visible = false
+        chunk_root.queue_free()
+    return null
 
 
 func _release_world_build_caches() -> void:

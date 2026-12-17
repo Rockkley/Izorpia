@@ -434,8 +434,9 @@ func _run() -> void:
     world.get_node("Player").global_position = edge_probe_player_position
     day_night_cycle.update_visual_state(0.0)
     var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
-    if edge_probe_modes.has(lamp_for_test.get_instance_id()) or lamp_for_test.light_energy > 0.01:
-        push_error("A player-near streetlamp was reclassified as a 68% camera light at the end of its 6–12 m fade.")
+    var edge_probe_mode := String(edge_probe_modes.get(lamp_for_test.get_instance_id(), ""))
+    if edge_probe_mode != "player" or lamp_for_test.light_energy > 0.01:
+        push_error("A previously active streetlamp must retain player mode through the outer fade without jumping to camera intensity.")
         quit(1)
         return
 

@@ -1559,8 +1559,12 @@ func _finish_remaining_static_geometry(remaining_groups: Dictionary) -> void:
 func _build_city_house_async(position: Vector2, index: int) -> void:
     if not is_instance_valid(building_factory):
         return
-    building_factory.add_city_house(position, index)
-    await get_tree().process_frame
+    if building_factory.has_method("add_city_house_async"):
+        await building_factory.call("add_city_house_async", position, index)
+    else:
+        # Compatibility path until the provider-side async builder is added.
+        building_factory.call("add_city_house", position, index)
+        await get_tree().process_frame
 
 
 func _start_world_chunk_streaming() -> void:

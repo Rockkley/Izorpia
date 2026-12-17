@@ -351,9 +351,37 @@ func register_streamed_root(chunk_root: Node3D) -> void:
             _register_traffic_signal(node as Node3D)
 
 
+func _get_glow_material_ids_outside_root(chunk_root: Node3D, group_name: String) -> Dictionary:
+    var material_ids: Dictionary = {}
+    if not is_inside_tree():
+        return material_ids
+    for node in get_tree().get_nodes_in_group(group_name):
+        if not is_instance_valid(node) or node == chunk_root or chunk_root.is_ancestor_of(node):
+            continue
+        var mesh_node := node as MeshInstance3D
+        if mesh_node == null:
+            continue
+        var material := mesh_node.material_override as StandardMaterial3D
+        if material != null:
+            material_ids[material.get_instance_id()] = true
+    return material_ids
+
+
 func unregister_streamed_root(chunk_root: Node3D) -> void:
     if not is_instance_valid(chunk_root):
         return
+    # Glow materials are cached by color and can be shared by several resident
+    # chunks. Remove a material from the controller only when no mesh outside
+    # the root being released still references it.
+    var retained_window_materials := _get_glow_material_ids_outside_root(
+        chunk_root, "world_window_glow_material"
+    )
+    var retained_sign_materials := _get_glow_material_ids_outside_root(
+        chunk_root, "world_sign_glow_material"
+    )
+    var retained_lamp_materials := _get_glow_material_ids_outside_root(
+        chunk_root, "world_lamp_glow_material"
+    )
     var nodes: Array[Node] = [chunk_root]
     nodes.append_array(chunk_root.find_children("*", "", true, false))
     for node in nodes:
@@ -369,9 +397,13 @@ func unregister_streamed_root(chunk_root: Node3D) -> void:
         if node is MeshInstance3D:
             var material := (node as MeshInstance3D).material_override as StandardMaterial3D
             if material != null:
-                _window_glow_materials.erase(material)
-                _sign_glow_materials.erase(material)
-                _lamp_glow_materials.erase(material)
+                var material_id := material.get_instance_id()
+                if not retained_window_materials.has(material_id):
+                    _window_glow_materials.erase(material)
+                if not retained_sign_materials.has(material_id):
+                    _sign_glow_materials.erase(material)
+                if not retained_lamp_materials.has(material_id):
+                    _lamp_glow_materials.erase(material)
         if node.is_in_group("traffic_signal_model"):
             _unregister_traffic_signal(node)
     _update_local_lights()
@@ -532,6 +564,15 @@ func update_visual_state(delta: float) -> void:
     _sun.shadow_enabled = true
 
     _update_local_lights()
+
+    # Clear every previous accent selection before ranking. A light that
+    # moved behind/outside the camera receives an infinite screen score and
+    # is omitted from ranked_accents; without this reset it would keep its
+    # previous energy and violate the one-light Mobile budget.
+    for light in _accent_lights:
+        if is_instance_valid(light):
+            light.visible = false
+            light.light_energy = 0.0
 
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:

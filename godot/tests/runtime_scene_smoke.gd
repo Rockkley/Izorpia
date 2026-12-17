@@ -1,7 +1,7 @@
 extends SceneTree
 
-const MAX_WAIT_FRAMES := 7200
-const MAX_MERGE_WAIT_FRAMES := 7200
+const MAX_WAIT_FRAMES := 18000
+const MAX_MERGE_WAIT_FRAMES := 18000
 
 
 func _initialize() -> void:

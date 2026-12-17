@@ -7,6 +7,7 @@ const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Colo
 
 var context: WorldGenerationContext
 var accent_lights: Array[OmniLight3D] = []
+var _deferred_house_collision_shapes: Dictionary = {}
 var window_glow_materials: Array[StandardMaterial3D] = []
 var sign_glow_materials: Array[StandardMaterial3D] = []
 var _window_material_cache: Dictionary = {}
@@ -66,10 +67,56 @@ func _yield_house_build_slice() -> bool:
     return not context.is_generation_cancelled()
 
 
-func _enable_deferred_house_collision(collision_shape_ref: WeakRef) -> void:
-    var collision_shape := collision_shape_ref.get_ref() as CollisionShape3D
-    if is_instance_valid(collision_shape):
-        collision_shape.disabled = false
+func _enable_deferred_house_collisions(
+    chunk_root_ref: WeakRef,
+    chunk_root_id: int
+) -> void:
+    var chunk_root := chunk_root_ref.get_ref() as Node3D
+    if not is_instance_valid(chunk_root):
+        _deferred_house_collision_shapes.erase(chunk_root_id)
+        return
+    # visibility_changed can fire for ancestor visibility changes too. Only
+    # enable collisions once this chunk's own visible flag is true.
+    if not chunk_root.visible:
+        return
+    var callback := Callable(self, "_enable_deferred_house_collisions").bind(
+        chunk_root_ref, chunk_root_id
+    )
+    if chunk_root.visibility_changed.is_connected(callback):
+        chunk_root.visibility_changed.disconnect(callback)
+    var shape_refs: Array = _deferred_house_collision_shapes.get(chunk_root_id, [])
+    _deferred_house_collision_shapes.erase(chunk_root_id)
+    for shape_ref in shape_refs:
+        var collision_shape := shape_ref.get_ref() as CollisionShape3D
+        if is_instance_valid(collision_shape):
+            collision_shape.disabled = false
+
+
+func _discard_deferred_house_collisions(chunk_root_id: int) -> void:
+    _deferred_house_collision_shapes.erase(chunk_root_id)
+
+
+func _defer_house_collision_until_visible(
+    chunk_root: Node3D,
+    collision_shape: CollisionShape3D
+) -> void:
+    var chunk_root_id := chunk_root.get_instance_id()
+    if not _deferred_house_collision_shapes.has(chunk_root_id):
+        _deferred_house_collision_shapes[chunk_root_id] = []
+        var chunk_root_ref: WeakRef = weakref(chunk_root)
+        var reveal_callback := Callable(self, "_enable_deferred_house_collisions").bind(
+            chunk_root_ref, chunk_root_id
+        )
+        if not chunk_root.visibility_changed.is_connected(reveal_callback):
+            chunk_root.visibility_changed.connect(reveal_callback)
+        var cleanup_callback := Callable(self, "_discard_deferred_house_collisions").bind(
+            chunk_root_id
+        )
+        if not chunk_root.tree_exiting.is_connected(cleanup_callback):
+            chunk_root.tree_exiting.connect(cleanup_callback, CONNECT_ONE_SHOT)
+    var shape_refs: Array = _deferred_house_collision_shapes[chunk_root_id]
+    shape_refs.append(weakref(collision_shape))
+    _deferred_house_collision_shapes[chunk_root_id] = shape_refs
 
 
 func _build_house_async(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
@@ -172,10 +219,7 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     # the player could collide with houses that are not yet rendered.
     if context.world_root.has_meta("chunk_coordinates") and not context.world_root.visible:
         collision_shape.disabled = true
-        context.world_root.visibility_changed.connect(
-            Callable(self, "_enable_deferred_house_collision").bind(weakref(collision_shape)),
-            CONNECT_ONE_SHOT
-        )
+        _defer_house_collision_until_visible(context.world_root, collision_shape)
     if not await _yield_house_build_slice():
         return
 

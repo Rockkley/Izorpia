@@ -536,6 +536,42 @@ func _run() -> void:
     day_night_cycle.set_camera(test_camera)
     day_night_cycle.update_visual_state(0.0)
 
+    # A fixture that was selected in the previous view must be switched off
+    # when it moves behind the camera; it must not retain stale energy.
+    var saved_accent_camera_transform: Transform3D = test_camera.global_transform
+    var offscreen_accent_probe: OmniLight3D = null
+    for accent_value in world.get("accent_lights"):
+        var candidate_accent := accent_value as OmniLight3D
+        if not is_instance_valid(candidate_accent):
+            continue
+        test_camera.global_position = candidate_accent.global_position + Vector3(0.0, 5.0, 8.0)
+        test_camera.look_at(candidate_accent.global_position, Vector3.UP)
+        day_night_cycle.update_visual_state(0.0)
+        if candidate_accent.light_energy > 0.01 and candidate_accent.visible:
+            offscreen_accent_probe = candidate_accent
+            break
+    if offscreen_accent_probe == null:
+        push_error("The runtime scene has no selectable accent fixture for the off-screen release regression test.")
+        quit(1)
+        return
+    var away_direction := offscreen_accent_probe.global_position - test_camera.global_position
+    test_camera.look_at(test_camera.global_position - away_direction, Vector3.UP)
+    var offscreen_accent_score := float(
+        day_night_cycle.call("_lamp_screen_score", offscreen_accent_probe)
+    )
+    if is_finite(offscreen_accent_score):
+        push_error("The accent release regression probe did not move behind the camera.")
+        quit(1)
+        return
+    day_night_cycle.update_visual_state(0.0)
+    if offscreen_accent_probe.light_energy > 0.01 or offscreen_accent_probe.visible:
+        push_error("An accent light retained energy after moving behind the camera.")
+        quit(1)
+        return
+    test_camera.global_transform = saved_accent_camera_transform
+    day_night_cycle.set_camera(test_camera)
+    day_night_cycle.update_visual_state(0.0)
+
     var active_accent_points := 0
     for accent_value in world.get("accent_lights"):
         var accent := accent_value as OmniLight3D

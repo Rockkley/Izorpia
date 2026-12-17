@@ -8,6 +8,39 @@ func _initialize() -> void:
     call_deferred("_run")
 
 
+func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
+    var building_factory := world.get("building_factory") as WorldBuildingFactory
+    if building_factory == null:
+        return false
+
+    var hidden_chunk := Node3D.new()
+    hidden_chunk.name = "DeferredCollisionProbeChunk"
+    hidden_chunk.set_meta("chunk_coordinates", Vector2i(-999, -999))
+    hidden_chunk.visible = false
+    world.add_child(hidden_chunk)
+
+    var house_body := StaticBody3D.new()
+    hidden_chunk.add_child(house_body)
+    var house_shape := CollisionShape3D.new()
+    house_body.add_child(house_shape)
+
+    var garage_body := StaticBody3D.new()
+    hidden_chunk.add_child(garage_body)
+    var garage_shape := CollisionShape3D.new()
+    garage_body.add_child(garage_shape)
+
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, house_shape)
+    building_factory.call("_defer_collision_until_chunk_visible", hidden_chunk, garage_shape)
+    var both_disabled_while_hidden := house_shape.disabled and garage_shape.disabled
+
+    hidden_chunk.visible = true
+    await process_frame
+    var both_enabled_after_reveal := not house_shape.disabled and not garage_shape.disabled
+    hidden_chunk.queue_free()
+    await process_frame
+    return both_disabled_while_hidden and both_enabled_after_reveal
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -76,6 +109,11 @@ func _run() -> void:
         return
     if streamer.get_chunk_cache_failure_count() != 0:
         push_error("One or more world chunks could not be serialized and verified safely.")
+        quit(1)
+        return
+
+    if not await _verify_deferred_house_collision_activation(world):
+        push_error("Both the main house and attached-garage colliders must remain disabled until their streamed chunk is revealed.")
         quit(1)
         return
 
@@ -318,6 +356,34 @@ func _run() -> void:
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     day_night_cycle.update_visual_state(0.0)
+
+    # A camera-selected lamp must remain selected while its local fade is
+    # below the visibility cutoff; otherwise its previous-mode state is lost.
+    var handoff_player := world.get_node("Player") as Node3D
+    var saved_active_lamp_ids: Dictionary = day_night_cycle.get("_active_lamp_ids").duplicate()
+    var forced_camera_lamp_ids: Dictionary = saved_active_lamp_ids.duplicate()
+    forced_camera_lamp_ids[lamp_for_test.get_instance_id()] = "camera"
+    day_night_cycle.set("_active_lamp_ids", forced_camera_lamp_ids)
+    var handoff_position := handoff_player.global_position
+    handoff_position.x = lamp_for_test.global_position.x
+    handoff_position.z = lamp_for_test.global_position.z + 11.8
+    handoff_player.global_position = handoff_position
+    day_night_cycle.update_visual_state(0.0)
+    var first_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    day_night_cycle.update_visual_state(0.0)
+    var retained_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    handoff_player.global_position = test_player_position
+    day_night_cycle.set("_active_lamp_ids", saved_active_lamp_ids)
+    day_night_cycle.update_visual_state(0.0)
+    if first_handoff_mode != "player" or retained_handoff_mode != "player":
+        push_error("A previously camera-selected streetlamp lost hysteresis inside the 10–12 m handoff band.")
+        quit(1)
+        return
+
     var active_lamp_points := day_night_cycle.get_active_lamp_count()
     for lamp_value in day_night_cycle.get("_lamps"):
         var lamp := lamp_value as OmniLight3D
@@ -422,8 +488,9 @@ func _run() -> void:
     world.get_node("Player").global_position = edge_probe_player_position
     day_night_cycle.update_visual_state(0.0)
     var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
-    if edge_probe_modes.has(lamp_for_test.get_instance_id()) or lamp_for_test.light_energy > 0.01:
-        push_error("A player-near streetlamp was reclassified as a 68% camera light at the end of its 6–12 m fade.")
+    var edge_probe_mode := String(edge_probe_modes.get(lamp_for_test.get_instance_id(), ""))
+    if edge_probe_mode != "player" or lamp_for_test.light_energy > 0.01:
+        push_error("A previously active streetlamp must retain player mode through the outer fade without jumping to camera intensity.")
         quit(1)
         return
 

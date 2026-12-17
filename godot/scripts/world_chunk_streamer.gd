@@ -193,6 +193,24 @@ func _is_chunk_selected_for_residency(key: String) -> bool:
     return _force_full_load or _get_selected_chunk_keys().has(key)
 
 
+func _is_chunk_generation_cancelled(key: String) -> bool:
+    if _force_full_load:
+        return false
+    if key != _active_generation_key:
+        return true
+    var record: Dictionary = _chunks.get(key, {})
+    if record.is_empty() or bool(record.get("generation_cancelled", false)):
+        return true
+    if not _should_load_chunk(record, false) or not _is_chunk_selected_for_residency(key):
+        # Cancellation is sticky for the active run. If the player comes back
+        # before the builder returns, the partial chunk is still discarded and
+        # can be regenerated cleanly by the next queue pass.
+        record["generation_cancelled"] = true
+        _chunks[key] = record
+        return true
+    return false
+
+
 func _record_peak_resident_reservations() -> void:
     peak_resident_reserved_chunks = maxi(
         peak_resident_reserved_chunks,
@@ -446,6 +464,7 @@ func _process_generation_queue() -> void:
         _record_peak_resident_reservations()
         var record: Dictionary = _chunks.get(key, {})
         record["queued"] = false
+        record.erase("generation_cancelled")
         if not _force_full_load and (
             not _should_load_chunk(record, false)
             or not _is_chunk_selected_for_residency(key)
@@ -461,17 +480,47 @@ func _process_generation_queue() -> void:
 
         var coordinates: Vector2i = record["coordinates"]
         var generation_started_usec := Time.get_ticks_usec()
-        var generated_value = await _chunk_generator.call(coordinates)
+        var cancellation_checker := Callable(self, "_is_chunk_generation_cancelled").bind(key)
+        var generated_value
+        if _chunk_generator.get_argument_count() >= 2:
+            generated_value = await _chunk_generator.call(coordinates, cancellation_checker)
+        else:
+            generated_value = await _chunk_generator.call(coordinates)
         last_chunk_generation_ms = float(Time.get_ticks_usec() - generation_started_usec) / 1000.0
+        record = _chunks.get(key, record)
+        var generation_cancelled := bool(record.get("generation_cancelled", false))
+        record.erase("generation_cancelled")
         var root := generated_value as Node3D
         if not is_instance_valid(root):
+            _active_generation_key = ""
+            record["queued"] = false
+            if generation_cancelled:
+                _chunks[key] = record
+                _update_accumulator = 0.0
+                _refresh_chunks(false)
+                continue
             push_warning("Procedural generator returned no root for chunk " + key)
             _load_failure_count += 1
             record["generation_retry_after_msec"] = Time.get_ticks_msec() + GENERATION_FAILURE_RETRY_DELAY_MSEC
             _chunks[key] = record
-            _active_generation_key = ""
             # A failed generation releases its resident reservation too.
             # Re-rank immediately so another desired cell can use the slot.
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
+            continue
+        # The builder may return a partial root after its cancellation
+        # callback fires. Let the streamer own its deferred free so resident
+        # reservations remain correct.
+        if generation_cancelled or bool(root.get_meta("chunk_generation_cancelled", false)):
+            # Builder registries share arrays with the day/night controller.
+            # Remove partial lights/signals/materials before their root is freed.
+            if is_instance_valid(day_night_cycle):
+                day_night_cycle.unregister_streamed_root(root)
+            _active_generation_key = ""
+            _queue_chunk_root_for_free(root)
+            record["loaded_root"] = null
+            record["queued"] = false
+            _chunks[key] = record
             _update_accumulator = 0.0
             _refresh_chunks(false)
             continue
@@ -501,6 +550,29 @@ func _process_generation_queue() -> void:
         # scene cache. The wait is bounded so a permanently slow device does not
         # starve streaming forever; it simply progresses at a reduced cadence.
         await _wait_for_generation_frame_budget()
+        # The builder's cancellation callback may have marked this active
+        # record during the frame wait; refresh it before committing.
+        record = _chunks.get(key, record)
+        var cancelled_after_wait := bool(record.get("generation_cancelled", false))
+        record.erase("generation_cancelled")
+        # The frame-budget wait can span several frames. Re-evaluate the
+        # top-16 ranking after that yield, before serializing and installing
+        # a chunk that may no longer be among the selected cells.
+        if cancelled_after_wait or (not _force_full_load and (
+            not _should_load_chunk(record, false)
+            or not _is_chunk_selected_for_residency(key)
+        )):
+            if is_instance_valid(day_night_cycle):
+                day_night_cycle.register_streamed_root(root)
+                day_night_cycle.unregister_streamed_root(root)
+            _active_generation_key = ""
+            _queue_chunk_root_for_free(root)
+            record["loaded_root"] = null
+            record["queued"] = false
+            _chunks[key] = record
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
+            continue
         var path := WorldChunkBuilderScript.chunk_path(coordinates)
         var cache_started_usec := Time.get_ticks_usec()
         var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)
@@ -522,6 +594,7 @@ func _process_generation_queue() -> void:
 
         record["loaded_root"] = root
         record.erase("generation_retry_after_msec")
+        record.erase("generation_cancelled")
         _chunks[key] = record
         _active_generation_key = ""
         _record_peak_resident_reservations()

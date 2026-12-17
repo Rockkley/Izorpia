@@ -286,7 +286,7 @@ func _run() -> void:
     var saved_lighting_player_position: Vector3 = world.get_node("Player").global_position
     var registered_lamps_for_test: Array = day_night_cycle.get("_lamps")
     if registered_lamps_for_test.is_empty():
-        push_error("No player-near streetlamp sources are registered for the proximity test.")
+        push_error("No streetlamp sources are registered for the lighting test.")
         quit(1)
         return
     var lamp_for_test := registered_lamps_for_test[0] as OmniLight3D
@@ -313,8 +313,25 @@ func _run() -> void:
             lamp.global_position.z - world.get_node("Player").global_position.z
         ).length()
         if lamp.light_energy > 0.01:
-            if not lamp.visible or distance_to_player > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
-                push_error("A streetlamp is active outside the player's activation radius.")
+            var activation_mode := String(day_night_cycle.get("_active_lamp_ids").get(lamp.get_instance_id(), ""))
+            if not lamp.visible:
+                push_error("An active streetlamp is hidden from the Mobile renderer.")
+                quit(1)
+                return
+            if activation_mode == "player":
+                if distance_to_player > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
+                    push_error("A player-zone streetlamp is active outside its deactivation radius.")
+                    quit(1)
+                    return
+            elif activation_mode == "camera":
+                var camera_distance := test_camera.global_position.distance_to(lamp.global_position)
+                var screen_score := float(day_night_cycle.call("_lamp_screen_score", lamp))
+                if camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + WorldDayNightCycle.STREET_LAMP_VIEW_HYSTERESIS_RADIUS) + 0.01 or not is_finite(screen_score):
+                    push_error("A camera-zone streetlamp is active outside the visible camera range.")
+                    quit(1)
+                    return
+            else:
+                push_error("An active streetlamp has no valid player or camera admission reason.")
                 quit(1)
                 return
         elif lamp.visible:
@@ -322,12 +339,12 @@ func _run() -> void:
             quit(1)
             return
     if active_lamp_points <= 0 or active_lamp_points > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
-        push_error("Streetlamps must be selected by player distance and remain within the six-light budget. active=%d" % active_lamp_points)
+        push_error("Streetlamps must be selected by player zone or camera visibility and remain within the six-light budget. active=%d" % active_lamp_points)
         quit(1)
         return
     var nearby_bulb_glow := day_night_cycle.get_node_or_null("NearbyStreetLampBulbGlows") as MultiMeshInstance3D
     if nearby_bulb_glow == null or nearby_bulb_glow.multimesh == null:
-        push_error("The bounded player-near lamp bulb MultiMesh is missing.")
+        push_error("The bounded selected-lamp bulb MultiMesh is missing.")
         quit(1)
         return
     if not nearby_bulb_glow.multimesh.use_custom_data or nearby_bulb_glow.multimesh.instance_count != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
@@ -335,7 +352,7 @@ func _run() -> void:
         quit(1)
         return
     if day_night_cycle.get_active_lamp_bulb_glow_count() != active_lamp_points or not nearby_bulb_glow.visible:
-        push_error("The glowing bulb count must match exactly the player-near active streetlights.")
+        push_error("The glowing bulb count must match exactly the selected active streetlights.")
         quit(1)
         return
     var active_lamp_sources_for_glow: Array[OmniLight3D] = []
@@ -343,6 +360,7 @@ func _run() -> void:
         var source_lamp := lamp_value as OmniLight3D
         if source_lamp != null and source_lamp.light_energy > 0.01:
             active_lamp_sources_for_glow.append(source_lamp)
+    var active_lamp_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
     for glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
         var glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(glow_index)
         var glow_origin := (nearby_bulb_glow.global_transform * nearby_bulb_glow.multimesh.get_instance_transform(glow_index)).origin
@@ -350,11 +368,21 @@ func _run() -> void:
             glow_origin.x - world.get_node("Player").global_position.x,
             glow_origin.z - world.get_node("Player").global_position.z
         ).length()
-        if glow_data.a <= 0.01 or glow_distance > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
-            var source_position := active_lamp_sources_for_glow[glow_index].global_position if glow_index < active_lamp_sources_for_glow.size() else Vector3.INF
+        var glow_source := active_lamp_sources_for_glow[glow_index] if glow_index < active_lamp_sources_for_glow.size() else null
+        var glow_mode := String(active_lamp_modes.get(glow_source.get_instance_id(), "")) if is_instance_valid(glow_source) else ""
+        var invalid_glow := glow_data.a <= 0.01 or glow_mode.is_empty()
+        if glow_mode == "player" and glow_distance > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
+            invalid_glow = true
+        elif glow_mode == "camera" and is_instance_valid(glow_source):
+            var glow_camera_distance := test_camera.global_position.distance_to(glow_source.global_position)
+            var glow_screen_score := float(day_night_cycle.call("_lamp_screen_score", glow_source))
+            if glow_camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + WorldDayNightCycle.STREET_LAMP_VIEW_HYSTERESIS_RADIUS) + 0.01 or not is_finite(glow_screen_score):
+                invalid_glow = true
+        if invalid_glow:
+            var source_position := glow_source.global_position if is_instance_valid(glow_source) else Vector3.INF
             var local_instance_transform := nearby_bulb_glow.multimesh.get_instance_transform(glow_index)
-            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f origin=%s source=%s player=%s node_transform=%s instance_transform=%s" % [
-                glow_index, glow_data.a, glow_distance, str(glow_origin),
+            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f mode=%s origin=%s source=%s player=%s node_transform=%s instance_transform=%s" % [
+                glow_index, glow_data.a, glow_distance, glow_mode, str(glow_origin),
                 str(source_position), str(world.get_node("Player").global_position),
                 str(nearby_bulb_glow.global_transform), str(local_instance_transform)
             ])
@@ -365,14 +393,147 @@ func _run() -> void:
         quit(1)
         return
 
-    var saved_player_position: Vector3 = world.get_node("Player").global_position
-    world.get_node("Player").global_position = Vector3(1000.0, saved_player_position.y, 1000.0)
+    # A lamp at the outer edge of its player fade must not jump straight into
+    # the distant camera mode, even while the camera is aimed directly at it.
+    var edge_probe_camera_transform: Transform3D = test_camera.global_transform
+    test_camera.global_position = lamp_for_test.global_position + Vector3(0.0, 5.0, 8.0)
+    test_camera.look_at(lamp_for_test.global_position, Vector3.UP)
+    var edge_probe_player_position := test_player_position
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 11.8
+    edge_probe_player_position.y = lamp_for_test.global_position.y
+    edge_probe_player_position.z = lamp_for_test.global_position.z
+    world.get_node("Player").global_position = edge_probe_player_position
     day_night_cycle.update_visual_state(0.0)
-    if day_night_cycle.get_active_lamp_count() != 0 or day_night_cycle.get_active_lamp_bulb_glow_count() != 0 or nearby_bulb_glow.visible:
-        push_error("Streetlamps or their bulb glows remain active after the player leaves every activation radius.")
+    var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
+    if edge_probe_modes.has(lamp_for_test.get_instance_id()) or lamp_for_test.light_energy > 0.01:
+        push_error("A player-near streetlamp was reclassified as a 68% camera light at the end of its 6–12 m fade.")
         quit(1)
         return
+
+    # Beyond the local zone, the same source must fade smoothly into camera mode.
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 18.0
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    edge_probe_modes = day_night_cycle.get("_active_lamp_ids")
+    var expected_camera_fade := float(day_night_cycle.call("_camera_lamp_fade", 18.0))
+    if String(edge_probe_modes.get(lamp_for_test.get_instance_id(), "")) != "camera" \
+            or lamp_for_test.light_energy <= 0.01 \
+            or absf(expected_camera_fade - 0.34) > 0.01:
+        push_error("A camera-visible streetlamp did not use the smooth 12–24 m admission fade.")
+        quit(1)
+        return
+
+    world.get_node("Player").global_position = test_player_position
+    test_camera.global_transform = edge_probe_camera_transform
+    day_night_cycle.update_visual_state(0.0)
+
+    # With the player outside the city but the camera aimed at a distant fixture,
+    # at least one visible streetlamp should illuminate its own local area.
+    var saved_player_position: Vector3 = world.get_node("Player").global_position
+    var saved_camera_transform: Transform3D = test_camera.global_transform
+    var far_lamp_probe: OmniLight3D = null
+    var far_lamp_probe_distance := INF
+    for lamp_value in registered_lamps_for_test:
+        var candidate_lamp := lamp_value as OmniLight3D
+        if not is_instance_valid(candidate_lamp):
+            continue
+        var candidate_distance := Vector2(
+            candidate_lamp.global_position.x - saved_lighting_player_position.x,
+            candidate_lamp.global_position.z - saved_lighting_player_position.z
+        ).length()
+        if candidate_distance > WorldDayNightCycle.STREET_LAMP_ACTIVATE_RADIUS + 5.0 \
+                and candidate_distance < WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS - 8.0 \
+                and candidate_distance < far_lamp_probe_distance:
+            far_lamp_probe = candidate_lamp
+            far_lamp_probe_distance = candidate_distance
+    if far_lamp_probe == null:
+        push_error("The runtime scene has no deterministic streetlamp candidate for the camera-visible activation test.")
+        quit(1)
+        return
+
+    # Keep the bulb inside the player-relative MultiMesh cull bounds, but
+    # place the player outside every registered lamp's local activation zone.
+    var camera_probe_player_position := Vector3.ZERO
+    var best_camera_probe_clearance := -INF
+    var probe_directions: Array[Vector2] = [
+        Vector2(1.0, 0.0), Vector2(-1.0, 0.0),
+        Vector2(0.0, 1.0), Vector2(0.0, -1.0),
+        Vector2(0.7071, 0.7071), Vector2(-0.7071, 0.7071),
+        Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)
+    ]
+    for direction in probe_directions:
+        var candidate_player_position := far_lamp_probe.global_position + Vector3(
+            direction.x * 18.0,
+            saved_player_position.y - far_lamp_probe.global_position.y,
+            direction.y * 18.0
+        )
+        var nearest_lamp_distance := INF
+        for lamp_value in registered_lamps_for_test:
+            var candidate_lamp := lamp_value as OmniLight3D
+            if not is_instance_valid(candidate_lamp):
+                continue
+            var distance_to_candidate := Vector2(
+                candidate_lamp.global_position.x - candidate_player_position.x,
+                candidate_lamp.global_position.z - candidate_player_position.z
+            ).length()
+            nearest_lamp_distance = minf(nearest_lamp_distance, distance_to_candidate)
+        if nearest_lamp_distance > best_camera_probe_clearance:
+            best_camera_probe_clearance = nearest_lamp_distance
+            camera_probe_player_position = candidate_player_position
+    if best_camera_probe_clearance <= WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS:
+        push_error("The runtime scene has no player position outside all streetlamp local activation zones for the camera-only probe.")
+        quit(1)
+        return
+    world.get_node("Player").global_position = camera_probe_player_position
+    test_camera.global_position = far_lamp_probe.global_position + Vector3(0.0, 30.0, 40.0)
+    test_camera.look_at(far_lamp_probe.global_position, Vector3.UP)
+    day_night_cycle.update_visual_state(0.0)
+    var camera_visible_lamps := 0
+    for lamp_value in registered_lamps_for_test:
+        var lamp := lamp_value as OmniLight3D
+        if not is_instance_valid(lamp) or lamp.light_energy <= 0.01:
+            continue
+        var mode := String(day_night_cycle.get("_active_lamp_ids").get(lamp.get_instance_id(), ""))
+        var camera_distance := test_camera.global_position.distance_to(lamp.global_position)
+        if mode != "camera" or camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + 0.01) \
+                or not is_finite(float(day_night_cycle.call("_lamp_screen_score", lamp))):
+            push_error("A distant active streetlamp was not admitted strictly through the camera-visible selection path.")
+            quit(1)
+            return
+        camera_visible_lamps += 1
+    if camera_visible_lamps <= 0 or camera_visible_lamps > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("Camera-visible streetlamps were not activated within the bounded light budget. active=%d" % camera_visible_lamps)
+        quit(1)
+        return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != camera_visible_lamps or not nearby_bulb_glow.visible:
+        push_error("The camera-visible lamp bulbs do not match the selected distant light sources.")
+        quit(1)
+        return
+    var glow_bounds: AABB = nearby_bulb_glow.multimesh.custom_aabb
+    for far_glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
+        var far_glow_transform := nearby_bulb_glow.multimesh.get_instance_transform(far_glow_index)
+        if not glow_bounds.has_point(far_glow_transform.origin):
+            push_error("A camera-visible bulb glow lies outside the player-relative MultiMesh cull bounds.")
+            quit(1)
+            return
+        var far_glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(far_glow_index)
+        if far_glow_data.a <= 0.01:
+            push_error("A selected camera-visible streetlamp has no visible bulb emission.")
+            quit(1)
+            return
+
+    # The same distant city must go dark when it is no longer in the camera's
+    # view and the player is outside every local activation zone.
+    day_night_cycle.set_camera(null)
+    day_night_cycle.update_visual_state(0.0)
+    if day_night_cycle.get_active_lamp_count() != 0 or day_night_cycle.get_active_lamp_bulb_glow_count() != 0 or nearby_bulb_glow.visible:
+        push_error("Streetlamps or bulb glows remain active when neither the player nor camera can see them.")
+        quit(1)
+        return
+
     world.get_node("Player").global_position = saved_player_position
+    test_camera.global_transform = saved_camera_transform
+    day_night_cycle.set_camera(test_camera)
     day_night_cycle.update_visual_state(0.0)
 
     var active_accent_points := 0

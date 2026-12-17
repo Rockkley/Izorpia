@@ -1684,8 +1684,8 @@ func _discard_incomplete_world_chunk(chunk_root: Node3D) -> Node3D:
         )
     if is_instance_valid(chunk_root):
         chunk_root.visible = false
-        chunk_root.queue_free()
-    return null
+        chunk_root.set_meta("chunk_generation_cancelled", true)
+    return chunk_root
 
 
 func _release_world_build_caches() -> void:

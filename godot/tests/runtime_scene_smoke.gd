@@ -549,6 +549,29 @@ func _run() -> void:
             push_error("An inactive accent light remains visible in the Mobile light candidate list.")
             quit(1)
             return
+    print("ACCENT_BUDGET_DIAG world_count=%d controller_count=%d" % [
+        (world.get("accent_lights") as Array).size(),
+        (day_night_cycle.get("_accent_lights") as Array).size()
+    ])
+    var accent_world_ids: Dictionary = {}
+    for diagnostic_light_value in world.get("accent_lights"):
+        var diagnostic_light := diagnostic_light_value as OmniLight3D
+        if is_instance_valid(diagnostic_light):
+            var diagnostic_id := diagnostic_light.get_instance_id()
+            accent_world_ids[diagnostic_id] = int(accent_world_ids.get(diagnostic_id, 0)) + 1
+            print("ACCENT_BUDGET_WORLD id=%d name=%s energy=%.4f visible=%s controller_has=%s" % [
+                diagnostic_id, diagnostic_light.name, diagnostic_light.light_energy,
+                str(diagnostic_light.visible),
+                str((day_night_cycle.get("_accent_lights") as Array).has(diagnostic_light))
+            ])
+    for diagnostic_controller_value in day_night_cycle.get("_accent_lights"):
+        var diagnostic_controller_light := diagnostic_controller_value as OmniLight3D
+        if is_instance_valid(diagnostic_controller_light):
+            print("ACCENT_BUDGET_CONTROLLER id=%d name=%s energy=%.4f visible=%s world_has=%s" % [
+                diagnostic_controller_light.get_instance_id(), diagnostic_controller_light.name,
+                diagnostic_controller_light.light_energy, str(diagnostic_controller_light.visible),
+                str((world.get("accent_lights") as Array).has(diagnostic_controller_light))
+            ])
     var active_signal_points := 0
     for signal_group in world.get("traffic_signal_groups"):
         var signal_light := signal_group.get("point_light") as OmniLight3D

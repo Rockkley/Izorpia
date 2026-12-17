@@ -243,7 +243,11 @@ func _update_local_lights() -> void:
                     STREET_LAMP_DEACTIVATE_RADIUS,
                     player_distance
                 )
-                if player_fade > 0.012:
+                # Keep a previously selected lamp in the bounded set while
+                # its local fade is below the visibility cutoff. Otherwise the
+                # selection is lost for the next frame and hysteresis collapses
+                # back to the 10 m admission radius.
+                if player_fade > 0.012 or was_active:
                     # Player-near fixtures always outrank distant camera-visible bulbs.
                     ranked.append({
                         "light": lamp,

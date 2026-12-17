@@ -224,7 +224,7 @@ func _ready() -> void:
         "hospital": Callable(self, "_build_hospital"),
         "parking": Callable(self, "_build_public_parking"),
         "park": Callable(self, "_build_park")
-    })
+    }, Callable(building_factory, "add_city_house_async"))
     await get_tree().process_frame
 
     var phase_started_usec := Time.get_ticks_usec()
@@ -1569,6 +1569,16 @@ func _start_world_chunk_streaming() -> void:
     )
 
 
+func _is_chunk_generation_current(coordinates: Vector2i) -> bool:
+    if not is_instance_valid(world_chunk_streamer):
+        return true
+    # Consumer-side contract: the provider adds this query in a separate PR.
+    # Until then, retain the existing complete-generation behavior.
+    if not world_chunk_streamer.has_method("is_generation_current"):
+        return true
+    return bool(world_chunk_streamer.call("is_generation_current", coordinates))
+
+
 func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     var chunk_root := Node3D.new()
     chunk_root.name = "WorldChunk_" + WorldChunkBuilderScript.chunk_key(coordinates)
@@ -1585,6 +1595,9 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
         chunk_root, surface_library, static_geometry_batcher, interaction_service,
         Callable(self, "_set_loading_progress")
     )
+    generation_context.set_generation_guard(
+        Callable(self, "_is_chunk_generation_current").bind(coordinates)
+    )
 
     var chunk_key := WorldChunkBuilderScript.chunk_key(coordinates)
     var chunk_generation_started_usec := Time.get_ticks_usec()
@@ -1592,27 +1605,45 @@ func _generate_world_chunk(coordinates: Vector2i) -> Node3D:
     var stage_timings_ms: Dictionary = {}
 
     await city_block_builder.build_region(region)
+    if not generation_context.is_generation_current():
+        chunk_root.queue_free()
+        return null
     stage_timings_ms["city_blocks"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await vegetation_builder.build_region(region)
+    if not generation_context.is_generation_current():
+        chunk_root.queue_free()
+        return null
     stage_timings_ms["vegetation"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await street_lighting_builder.build_street_lamps(region)
+    if not generation_context.is_generation_current():
+        chunk_root.queue_free()
+        return null
     stage_timings_ms["street_lamps"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
     lamp_glow_material = street_lighting_builder.lamp_glow_material
 
     stage_started_usec = Time.get_ticks_usec()
     await street_lighting_builder.build_traffic_lights(region)
+    if not generation_context.is_generation_current():
+        chunk_root.queue_free()
+        return null
     stage_timings_ms["traffic_lights"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await street_furniture_builder.build_region(chunk_root, region)
+    if not generation_context.is_generation_current():
+        chunk_root.queue_free()
+        return null
     stage_timings_ms["street_furniture"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     stage_started_usec = Time.get_ticks_usec()
     await static_geometry_batcher.combine_registered_into(chunk_root, true)
+    if not generation_context.is_generation_current():
+        chunk_root.queue_free()
+        return null
     stage_timings_ms["static_batching"] = float(Time.get_ticks_usec() - stage_started_usec) / 1000.0
 
     # DiagnosticsLogger flushes each event synchronously. Keep all six stage

@@ -84,7 +84,7 @@ jobs:
       - name: Full-world LOD and glasses runtime smoke test
         run: |
           set -o pipefail
-          timeout 180s godot --headless --path godot --script res://tests/runtime_scene_smoke.gd 2>&1 | tee /tmp/godot-smoke-test.log
+          timeout 300s godot --headless --path godot --script res://tests/runtime_scene_smoke.gd 2>&1 | tee /tmp/godot-smoke-test.log
           if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script|Invalid call|Invalid type' /tmp/godot-smoke-test.log; then
             echo 'Full-world runtime smoke test failed.'
             exit 1

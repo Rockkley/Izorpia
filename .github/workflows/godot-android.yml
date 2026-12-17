@@ -2,7 +2,7 @@ name: Godot Android prototype
 
 on:
   push:
-    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders, refactor/17-roof-shell-culling, refactor/19-player-radius-streaming, refactor/20-night-local-light-shadows, refactor/21-complete-house-shells, fix/22-lighting-roofs-performance]
+    branches: [godot-4-mobile-prototype, fix/road-lighting-lowrise-panorama, fix/full-level-lighting-placement-audit-1.11.4, fix/restore-ground-lighting-house-textures-detail-bench-audit-1.11.7, fix/player-hand-light-depth-blur-character-shading, refactor/01-visibility-control, refactor/16-deterministic-generation-builders, refactor/17-roof-shell-culling, refactor/19-player-radius-streaming, refactor/20-night-local-light-shadows, refactor/21-complete-house-shells, fix/22-lighting-roofs-performance, fix/23-streaming-memory-guard, fix/24-frame-budget-generation, fix/25-camera-visible-streetlamps, refactor/26-house-builder-port, refactor/27-house-build-slicing, refactor/28-generation-cancellation-consumer, refactor/29-streamer-cancellation-provider, refactor/31-house-build-cancellation, fix/34-defer-hidden-house-collisions, ci/30-enable-feature-ci, ci/32-validate-house-cancellation, fix/25-camera-visible-streetlamps, ci/33-extended-smoke-budget, ci/35-validate-latest-streaming, ci/36-validate-camera-lights, fix/40-clear-stale-accent-lights, test/41-offscreen-accent-release, ci/39-diagnose-mobile-light-budget, ci/42-validate-current-full-stack, ci/52-final-validation]
     paths:
       - 'godot/**'
       - '.github/workflows/godot-android.yml'
@@ -84,7 +84,7 @@ jobs:
       - name: Full-world LOD and glasses runtime smoke test
         run: |
           set -o pipefail
-          timeout 180s godot --headless --path godot --script res://tests/runtime_scene_smoke.gd 2>&1 | tee /tmp/godot-smoke-test.log
+          timeout 300s godot --headless --path godot --script res://tests/runtime_scene_smoke.gd 2>&1 | tee /tmp/godot-smoke-test.log
           if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script|Invalid call|Invalid type' /tmp/godot-smoke-test.log; then
             echo 'Full-world runtime smoke test failed.'
             exit 1

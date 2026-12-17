@@ -1,7 +1,7 @@
 # Izorpia quality audit — current mobile rendering corrections (2026-12-14)
 
 - Dynamic local Omni/Spot shadow maps remain disabled on the Mobile renderer, and the capsule shadow-only player proxy is removed. One low-energy directional moonlight source remains above the horizon at night and keeps its shadow map active; the actual alpha-cut Sprite3D and world geometry cast coherent night shadows through the same directional source used in daylight.
-- Streetlamp activation is based on player distance, not camera visibility: six nearest candidates are admitted within 10 m and released beyond 12 m. One six-instance custom-data MultiMesh draws only those nearby bulb glows; the former 224-instance city-wide ground-glow pool and per-bulb unique materials are removed.
+- Streetlamps use a hybrid player/camera selector. Player-near fixtures (10 m admission, 12 m release hysteresis) take priority; visible fixtures can fill unused slots while inside the 72 m camera-visible radius. The total streetlamp OmniLight count remains capped at six, leaving one Mobile slot for a traffic signal and one for an accent light. Camera-visible bulbs fade in from 12 m to a restrained 68% intensity by 24 m; previously camera-active lamps hand off into the player-local 6–12 m fade without a dark gap. One six-instance custom-data MultiMesh draws the selected bulb glows, and runtime smoke tests assert every selected glow instance remains inside its player-relative cull bounds; the former 224-instance city-wide ground-glow pool and per-bulb unique materials remain removed.
 - The player sprite keeps neutral albedo and receives an isolated layer-2 character fill. The handheld flashlight activates a soft white fill on the sprite without illuminating world geometry or allocating a shadow map.
 - Residential pitched roofs are thick BoxMesh slabs aligned to the outside wall eaves and overlapping at the ridge. Shed-roof shells follow the same sloped plane. Runtime tests inspect actual roof transforms and ensure merged roof meshes survive batching.
 - Streaming no longer compresses each temporary chunk cache on the main thread or immediately decodes every freshly written cache. A two-cell queue cap and frame-time/FPS gate defer further generation while frame pacing is poor.
@@ -294,6 +294,16 @@ The procedural city is still generated and statically batched in full once at st
 - Flashlight regression assertions and diagnostics resolve asphalt through the preserved `surface_road` group. This verifies the actual merged/chunked mesh and its world-light layer, rather than relying on a source segment name removed during batching.
 
 
+# Runtime resident-memory cap — 2026-12-15
+
+- Android enters through `build_dynamic_world`: it registers metadata for 36 spatial cells and creates cell geometry on demand. The complete generated city is not constructed before streaming starts.
+- Production streaming now has a hard budget of 16 resident-or-reserved chunk slots. The reservation includes loaded roots, queued generations, the currently generating cell and roots waiting for end-of-frame deletion.
+- Eligible cells are ranked by horizontal distance to the player. The player safety zone and camera-frustum cells share the same fixed budget; cells outside the selected set are unloaded. Existing unload hysteresis is retained.
+- A cache-write failure no longer makes a chunk permanently resident. The root is released after it leaves the selected set and is regenerated from its deterministic spatial seed when requested again. Unreadable cache files are discarded before regeneration.
+- Headless CI retains its explicit full-city override for legacy whole-world assertions. Android does not enable it. A dedicated smoke probe disables the override, makes all cells eligible and verifies the 16-cell limit, then restores the headless test state.
+- Diagnostics record loaded, reserved, pending-unload, peak-reserved and uncached resident chunk counts alongside frame-time and memory samples.
+- This limit applies to generated chunk scenes, not to every byte of process RAM. Shared textures, shaders, terrain and the lightweight distant-city panorama remain global resources. Device profiling is still required to quantify handset RAM and frame pacing.
+
 ## 2026-12-13 — World-generation extraction
 
 - Extracted deterministic spatial plans for city blocks, contiguous house indices, tree positions, streetlamp placements, road segments and coordinate-based seeds.
@@ -304,3 +314,9 @@ The procedural city is still generated and statically batched in full once at st
 - Added deterministic-plan smoke tests to CI. Full runtime scene smoke and Android export remain mandatory.
 - Initial whole-map generation is unchanged; on-demand chunk generation remains the separately scoped PR17.
 
+
+
+## Integrated streaming and lighting validation
+- Full-stack Android validation run #441 passed Godot parsing, mesh LOD, full-world runtime smoke, deterministic generation and Android export.
+- Follow-up regression coverage includes attached-garage collision deferral and camera-to-player streetlamp hysteresis at 11.8 m.
+- A fresh run is required after any change to the integration branch; see PR #52 for the current artifact and result.

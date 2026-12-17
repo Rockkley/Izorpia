@@ -59,6 +59,14 @@ static func instantiate_chunk(path: String) -> Node3D:
     return packed.instantiate() as Node3D
 
 
+static func discard_chunk_cache(path: String) -> Error:
+    if path.is_empty() or not path.begins_with(CACHE_DIRECTORY + "/"):
+        return ERR_INVALID_PARAMETER
+    if not FileAccess.file_exists(path):
+        return OK
+    return DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 static func _prepare_scene_recursive(node: Node, scene_root: Node) -> void:
     if node != scene_root:
         node.owner = scene_root

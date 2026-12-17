@@ -13,6 +13,11 @@ const MOBILE_LOCAL_OMNI_SHADOW_BUDGET := 0
 const STREET_LAMP_ACTIVATE_RADIUS := 10.0
 const STREET_LAMP_DEACTIVATE_RADIUS := 12.0
 const STREET_LAMP_FULL_INTENSITY_RADIUS := 6.0
+const STREET_LAMP_VIEW_RADIUS := 72.0
+const STREET_LAMP_VIEW_HYSTERESIS_RADIUS := 4.0
+const STREET_LAMP_VIEW_INTENSITY := 0.68
+const STREET_LAMP_VIEW_FADE_DISTANCE := 24.0
+const STREET_LAMP_GLOW_BOUNDS_RADIUS := 112.0
 # Allocate the complete, known world Omni budget instead of globally turning
 # most nearby street lamps off. The player contributes two SpotLights separately.
 const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET - ACCENT_LOCAL_LIGHT_BUDGET
@@ -100,6 +105,14 @@ func _lamp_screen_score(lamp: OmniLight3D) -> float:
     return distance + (1.0 - facing) * 18.0 + player_distance * 0.08
 
 
+func _camera_lamp_fade(player_distance: float) -> float:
+    return STREET_LAMP_VIEW_INTENSITY * smoothstep(
+        STREET_LAMP_DEACTIVATE_RADIUS,
+        STREET_LAMP_VIEW_FADE_DISTANCE,
+        player_distance
+    )
+
+
 func _create_lamp_bulb_glow_batch() -> void:
     if is_instance_valid(_lamp_bulb_glow_instance):
         return
@@ -115,11 +128,12 @@ func _create_lamp_bulb_glow_batch() -> void:
     _lamp_bulb_glow_multimesh.mesh = bulb_mesh
     _lamp_bulb_glow_multimesh.instance_count = LAMP_LOCAL_LIGHT_BUDGET
     _lamp_bulb_glow_multimesh.visible_instance_count = 0
-    # The overlay follows the player, so its local bounds only need to
-    # cover the active-light radius and the height of a streetlamp bulb.
+    # The overlay follows the player, but camera-visible lamps can be much
+    # farther away than the local illumination radius. Keep the single bounded
+    # MultiMesh cull region wide enough for the camera-visible admission range.
     _lamp_bulb_glow_multimesh.custom_aabb = AABB(
-        Vector3(-16.0, -6.0, -16.0),
-        Vector3(32.0, 24.0, 32.0)
+        Vector3(-STREET_LAMP_GLOW_BOUNDS_RADIUS, -6.0, -STREET_LAMP_GLOW_BOUNDS_RADIUS),
+        Vector3(STREET_LAMP_GLOW_BOUNDS_RADIUS * 2.0, 24.0, STREET_LAMP_GLOW_BOUNDS_RADIUS * 2.0)
     )
 
     var glow_shader := Shader.new()
@@ -176,7 +190,12 @@ func _update_lamp_bulb_glows(selected_lamp_ids: Dictionary, night_amount: float)
                 lamp.global_position.x - _player.global_position.x,
                 lamp.global_position.z - _player.global_position.z
             ).length()
-            var fade := 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
+            var activation_mode := String(selected_lamp_ids.get(lamp.get_instance_id(), ""))
+            var fade := (
+                1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
+                if activation_mode == "player"
+                else _camera_lamp_fade(distance)
+            )
             var local_bulb_position := lamp.global_position - _lamp_bulb_glow_instance.global_position
             var instance_transform := Transform3D(
                 Basis.IDENTITY.scaled(Vector3.ONE * 1.45),
@@ -201,25 +220,66 @@ func get_active_lamp_bulb_glow_count() -> int:
 func _update_local_lights() -> void:
     if _player == null:
         return
+
     var ranked: Array[Dictionary] = []
     for lamp in _lamps:
         if not is_instance_valid(lamp):
             continue
-        var distance := Vector2(
+        var instance_id := lamp.get_instance_id()
+        var player_distance := Vector2(
             lamp.global_position.x - _player.global_position.x,
             lamp.global_position.z - _player.global_position.z
         ).length()
-        var was_active := _active_lamp_ids.has(lamp.get_instance_id())
-        var admission_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_active else STREET_LAMP_ACTIVATE_RADIUS
-        if distance <= admission_radius:
-            ranked.append({"light": lamp, "distance": distance})
+        var previous_mode := String(_active_lamp_ids.get(instance_id, ""))
+        var was_active := not previous_mode.is_empty()
+        # Previously selected camera lamps enter the local fade at its outer
+        # edge, overlapping the camera fade instead of leaving a dark handoff.
+        var player_radius := STREET_LAMP_DEACTIVATE_RADIUS if was_active else STREET_LAMP_ACTIVATE_RADIUS
+
+        if player_distance <= STREET_LAMP_DEACTIVATE_RADIUS:
+            if player_distance <= player_radius:
+                var player_fade := 1.0 - smoothstep(
+                    STREET_LAMP_FULL_INTENSITY_RADIUS,
+                    STREET_LAMP_DEACTIVATE_RADIUS,
+                    player_distance
+                )
+                # Retain a previously selected lamp while its local fade is
+                # below the visibility cutoff. Dropping it here loses its previous
+                # mode on the next frame and collapses hysteresis to 10 m.
+                if player_fade > 0.012 or was_active:
+                    # Player-near fixtures always outrank distant camera-visible bulbs.
+                    ranked.append({
+                        "light": lamp,
+                        "score": player_distance,
+                        "mode": "player"
+                    })
+            # Do not let a near lamp jump into the distant camera mode when
+            # its local 6–12 m fade reaches zero.
+            continue
+
+        if not is_instance_valid(_camera):
+            continue
+        var camera_distance := _camera.global_position.distance_to(lamp.global_position)
+        var view_radius := STREET_LAMP_VIEW_RADIUS
+        if was_active:
+            view_radius += STREET_LAMP_VIEW_HYSTERESIS_RADIUS
+        view_radius = minf(view_radius, _camera.far)
+        var screen_score := _lamp_screen_score(lamp)
+        var camera_fade := _camera_lamp_fade(player_distance)
+        if camera_distance <= view_radius and is_finite(screen_score) and camera_fade > 0.012:
+            ranked.append({
+                "light": lamp,
+                "score": 1000.0 + screen_score,
+                "mode": "camera"
+            })
+
     ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
+        return float(a["score"]) < float(b["score"])
     )
     var selected: Dictionary = {}
     for index in range(mini(LAMP_LOCAL_LIGHT_BUDGET, ranked.size())):
         var selected_light := ranked[index]["light"] as OmniLight3D
-        selected[selected_light.get_instance_id()] = true
+        selected[selected_light.get_instance_id()] = String(ranked[index]["mode"])
     _active_lamp_ids = selected
 
     var night := 1.0 - daylight_level
@@ -231,13 +291,18 @@ func _update_local_lights() -> void:
             lamp.global_position.x - _player.global_position.x,
             lamp.global_position.z - _player.global_position.z
         ).length()
-        var fade := 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
+        var activation_mode := String(selected.get(instance_id, ""))
+        var fade := 0.0
+        if activation_mode == "player":
+            fade = 1.0 - smoothstep(STREET_LAMP_FULL_INTENSITY_RADIUS, STREET_LAMP_DEACTIVATE_RADIUS, distance)
+        elif activation_mode == "camera":
+            fade = _camera_lamp_fade(distance)
         var energy := 2.35 * night * fade
-        # Keep the light and its visible bulb glow in lockstep at the outer
-        # fade edge. A source with sub-visible glow alpha must not consume a
-        # Mobile light slot or be counted as an active lamp.
+        # Only the bounded selected set is visible to the Mobile renderer.
+        # Camera-visible bulbs keep a subdued emission; near bulbs retain their
+        # distance fade so street illumination blends smoothly around the player.
         var active := (
-            selected.has(instance_id)
+            not activation_mode.is_empty()
             and night > 0.01
             and energy > 0.01
             and night * fade > 0.012
@@ -289,9 +354,37 @@ func register_streamed_root(chunk_root: Node3D) -> void:
             _register_traffic_signal(node as Node3D)
 
 
+func _get_glow_material_ids_outside_root(chunk_root: Node3D, group_name: String) -> Dictionary:
+    var material_ids: Dictionary = {}
+    if not is_inside_tree():
+        return material_ids
+    for node in get_tree().get_nodes_in_group(group_name):
+        if not is_instance_valid(node) or node == chunk_root or chunk_root.is_ancestor_of(node):
+            continue
+        var mesh_node := node as MeshInstance3D
+        if mesh_node == null:
+            continue
+        var material := mesh_node.material_override as StandardMaterial3D
+        if material != null:
+            material_ids[material.get_instance_id()] = true
+    return material_ids
+
+
 func unregister_streamed_root(chunk_root: Node3D) -> void:
     if not is_instance_valid(chunk_root):
         return
+    # Glow materials are cached by color and can be shared by several resident
+    # chunks. Remove a material from the controller only when no mesh outside
+    # the root being released still references it.
+    var retained_window_materials := _get_glow_material_ids_outside_root(
+        chunk_root, "world_window_glow_material"
+    )
+    var retained_sign_materials := _get_glow_material_ids_outside_root(
+        chunk_root, "world_sign_glow_material"
+    )
+    var retained_lamp_materials := _get_glow_material_ids_outside_root(
+        chunk_root, "world_lamp_glow_material"
+    )
     var nodes: Array[Node] = [chunk_root]
     nodes.append_array(chunk_root.find_children("*", "", true, false))
     for node in nodes:
@@ -307,9 +400,13 @@ func unregister_streamed_root(chunk_root: Node3D) -> void:
         if node is MeshInstance3D:
             var material := (node as MeshInstance3D).material_override as StandardMaterial3D
             if material != null:
-                _window_glow_materials.erase(material)
-                _sign_glow_materials.erase(material)
-                _lamp_glow_materials.erase(material)
+                var material_id := material.get_instance_id()
+                if not retained_window_materials.has(material_id):
+                    _window_glow_materials.erase(material)
+                if not retained_sign_materials.has(material_id):
+                    _sign_glow_materials.erase(material)
+                if not retained_lamp_materials.has(material_id):
+                    _lamp_glow_materials.erase(material)
         if node.is_in_group("traffic_signal_model"):
             _unregister_traffic_signal(node)
     _update_local_lights()
@@ -470,6 +567,15 @@ func update_visual_state(delta: float) -> void:
     _sun.shadow_enabled = true
 
     _update_local_lights()
+
+    # Clear every previous accent selection before ranking. A light that
+    # moved behind/outside the camera receives an infinite screen score and
+    # is omitted from ranked_accents; without this reset it would keep its
+    # previous energy and violate the one-light Mobile budget.
+    for light in _accent_lights:
+        if is_instance_valid(light):
+            light.visible = false
+            light.light_energy = 0.0
 
     var ranked_accents: Array[Dictionary] = []
     for light in _accent_lights:

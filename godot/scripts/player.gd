@@ -201,7 +201,9 @@ func _load_sheet(path: String, columns: int, rows: int, stabilize_torso: bool = 
             cells.append({
                 "left": left,
                 "top": top,
-                "anchor_x": anchor_x
+                "anchor_x": anchor_x,
+                # Keep the lowest opaque pixel grounded in every animation pose.
+                "foot_anchor_y": float(used.position.y + used.size.y)
             })
         await get_tree().process_frame
 
@@ -228,7 +230,8 @@ func _load_sheet(path: String, columns: int, rows: int, stabilize_torso: bool = 
                 float(cell_info["anchor_x"]) - float(common_bounds.position.x)
                 if stabilize_torso
                 else float(common_bounds.size.x) * 0.5
-            )
+            ),
+            "foot_anchor_y": float(cell_info["foot_anchor_y"]) - float(common_bounds.position.y)
         })
     return result
 
@@ -533,7 +536,11 @@ func _set_frame(frames: Array, index: int, mirror: bool = false) -> void:
 
     sprite.texture = frame.get("texture") as Texture2D
     sprite.pixel_size = pixel_size
-    sprite_base_position = Vector3(0.0, frame_height * pixel_size * 0.5, 0.0)
+    # Sprite3D is centered around its origin. Place the frame's lowest opaque
+    # pixel at the player's ground plane, rather than aligning transparent atlas
+    # padding; this keeps both the feet and their directional shadow stable.
+    var foot_anchor_y := float(frame.get("foot_anchor_y", frame_height))
+    sprite_base_position = Vector3(0.0, (foot_anchor_y - frame_height * 0.5) * pixel_size, 0.0)
     sprite.position = sprite_base_position + sprite_idle_offset
     sprite.offset = Vector2(frame_width * 0.5 - float(frame.get("anchor_x", frame_width * 0.5)), 0.0)
     sprite.flip_h = mirror

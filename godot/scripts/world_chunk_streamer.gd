@@ -64,6 +64,7 @@ var last_chunk_cache_save_ms := 0.0
 var last_chunk_cache_load_ms := 0.0
 var generation_queue_high_water := 0
 var _last_frame_delta := 0.0
+var _generation_node_tracking_connected := false
 
 
 func configure(
@@ -267,6 +268,85 @@ func _disable_chunk_collisions(node: Node) -> void:
         _disable_chunk_collisions(child)
 
 
+func _suspend_generation_collision(node: Node) -> void:
+    var collision_shape := node as CollisionShape3D
+    if collision_shape != null:
+        if not collision_shape.has_meta("_stream_generation_original_disabled"):
+            collision_shape.set_meta("_stream_generation_original_disabled", collision_shape.disabled)
+        collision_shape.disabled = true
+
+    var collision_polygon := node as CollisionPolygon3D
+    if collision_polygon != null:
+        if not collision_polygon.has_meta("_stream_generation_original_disabled"):
+            collision_polygon.set_meta("_stream_generation_original_disabled", collision_polygon.disabled)
+        collision_polygon.disabled = true
+
+    var collision_object := node as CollisionObject3D
+    if collision_object != null:
+        if not collision_object.has_meta("_stream_generation_original_layer"):
+            collision_object.set_meta("_stream_generation_original_layer", collision_object.collision_layer)
+            collision_object.set_meta("_stream_generation_original_mask", collision_object.collision_mask)
+        collision_object.collision_layer = 0
+        collision_object.collision_mask = 0
+
+    var area := node as Area3D
+    if area != null:
+        if not area.has_meta("_stream_generation_original_monitoring"):
+            area.set_meta("_stream_generation_original_monitoring", area.monitoring)
+            area.set_meta("_stream_generation_original_monitorable", area.monitorable)
+        area.monitoring = false
+        area.monitorable = false
+
+
+func _restore_generation_collisions(node: Node) -> void:
+    if not is_instance_valid(node):
+        return
+
+    var collision_shape := node as CollisionShape3D
+    if collision_shape != null and collision_shape.has_meta("_stream_generation_original_disabled"):
+        collision_shape.disabled = bool(collision_shape.get_meta("_stream_generation_original_disabled"))
+        collision_shape.remove_meta("_stream_generation_original_disabled")
+
+    var collision_polygon := node as CollisionPolygon3D
+    if collision_polygon != null and collision_polygon.has_meta("_stream_generation_original_disabled"):
+        collision_polygon.disabled = bool(collision_polygon.get_meta("_stream_generation_original_disabled"))
+        collision_polygon.remove_meta("_stream_generation_original_disabled")
+
+    var collision_object := node as CollisionObject3D
+    if collision_object != null and collision_object.has_meta("_stream_generation_original_layer"):
+        collision_object.collision_layer = int(collision_object.get_meta("_stream_generation_original_layer"))
+        collision_object.collision_mask = int(collision_object.get_meta("_stream_generation_original_mask"))
+        collision_object.remove_meta("_stream_generation_original_layer")
+        collision_object.remove_meta("_stream_generation_original_mask")
+
+    var area := node as Area3D
+    if area != null and area.has_meta("_stream_generation_original_monitoring"):
+        area.monitoring = bool(area.get_meta("_stream_generation_original_monitoring"))
+        area.monitorable = bool(area.get_meta("_stream_generation_original_monitorable"))
+        area.remove_meta("_stream_generation_original_monitoring")
+        area.remove_meta("_stream_generation_original_monitorable")
+
+    for child in node.get_children():
+        _restore_generation_collisions(child)
+
+
+func _on_generation_node_added(node: Node) -> void:
+    if _active_generation_key.is_empty():
+        return
+    var generation_root := get_node_or_null("WorldChunk_" + _active_generation_key) as Node3D
+    if generation_root == null or generation_root.visible or node == generation_root:
+        return
+    if generation_root.is_ancestor_of(node):
+        _suspend_generation_collision(node)
+
+
+func _connect_generation_node_tracking() -> void:
+    if _generation_node_tracking_connected or not is_inside_tree():
+        return
+    get_tree().node_added.connect(_on_generation_node_added)
+    _generation_node_tracking_connected = true
+
+
 func _queue_chunk_root_for_free(root: Node3D) -> void:
     if not is_instance_valid(root) or root.is_queued_for_deletion():
         return
@@ -430,6 +510,7 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         return
     _world_root = world_root
     _chunk_generator = generator
+    _connect_generation_node_tracking()
     _chunks.clear()
     _generation_queue.clear()
     total_chunk_count = 0
@@ -626,6 +707,10 @@ func _process_generation_queue() -> void:
             _update_accumulator = 0.0
             _refresh_chunks(false)
             continue
+        # The completed root is now visually revealed. Restore every collision
+        # component that was suspended while the hidden chunk was generated.
+        # This happens after the final frame-budget wait and before cache packing.
+        _restore_generation_collisions(root)
         var path := WorldChunkBuilderScript.chunk_path(coordinates)
         var cache_started_usec := Time.get_ticks_usec()
         var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)

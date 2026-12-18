@@ -622,8 +622,8 @@ func _run() -> void:
         push_error("The actual alpha-cut sprite must cast the directional daylight shadow; no capsule proxy is used.")
         quit(1)
         return
-    var player_controller := world.get_node("Player") as PlayerController
-    if player_controller == null or not _verify_player_shadow_ground_anchor(player_controller):
+    var shadow_anchor_player := world.get_node("Player") as PlayerController
+    if shadow_anchor_player == null or not _verify_player_shadow_ground_anchor(shadow_anchor_player):
         push_error("Every forward-walk/run sprite frame must keep its lowest opaque pixel on the player's ground plane.")
         quit(1)
         return

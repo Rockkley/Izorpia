@@ -41,6 +41,135 @@ func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
     return both_disabled_while_hidden and both_enabled_after_reveal
 
 
+func _verify_streaming_scheduling_policy() -> bool:
+    var candidates: Array[Dictionary] = [
+        {"key": "behind_player", "distance": 30.0, "priority": WorldChunkStreamer._chunk_selection_priority(30.0, false)},
+        {"key": "visible_cell", "distance": 72.0, "priority": WorldChunkStreamer._chunk_selection_priority(72.0, true)},
+        {"key": "player_safety", "distance": 12.0, "priority": WorldChunkStreamer._chunk_selection_priority(12.0, false)}
+    ]
+    WorldChunkStreamer._sort_chunk_candidates(candidates)
+    var ordered := [
+        String(candidates[0]["key"]),
+        String(candidates[1]["key"]),
+        String(candidates[2]["key"])
+    ]
+    var fifteen_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 15.0, 15.0, false)
+    var twelve_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 12.0, 12.0, false)
+    var severe_slowdown_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 9.0, 9.0, false)
+    return (
+        ordered == ["player_safety", "visible_cell", "behind_player"]
+        and fifteen_fps_is_allowed
+        and twelve_fps_is_allowed
+        and severe_slowdown_is_deferred
+    )
+
+
+func _verify_unloaded_chunk_collisions_are_disabled(world: Node3D, streamer: WorldChunkStreamer) -> bool:
+    var probe_root := Node3D.new()
+    probe_root.name = "UnloadedChunkCollisionProbe"
+    var body := StaticBody3D.new()
+    body.collision_layer = 3
+    body.collision_mask = 7
+    var shape := CollisionShape3D.new()
+    shape.shape = BoxShape3D.new()
+    body.add_child(shape)
+    probe_root.add_child(body)
+    world.add_child(probe_root)
+
+    streamer.call("_disable_chunk_collisions", probe_root)
+    var disabled_immediately := (
+        shape.disabled
+        and body.collision_layer == 0
+        and body.collision_mask == 0
+    )
+    probe_root.queue_free()
+    return disabled_immediately
+
+
+func _verify_persistent_chunk_cache(streamer: WorldChunkStreamer) -> bool:
+    var chunks: Dictionary = streamer.get("_chunks")
+    for record_value in chunks.values():
+        var record: Dictionary = record_value
+        var loaded_root := record.get("loaded_root") as Node3D
+        var cache_path := String(record.get("path", ""))
+        if not is_instance_valid(loaded_root) or cache_path.is_empty():
+            continue
+        if not cache_path.contains("/chunk_v2_") or not FileAccess.file_exists(cache_path):
+            continue
+        var cached_root := WorldChunkBuilder.instantiate_chunk(cache_path)
+        if cached_root == null:
+            return false
+        cached_root.free()
+        return true
+    return false
+
+
+func _verify_hidden_generation_collisions_are_suspended(streamer: WorldChunkStreamer) -> bool:
+    var previous_active_key := String(streamer.get("_active_generation_key"))
+    streamer.set("_active_generation_key", "collision_probe")
+
+    var hidden_chunk := Node3D.new()
+    hidden_chunk.name = "WorldChunk_collision_probe"
+    hidden_chunk.set_meta("chunk_coordinates", Vector2i(-998, -998))
+    hidden_chunk.visible = false
+    streamer.add_child(hidden_chunk)
+
+    var body := StaticBody3D.new()
+    body.collision_layer = 3
+    body.collision_mask = 7
+    hidden_chunk.add_child(body)
+    var shape := CollisionShape3D.new()
+    shape.shape = BoxShape3D.new()
+    body.add_child(shape)
+
+    var suspended_while_hidden := (
+        shape.disabled
+        and body.collision_layer == 0
+        and body.collision_mask == 0
+    )
+    hidden_chunk.visible = true
+    streamer.call("_restore_generation_collisions", hidden_chunk)
+    var restored_after_reveal := (
+        not shape.disabled
+        and body.collision_layer == 3
+        and body.collision_mask == 7
+    )
+
+    hidden_chunk.queue_free()
+    streamer.set("_active_generation_key", previous_active_key)
+    return suspended_while_hidden and restored_after_reveal
+
+
+func _verify_player_shadow_ground_anchor(player: PlayerController) -> bool:
+    var movement_sheets: Array = [
+        player.get("walk_toward_frames"),
+        player.get("run_toward_frames")
+    ]
+    var checked_frames := 0
+    for sheet_value in movement_sheets:
+        var frames: Array = sheet_value
+        if frames.is_empty():
+            return false
+        for index in range(frames.size()):
+            var frame: Dictionary = frames[index]
+            if not frame.has("foot_anchor_y"):
+                return false
+            player.call("_set_frame", frames, index)
+            var frame_height := float(frame.get("height", 0.0))
+            var reference_height := float(frame.get("reference_height", frame_height))
+            var pixel_size := PlayerController.SPRITE_HEIGHT / maxf(1.0, reference_height)
+            var foot_anchor_y := float(frame["foot_anchor_y"])
+            var expected_sprite_y := (foot_anchor_y - frame_height * 0.5) * pixel_size
+            var actual_base_position: Vector3 = player.get("sprite_base_position")
+            var actual_sprite_y := actual_base_position.y
+            var actual_foot_world_y := actual_sprite_y + (frame_height * 0.5 - foot_anchor_y) * pixel_size
+            if absf(actual_sprite_y - expected_sprite_y) > 0.001 or absf(actual_foot_world_y) > 0.001:
+                return false
+            checked_frames += 1
+    player.call("_update_sprite", false)
+    return checked_frames == movement_sheets[0].size() + movement_sheets[1].size()
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -112,8 +241,26 @@ func _run() -> void:
         quit(1)
         return
 
+    if not _verify_persistent_chunk_cache(streamer):
+        push_error("A generated chunk must be written to the versioned persistent cache and remain loadable.")
+        quit(1)
+        return
+
     if not await _verify_deferred_house_collision_activation(world):
         push_error("Both the main house and attached-garage colliders must remain disabled until their streamed chunk is revealed.")
+        quit(1)
+        return
+
+    if not _verify_streaming_scheduling_policy():
+        push_error("Low-FPS streaming must continue making bounded progress, and camera-visible cells must outrank off-screen cells.")
+        quit(1)
+        return
+    if not _verify_unloaded_chunk_collisions_are_disabled(world, streamer):
+        push_error("Chunk colliders must be disabled immediately when an invisible streamed root is released.")
+        quit(1)
+        return
+    if not _verify_hidden_generation_collisions_are_suspended(streamer):
+        push_error("New colliders inside a hidden chunk must stay disabled until the completed chunk is revealed.")
         quit(1)
         return
 
@@ -779,6 +926,11 @@ func _run() -> void:
         return
     if player_sprite.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
         push_error("The actual alpha-cut sprite must cast the directional daylight shadow; no capsule proxy is used.")
+        quit(1)
+        return
+    var shadow_anchor_player := world.get_node("Player") as PlayerController
+    if shadow_anchor_player == null or not _verify_player_shadow_ground_anchor(shadow_anchor_player):
+        push_error("Every forward-walk/run sprite frame must keep its lowest opaque pixel on the player's ground plane.")
         quit(1)
         return
     var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D

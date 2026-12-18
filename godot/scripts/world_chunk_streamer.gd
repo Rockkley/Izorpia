@@ -6,8 +6,8 @@ const CHUNK_SIZE := 72.0
 const ALWAYS_KEEP_RADIUS := 24.0
 const UNLOAD_HYSTERESIS_RADIUS := 14.0
 const UPDATE_INTERVAL := 0.50
-const MAX_FRAME_DELTA_TO_START_STREAMING := 0.045
-const MIN_FPS_TO_START_STREAMING := 24.0
+const MAX_FRAME_DELTA_TO_START_STREAMING := 0.09
+const MIN_FPS_TO_START_STREAMING := 10.0
 const MAX_FRAME_BUDGET_DEFERRAL_USEC := 1000000
 const MAX_PENDING_GENERATION_CELLS := 2
 const MAX_RESIDENT_CHUNKS := 16
@@ -59,11 +59,13 @@ var _pending_unload_roots: Array[WeakRef] = []
 var _pending_unload_refresh_scheduled := false
 var peak_resident_reserved_chunks := 0
 var generated_chunk_count := 0
+var persistent_cache_hit_count := 0
 var last_chunk_generation_ms := 0.0
 var last_chunk_cache_save_ms := 0.0
 var last_chunk_cache_load_ms := 0.0
 var generation_queue_high_water := 0
 var _last_frame_delta := 0.0
+var _generation_node_tracking_connected := false
 
 
 func configure(
@@ -91,6 +93,34 @@ func get_stream_load_budget(startup: bool = false) -> int:
     return INITIAL_LOADS_PER_UPDATE if startup else MAX_LOADS_PER_UPDATE
 
 
+static func _should_defer_streaming_work(frame_delta: float, current_fps: float, force_full_load: bool) -> bool:
+    if force_full_load:
+        return false
+    return (
+        frame_delta >= MAX_FRAME_DELTA_TO_START_STREAMING
+        or (current_fps > 0.0 and current_fps < MIN_FPS_TO_START_STREAMING)
+    )
+
+
+static func _chunk_selection_priority(distance: float, camera_visible: bool) -> int:
+    # Reserve the closest player-safety cells first, then fill the remaining
+    # budget with cells actually visible to the camera. Hysteresis-only cells
+    # are retained only when capacity remains.
+    if distance <= ALWAYS_KEEP_RADIUS:
+        return 0
+    return 1 if camera_visible else 2
+
+
+static func _sort_chunk_candidates(candidates: Array[Dictionary]) -> void:
+    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        var priority_a := int(a.get("priority", 0))
+        var priority_b := int(b.get("priority", 0))
+        if priority_a != priority_b:
+            return priority_a < priority_b
+        return float(a.get("distance", INF)) < float(b.get("distance", INF))
+    )
+
+
 func get_generation_queue_size() -> int:
     return _generation_queue.size()
 
@@ -102,6 +132,7 @@ func get_streaming_metrics() -> Dictionary:
         "generation_queue": _generation_queue.size(),
         "generation_busy": _generation_busy,
         "generated_chunks": generated_chunk_count,
+        "persistent_cache_hits": persistent_cache_hit_count,
         "last_chunk_generation_ms": last_chunk_generation_ms,
         "last_chunk_cache_save_ms": last_chunk_cache_save_ms,
         "last_chunk_cache_load_ms": last_chunk_cache_load_ms,
@@ -175,13 +206,13 @@ func _get_selected_chunk_keys() -> Dictionary:
         if not loaded and _is_chunk_generation_retry_suppressed(record):
             continue
         if _should_load_chunk(record, loaded):
+            var distance := _chunk_distance_to_player(record)
             candidates.append({
                 "key": key,
-                "distance": _chunk_distance_to_player(record)
+                "distance": distance,
+                "priority": _chunk_selection_priority(distance, _chunk_intersects_camera(record))
             })
-    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
-    )
+    _sort_chunk_candidates(candidates)
     var selected: Dictionary = {}
     var limit := mini(candidates.size(), _get_resident_chunk_limit())
     for index in range(limit):
@@ -218,10 +249,114 @@ func _record_peak_resident_reservations() -> void:
     )
 
 
+func _disable_chunk_collisions(node: Node) -> void:
+    if not is_instance_valid(node):
+        return
+    var collision_shape := node as CollisionShape3D
+    if collision_shape != null:
+        collision_shape.disabled = true
+    var collision_polygon := node as CollisionPolygon3D
+    if collision_polygon != null:
+        collision_polygon.disabled = true
+    var collision_object := node as CollisionObject3D
+    if collision_object != null:
+        collision_object.collision_layer = 0
+        collision_object.collision_mask = 0
+    var area := node as Area3D
+    if area != null:
+        area.monitoring = false
+        area.monitorable = false
+    for child in node.get_children():
+        _disable_chunk_collisions(child)
+
+
+func _suspend_generation_collision(node: Node) -> void:
+    var collision_shape := node as CollisionShape3D
+    if collision_shape != null:
+        if not collision_shape.has_meta("_stream_generation_original_disabled"):
+            collision_shape.set_meta("_stream_generation_original_disabled", collision_shape.disabled)
+        collision_shape.disabled = true
+
+    var collision_polygon := node as CollisionPolygon3D
+    if collision_polygon != null:
+        if not collision_polygon.has_meta("_stream_generation_original_disabled"):
+            collision_polygon.set_meta("_stream_generation_original_disabled", collision_polygon.disabled)
+        collision_polygon.disabled = true
+
+    var collision_object := node as CollisionObject3D
+    if collision_object != null:
+        if not collision_object.has_meta("_stream_generation_original_layer"):
+            collision_object.set_meta("_stream_generation_original_layer", collision_object.collision_layer)
+            collision_object.set_meta("_stream_generation_original_mask", collision_object.collision_mask)
+        collision_object.collision_layer = 0
+        collision_object.collision_mask = 0
+
+    var area := node as Area3D
+    if area != null:
+        if not area.has_meta("_stream_generation_original_monitoring"):
+            area.set_meta("_stream_generation_original_monitoring", area.monitoring)
+            area.set_meta("_stream_generation_original_monitorable", area.monitorable)
+        area.monitoring = false
+        area.monitorable = false
+
+
+func _restore_generation_collisions(node: Node) -> void:
+    if not is_instance_valid(node):
+        return
+
+    var collision_shape := node as CollisionShape3D
+    if collision_shape != null and collision_shape.has_meta("_stream_generation_original_disabled"):
+        collision_shape.disabled = bool(collision_shape.get_meta("_stream_generation_original_disabled"))
+        collision_shape.remove_meta("_stream_generation_original_disabled")
+
+    var collision_polygon := node as CollisionPolygon3D
+    if collision_polygon != null and collision_polygon.has_meta("_stream_generation_original_disabled"):
+        collision_polygon.disabled = bool(collision_polygon.get_meta("_stream_generation_original_disabled"))
+        collision_polygon.remove_meta("_stream_generation_original_disabled")
+
+    var collision_object := node as CollisionObject3D
+    if collision_object != null and collision_object.has_meta("_stream_generation_original_layer"):
+        collision_object.collision_layer = int(collision_object.get_meta("_stream_generation_original_layer"))
+        collision_object.collision_mask = int(collision_object.get_meta("_stream_generation_original_mask"))
+        collision_object.remove_meta("_stream_generation_original_layer")
+        collision_object.remove_meta("_stream_generation_original_mask")
+
+    var area := node as Area3D
+    if area != null and area.has_meta("_stream_generation_original_monitoring"):
+        area.monitoring = bool(area.get_meta("_stream_generation_original_monitoring"))
+        area.monitorable = bool(area.get_meta("_stream_generation_original_monitorable"))
+        area.remove_meta("_stream_generation_original_monitoring")
+        area.remove_meta("_stream_generation_original_monitorable")
+
+    for child in node.get_children():
+        _restore_generation_collisions(child)
+
+
+func _on_generation_node_added(node: Node) -> void:
+    if _active_generation_key.is_empty():
+        return
+    var generation_root := get_node_or_null("WorldChunk_" + _active_generation_key) as Node3D
+    if generation_root == null or generation_root.visible or node == generation_root:
+        return
+    if generation_root.is_ancestor_of(node):
+        _suspend_generation_collision(node)
+
+
+func _connect_generation_node_tracking() -> void:
+    if _generation_node_tracking_connected or not is_inside_tree():
+        return
+    get_tree().node_added.connect(_on_generation_node_added)
+    _generation_node_tracking_connected = true
+
+
 func _queue_chunk_root_for_free(root: Node3D) -> void:
     if not is_instance_valid(root) or root.is_queued_for_deletion():
         return
     _pending_unload_roots.append(weakref(root))
+    # Hiding a Node3D does not disable physics. Turn off every descendant
+    # collider before the deferred deletion so invisible buildings cannot
+    # block the player during a long frame or the next physics tick.
+    _disable_chunk_collisions(root)
     root.visible = false
     root.queue_free()
     _record_peak_resident_reservations()
@@ -377,6 +512,7 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         return
     _world_root = world_root
     _chunk_generator = generator
+    _connect_generation_node_tracking()
     _chunks.clear()
     _generation_queue.clear()
     total_chunk_count = 0
@@ -387,6 +523,7 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         for chunk_z in range(min_coordinate, max_coordinate + 1):
             var coordinates := Vector2i(chunk_x, chunk_z)
             var key := WorldChunkBuilderScript.chunk_key(coordinates)
+            var persistent_cache_path := WorldChunkBuilderScript.chunk_path(coordinates)
             _chunks[key] = {
                 "coordinates": coordinates,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinates),
@@ -394,7 +531,9 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
                     Vector3(float(coordinates.x) * CHUNK_SIZE, -4.0, float(coordinates.y) * CHUNK_SIZE),
                     Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE)
                 ),
-                "path": "",
+                # Reuse a version-matched cache from a previous app session.
+                # Legacy chunk files are ignored by the versioned path.
+                "path": persistent_cache_path if FileAccess.file_exists(persistent_cache_path) else "",
                 "loaded_root": null,
                 "fallback": false,
                 "queued": false
@@ -415,9 +554,9 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         day_night_cycle.update_visual_state(0.0)
     _apply_weather_to_loaded_chunks(true)
     build_complete = true
-    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d startup_budget=%d tick_budget=%d cache_failures=%d" % [
+    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d startup_budget=%d tick_budget=%d cache_hits=%d cache_failures=%d" % [
         total_chunk_count, get_loaded_chunk_count(), get_unloaded_chunk_count(),
-        get_stream_load_budget(true), get_stream_load_budget(false), _load_failure_count
+        get_stream_load_budget(true), get_stream_load_budget(false), persistent_cache_hit_count, _load_failure_count
     ])
 
 
@@ -573,6 +712,10 @@ func _process_generation_queue() -> void:
             _update_accumulator = 0.0
             _refresh_chunks(false)
             continue
+        # The completed root is now visually revealed. Restore every collision
+        # component that was suspended while the hidden chunk was generated.
+        # This happens after the final frame-budget wait and before cache packing.
+        _restore_generation_collisions(root)
         var path := WorldChunkBuilderScript.chunk_path(coordinates)
         var cache_started_usec := Time.get_ticks_usec()
         var save_error: Error = WorldChunkBuilderScript.save_chunk(root, path)
@@ -625,7 +768,7 @@ func tick(delta: float) -> void:
         var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
         # Do not start another whole 72 m cell when the last frame was already
         # slow. Keep the accumulator so loading resumes on a healthier frame.
-        if delta >= MAX_FRAME_DELTA_TO_START_STREAMING or (current_fps > 0.0 and current_fps < MIN_FPS_TO_START_STREAMING):
+        if _should_defer_streaming_work(delta, current_fps, _force_full_load):
             return
     _update_accumulator = 0.0
     _refresh_chunks(false)
@@ -638,8 +781,7 @@ func _wait_for_generation_frame_budget() -> void:
     var wait_started_usec := Time.get_ticks_usec()
     while Time.get_ticks_usec() - wait_started_usec < MAX_FRAME_BUDGET_DEFERRAL_USEC:
         var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
-        if _last_frame_delta < MAX_FRAME_DELTA_TO_START_STREAMING \
-                and (current_fps <= 0.0 or current_fps >= MIN_FPS_TO_START_STREAMING):
+        if not _should_defer_streaming_work(_last_frame_delta, current_fps, false):
             return
         await get_tree().process_frame
 
@@ -743,6 +885,7 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
         _chunks[key] = record
         return false
     root.name = "WorldChunk_" + key
+    persistent_cache_hit_count += 1
     _restore_chunk_runtime_links(root)
     add_child(root)
     record["loaded_root"] = root
@@ -799,17 +942,17 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
         if not loaded and _is_chunk_generation_retry_suppressed(record):
             continue
         if _should_load_chunk(record, loaded):
+            var distance := _chunk_distance_to_player(record)
             desired_chunks.append({
                 "key": key,
                 "record": record,
-                "distance": _chunk_distance_to_player(record)
+                "distance": distance,
+                "priority": _chunk_selection_priority(distance, _chunk_intersects_camera(record))
             })
         elif loaded:
             _unload_chunk(key, record)
 
-    desired_chunks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
-    )
+    _sort_chunk_candidates(desired_chunks)
 
     var resident_limit := _get_resident_chunk_limit()
     var load_limit := get_stream_load_budget(startup_budget)

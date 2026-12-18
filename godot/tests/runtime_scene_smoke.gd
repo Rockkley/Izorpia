@@ -86,6 +86,24 @@ func _verify_unloaded_chunk_collisions_are_disabled(world: Node3D, streamer: Wor
     return disabled_immediately
 
 
+func _verify_persistent_chunk_cache(streamer: WorldChunkStreamer) -> bool:
+    var chunks: Dictionary = streamer.get("_chunks")
+    for record_value in chunks.values():
+        var record: Dictionary = record_value
+        var loaded_root := record.get("loaded_root") as Node3D
+        var cache_path := String(record.get("path", ""))
+        if not is_instance_valid(loaded_root) or cache_path.is_empty():
+            continue
+        if not cache_path.contains("/chunk_v2_") or not FileAccess.file_exists(cache_path):
+            continue
+        var cached_root := WorldChunkBuilder.instantiate_chunk(cache_path)
+        if cached_root == null:
+            return false
+        cached_root.free()
+        return true
+    return false
+
+
 func _verify_hidden_generation_collisions_are_suspended(streamer: WorldChunkStreamer) -> bool:
     var previous_active_key := String(streamer.get("_active_generation_key"))
     streamer.set("_active_generation_key", "collision_probe")
@@ -220,6 +238,11 @@ func _run() -> void:
         return
     if streamer.get_chunk_cache_failure_count() != 0:
         push_error("One or more world chunks could not be serialized and verified safely.")
+        quit(1)
+        return
+
+    if not _verify_persistent_chunk_cache(streamer):
+        push_error("A generated chunk must be written to the versioned persistent cache and remain loadable.")
         quit(1)
         return
 

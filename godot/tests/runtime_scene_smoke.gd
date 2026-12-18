@@ -86,6 +86,42 @@ func _verify_unloaded_chunk_collisions_are_disabled(world: Node3D, streamer: Wor
     return disabled_immediately
 
 
+func _verify_hidden_generation_collisions_are_suspended(streamer: WorldChunkStreamer) -> bool:
+    var previous_active_key := String(streamer.get("_active_generation_key"))
+    streamer.set("_active_generation_key", "collision_probe")
+
+    var hidden_chunk := Node3D.new()
+    hidden_chunk.name = "WorldChunk_collision_probe"
+    hidden_chunk.set_meta("chunk_coordinates", Vector2i(-998, -998))
+    hidden_chunk.visible = false
+    streamer.add_child(hidden_chunk)
+
+    var body := StaticBody3D.new()
+    body.collision_layer = 3
+    body.collision_mask = 7
+    hidden_chunk.add_child(body)
+    var shape := CollisionShape3D.new()
+    shape.shape = BoxShape3D.new()
+    body.add_child(shape)
+
+    var suspended_while_hidden := (
+        shape.disabled
+        and body.collision_layer == 0
+        and body.collision_mask == 0
+    )
+    hidden_chunk.visible = true
+    streamer.call("_restore_generation_collisions", hidden_chunk)
+    var restored_after_reveal := (
+        not shape.disabled
+        and body.collision_layer == 3
+        and body.collision_mask == 7
+    )
+
+    hidden_chunk.queue_free()
+    streamer.set("_active_generation_key", previous_active_key)
+    return suspended_while_hidden and restored_after_reveal
+
+
 func _verify_player_shadow_ground_anchor(player: PlayerController) -> bool:
     var movement_sheets: Array = [
         player.get("walk_toward_frames"),
@@ -198,6 +234,11 @@ func _run() -> void:
         return
     if not _verify_unloaded_chunk_collisions_are_disabled(world, streamer):
         push_error("Chunk colliders must be disabled immediately when an invisible streamed root is released.")
+        quit(1)
+        return
+
+    if not _verify_hidden_generation_collisions_are_suspended(streamer):
+        push_error("New colliders inside a hidden chunk must stay disabled until the completed chunk is revealed.")
         quit(1)
         return
 

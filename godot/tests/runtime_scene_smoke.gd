@@ -41,6 +41,51 @@ func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
     return both_disabled_while_hidden and both_enabled_after_reveal
 
 
+func _verify_streaming_scheduling_policy() -> bool:
+    var candidates: Array[Dictionary] = [
+        {"key": "behind_player", "distance": 30.0, "priority": WorldChunkStreamer._chunk_selection_priority(30.0, false)},
+        {"key": "visible_cell", "distance": 72.0, "priority": WorldChunkStreamer._chunk_selection_priority(72.0, true)},
+        {"key": "player_safety", "distance": 12.0, "priority": WorldChunkStreamer._chunk_selection_priority(12.0, false)}
+    ]
+    WorldChunkStreamer._sort_chunk_candidates(candidates)
+    var ordered := [
+        String(candidates[0]["key"]),
+        String(candidates[1]["key"]),
+        String(candidates[2]["key"])
+    ]
+    var fifteen_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 15.0, 15.0, false)
+    var twelve_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 12.0, 12.0, false)
+    var severe_slowdown_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 9.0, 9.0, false)
+    return (
+        ordered == ["player_safety", "visible_cell", "behind_player"]
+        and fifteen_fps_is_allowed
+        and twelve_fps_is_allowed
+        and severe_slowdown_is_deferred
+    )
+
+
+func _verify_unloaded_chunk_collisions_are_disabled(world: Node3D, streamer: WorldChunkStreamer) -> bool:
+    var probe_root := Node3D.new()
+    probe_root.name = "UnloadedChunkCollisionProbe"
+    var body := StaticBody3D.new()
+    body.collision_layer = 3
+    body.collision_mask = 7
+    var shape := CollisionShape3D.new()
+    shape.shape = BoxShape3D.new()
+    body.add_child(shape)
+    probe_root.add_child(body)
+    world.add_child(probe_root)
+
+    streamer.call("_disable_chunk_collisions", probe_root)
+    var disabled_immediately := (
+        shape.disabled
+        and body.collision_layer == 0
+        and body.collision_mask == 0
+    )
+    probe_root.queue_free()
+    return disabled_immediately
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -114,6 +159,15 @@ func _run() -> void:
 
     if not await _verify_deferred_house_collision_activation(world):
         push_error("Both the main house and attached-garage colliders must remain disabled until their streamed chunk is revealed.")
+        quit(1)
+        return
+
+    if not _verify_streaming_scheduling_policy():
+        push_error("Low-FPS streaming must continue making bounded progress, and camera-visible chunks must outrank off-screen cells.")
+        quit(1)
+        return
+    if not _verify_unloaded_chunk_collisions_are_disabled(world, streamer):
+        push_error("Chunk colliders must be disabled immediately when an invisible streamed root is released.")
         quit(1)
         return
 

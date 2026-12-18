@@ -106,7 +106,8 @@ func _verify_player_shadow_ground_anchor(player: PlayerController) -> bool:
             var pixel_size := PlayerController.SPRITE_HEIGHT / maxf(1.0, reference_height)
             var foot_anchor_y := float(frame["foot_anchor_y"])
             var expected_sprite_y := (foot_anchor_y - frame_height * 0.5) * pixel_size
-            var actual_sprite_y := player.get("sprite_base_position").y
+            var actual_base_position: Vector3 = player.get("sprite_base_position")
+            var actual_sprite_y := actual_base_position.y
             var actual_foot_world_y := actual_sprite_y + (frame_height * 0.5 - foot_anchor_y) * pixel_size
             if absf(actual_sprite_y - expected_sprite_y) > 0.001 or absf(actual_foot_world_y) > 0.001:
                 return false

@@ -59,6 +59,7 @@ var _pending_unload_roots: Array[WeakRef] = []
 var _pending_unload_refresh_scheduled := false
 var peak_resident_reserved_chunks := 0
 var generated_chunk_count := 0
+var persistent_cache_hit_count := 0
 var last_chunk_generation_ms := 0.0
 var last_chunk_cache_save_ms := 0.0
 var last_chunk_cache_load_ms := 0.0
@@ -131,6 +132,7 @@ func get_streaming_metrics() -> Dictionary:
         "generation_queue": _generation_queue.size(),
         "generation_busy": _generation_busy,
         "generated_chunks": generated_chunk_count,
+        "persistent_cache_hits": persistent_cache_hit_count,
         "last_chunk_generation_ms": last_chunk_generation_ms,
         "last_chunk_cache_save_ms": last_chunk_cache_save_ms,
         "last_chunk_cache_load_ms": last_chunk_cache_load_ms,
@@ -521,6 +523,7 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         for chunk_z in range(min_coordinate, max_coordinate + 1):
             var coordinates := Vector2i(chunk_x, chunk_z)
             var key := WorldChunkBuilderScript.chunk_key(coordinates)
+            var persistent_cache_path := WorldChunkBuilderScript.chunk_path(coordinates)
             _chunks[key] = {
                 "coordinates": coordinates,
                 "bounds": WorldChunkBuilderScript.chunk_bounds(coordinates),
@@ -528,7 +531,9 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
                     Vector3(float(coordinates.x) * CHUNK_SIZE, -4.0, float(coordinates.y) * CHUNK_SIZE),
                     Vector3(CHUNK_SIZE, 52.0, CHUNK_SIZE)
                 ),
-                "path": "",
+                # Reuse a version-matched cache from a previous app session.
+                # Legacy chunk files are ignored by the versioned path.
+                "path": persistent_cache_path if FileAccess.file_exists(persistent_cache_path) else "",
                 "loaded_root": null,
                 "fallback": false,
                 "queued": false
@@ -549,9 +554,9 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
         day_night_cycle.update_visual_state(0.0)
     _apply_weather_to_loaded_chunks(true)
     build_complete = true
-    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d startup_budget=%d tick_budget=%d cache_failures=%d" % [
+    print("WORLD_CHUNK_STREAMING_READY mode=procedural total=%d loaded=%d unloaded=%d startup_budget=%d tick_budget=%d cache_hits=%d cache_failures=%d" % [
         total_chunk_count, get_loaded_chunk_count(), get_unloaded_chunk_count(),
-        get_stream_load_budget(true), get_stream_load_budget(false), _load_failure_count
+        get_stream_load_budget(true), get_stream_load_budget(false), persistent_cache_hit_count, _load_failure_count
     ])
 
 
@@ -880,6 +885,7 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
         _chunks[key] = record
         return false
     root.name = "WorldChunk_" + key
+    persistent_cache_hit_count += 1
     _restore_chunk_runtime_links(root)
     add_child(root)
     record["loaded_root"] = root

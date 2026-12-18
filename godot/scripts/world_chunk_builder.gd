@@ -3,6 +3,7 @@ class_name WorldChunkBuilder
 
 const CACHE_DIRECTORY := "user://world_chunks"
 const CHUNK_SIZE := 72.0
+const CACHE_VERSION := 2
 const CHUNK_BOUNDS_MARGIN := 18.0
 
 
@@ -15,7 +16,7 @@ static func chunk_key(coordinates: Vector2i) -> String:
 
 
 static func chunk_path(coordinates: Vector2i) -> String:
-    return "%s/chunk_%s.scn" % [CACHE_DIRECTORY, chunk_key(coordinates)]
+    return "%s/chunk_v%d_%s.scn" % [CACHE_DIRECTORY, CACHE_VERSION, chunk_key(coordinates)]
 
 
 static func chunk_bounds(coordinates: Vector2i) -> AABB:

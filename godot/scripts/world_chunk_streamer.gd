@@ -6,8 +6,8 @@ const CHUNK_SIZE := 72.0
 const ALWAYS_KEEP_RADIUS := 24.0
 const UNLOAD_HYSTERESIS_RADIUS := 14.0
 const UPDATE_INTERVAL := 0.50
-const MAX_FRAME_DELTA_TO_START_STREAMING := 0.045
-const MIN_FPS_TO_START_STREAMING := 24.0
+const MAX_FRAME_DELTA_TO_START_STREAMING := 0.09
+const MIN_FPS_TO_START_STREAMING := 10.0
 const MAX_FRAME_BUDGET_DEFERRAL_USEC := 1000000
 const MAX_PENDING_GENERATION_CELLS := 2
 const MAX_RESIDENT_CHUNKS := 16
@@ -89,6 +89,34 @@ func get_stream_load_budget(startup: bool = false) -> int:
     if _force_full_load:
         return 100000
     return INITIAL_LOADS_PER_UPDATE if startup else MAX_LOADS_PER_UPDATE
+
+
+static func _should_defer_streaming_work(frame_delta: float, current_fps: float, force_full_load: bool) -> bool:
+    if force_full_load:
+        return false
+    return (
+        frame_delta >= MAX_FRAME_DELTA_TO_START_STREAMING
+        or (current_fps > 0.0 and current_fps < MIN_FPS_TO_START_STREAMING)
+    )
+
+
+static func _chunk_selection_priority(distance: float, camera_visible: bool) -> int:
+    # Reserve the closest player-safety cells first, then fill the remaining
+    # budget with cells actually visible to the camera. Hysteresis-only cells
+    # are retained only when capacity remains.
+    if distance <= ALWAYS_KEEP_RADIUS:
+        return 0
+    return 1 if camera_visible else 2
+
+
+static func _sort_chunk_candidates(candidates: Array[Dictionary]) -> void:
+    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        var priority_a := int(a.get("priority", 0))
+        var priority_b := int(b.get("priority", 0))
+        if priority_a != priority_b:
+            return priority_a < priority_b
+        return float(a.get("distance", INF)) < float(b.get("distance", INF))
+    )
 
 
 func get_generation_queue_size() -> int:
@@ -175,13 +203,13 @@ func _get_selected_chunk_keys() -> Dictionary:
         if not loaded and _is_chunk_generation_retry_suppressed(record):
             continue
         if _should_load_chunk(record, loaded):
+            var distance := _chunk_distance_to_player(record)
             candidates.append({
                 "key": key,
-                "distance": _chunk_distance_to_player(record)
+                "distance": distance,
+                "priority": _chunk_selection_priority(distance, _chunk_intersects_camera(record))
             })
-    candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
-    )
+    _sort_chunk_candidates(candidates)
     var selected: Dictionary = {}
     var limit := mini(candidates.size(), _get_resident_chunk_limit())
     for index in range(limit):
@@ -218,10 +246,35 @@ func _record_peak_resident_reservations() -> void:
     )
 
 
+func _disable_chunk_collisions(node: Node) -> void:
+    if not is_instance_valid(node):
+        return
+    var collision_shape := node as CollisionShape3D
+    if collision_shape != null:
+        collision_shape.disabled = true
+    var collision_polygon := node as CollisionPolygon3D
+    if collision_polygon != null:
+        collision_polygon.disabled = true
+    var collision_object := node as CollisionObject3D
+    if collision_object != null:
+        collision_object.collision_layer = 0
+        collision_object.collision_mask = 0
+    var area := node as Area3D
+    if area != null:
+        area.monitoring = false
+        area.monitorable = false
+    for child in node.get_children():
+        _disable_chunk_collisions(child)
+
+
 func _queue_chunk_root_for_free(root: Node3D) -> void:
     if not is_instance_valid(root) or root.is_queued_for_deletion():
         return
     _pending_unload_roots.append(weakref(root))
+    # Hiding a Node3D does not disable physics. Turn off every descendant
+    # collider before the deferred deletion so invisible buildings cannot
+    # block the player during a long frame or the next physics tick.
+    _disable_chunk_collisions(root)
     root.visible = false
     root.queue_free()
     _record_peak_resident_reservations()
@@ -625,7 +678,7 @@ func tick(delta: float) -> void:
         var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
         # Do not start another whole 72 m cell when the last frame was already
         # slow. Keep the accumulator so loading resumes on a healthier frame.
-        if delta >= MAX_FRAME_DELTA_TO_START_STREAMING or (current_fps > 0.0 and current_fps < MIN_FPS_TO_START_STREAMING):
+        if _should_defer_streaming_work(delta, current_fps, _force_full_load):
             return
     _update_accumulator = 0.0
     _refresh_chunks(false)
@@ -638,8 +691,7 @@ func _wait_for_generation_frame_budget() -> void:
     var wait_started_usec := Time.get_ticks_usec()
     while Time.get_ticks_usec() - wait_started_usec < MAX_FRAME_BUDGET_DEFERRAL_USEC:
         var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
-        if _last_frame_delta < MAX_FRAME_DELTA_TO_START_STREAMING \
-                and (current_fps <= 0.0 or current_fps >= MIN_FPS_TO_START_STREAMING):
+        if not _should_defer_streaming_work(_last_frame_delta, current_fps, false):
             return
         await get_tree().process_frame
 
@@ -799,17 +851,17 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
         if not loaded and _is_chunk_generation_retry_suppressed(record):
             continue
         if _should_load_chunk(record, loaded):
+            var distance := _chunk_distance_to_player(record)
             desired_chunks.append({
                 "key": key,
                 "record": record,
-                "distance": _chunk_distance_to_player(record)
+                "distance": distance,
+                "priority": _chunk_selection_priority(distance, _chunk_intersects_camera(record))
             })
         elif loaded:
             _unload_chunk(key, record)
 
-    desired_chunks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-        return float(a["distance"]) < float(b["distance"])
-    )
+    _sort_chunk_candidates(desired_chunks)
 
     var resident_limit := _get_resident_chunk_limit()
     var load_limit := get_stream_load_budget(startup_budget)

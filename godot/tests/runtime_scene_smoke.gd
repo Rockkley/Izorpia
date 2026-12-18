@@ -86,6 +86,35 @@ func _verify_unloaded_chunk_collisions_are_disabled(world: Node3D, streamer: Wor
     return disabled_immediately
 
 
+func _verify_player_shadow_ground_anchor(player: PlayerController) -> bool:
+    var movement_sheets: Array = [
+        player.get("walk_toward_frames"),
+        player.get("run_toward_frames")
+    ]
+    var checked_frames := 0
+    for sheet_value in movement_sheets:
+        var frames: Array = sheet_value
+        if frames.is_empty():
+            return false
+        for index in range(frames.size()):
+            var frame: Dictionary = frames[index]
+            if not frame.has("foot_anchor_y"):
+                return false
+            player.call("_set_frame", frames, index)
+            var frame_height := float(frame.get("height", 0.0))
+            var reference_height := float(frame.get("reference_height", frame_height))
+            var pixel_size := PlayerController.SPRITE_HEIGHT / maxf(1.0, reference_height)
+            var foot_anchor_y := float(frame["foot_anchor_y"])
+            var expected_sprite_y := (foot_anchor_y - frame_height * 0.5) * pixel_size
+            var actual_sprite_y := player.get("sprite_base_position").y
+            var actual_foot_world_y := actual_sprite_y + (frame_height * 0.5 - foot_anchor_y) * pixel_size
+            if absf(actual_sprite_y - expected_sprite_y) > 0.001 or absf(actual_foot_world_y) > 0.001:
+                return false
+            checked_frames += 1
+    player.call("_update_sprite", false)
+    return checked_frames == movement_sheets[0].size() + movement_sheets[1].size()
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -590,6 +619,11 @@ func _run() -> void:
         return
     if player_sprite.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
         push_error("The actual alpha-cut sprite must cast the directional daylight shadow; no capsule proxy is used.")
+        quit(1)
+        return
+    var player_controller := world.get_node("Player") as PlayerController
+    if player_controller == null or not _verify_player_shadow_ground_anchor(player_controller):
+        push_error("Every forward-walk/run sprite frame must keep its lowest opaque pixel on the player's ground plane.")
         quit(1)
         return
     var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D

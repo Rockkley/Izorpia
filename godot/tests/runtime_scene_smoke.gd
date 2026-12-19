@@ -305,7 +305,7 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     camera_rig.set("_camera_collision_cache_valid", false)
     camera_rig.set("_camera_collision_check_remaining", 0.0)
     camera_rig.set("_camera_obstruction_active", false)
-    camera_rig.call("_update_camera", 1.0)
+    camera_rig.call("_update_camera", 10.0)
 
     target_player.facing_backward = true
     target_player.camera_front = true
@@ -352,7 +352,7 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     target_player.moving = false
     camera_rig.set("_camera_anchor_offset", 0.0)
     camera_rig.set("_camera_idle_time", 0.0)
-    camera_rig.call("_update_camera", 1.0)
+    camera_rig.call("_update_camera", 10.0)
     var collision_target := target_player.global_position + Vector3(0.0, 0.8, 0.0)
     var camera_ray := camera_rig.camera.global_position - collision_target
     var blocker := StaticBody3D.new()

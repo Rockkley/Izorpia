@@ -14,6 +14,7 @@ const MAX_RESIDENT_CHUNKS := 16
 const GENERATION_FAILURE_RETRY_DELAY_MSEC := 1500
 const INITIAL_LOADS_PER_UPDATE := 1
 const MAX_LOADS_PER_UPDATE := 1
+const MAX_PENDING_CACHE_LOADS := 1
 
 const ROOT_DISCOVERY_GROUPS := [
     "world_streamable_root", "city_house", "city_park", "city_hospital",
@@ -63,6 +64,7 @@ var persistent_cache_hit_count := 0
 var last_chunk_generation_ms := 0.0
 var last_chunk_cache_save_ms := 0.0
 var last_chunk_cache_load_ms := 0.0
+var last_chunk_cache_instantiate_ms := 0.0
 var generation_queue_high_water := 0
 var _last_frame_delta := 0.0
 var _generation_node_tracking_connected := false
@@ -133,9 +135,11 @@ func get_streaming_metrics() -> Dictionary:
         "generation_busy": _generation_busy,
         "generated_chunks": generated_chunk_count,
         "persistent_cache_hits": persistent_cache_hit_count,
+        "pending_cache_loads": _get_pending_cache_load_count(),
         "last_chunk_generation_ms": last_chunk_generation_ms,
         "last_chunk_cache_save_ms": last_chunk_cache_save_ms,
         "last_chunk_cache_load_ms": last_chunk_cache_load_ms,
+        "last_chunk_cache_instantiate_ms": last_chunk_cache_instantiate_ms,
         "queue_high_water": generation_queue_high_water,
         "cache_failures": _load_failure_count,
         "resident_chunk_limit": _get_resident_chunk_limit(),
@@ -188,9 +192,24 @@ func _get_pending_unload_count() -> int:
     return count
 
 
+func _get_pending_cache_load_count() -> int:
+    var count := 0
+    for record_value in _chunks.values():
+        var record: Dictionary = record_value
+        if bool(record.get("cache_loading", false)):
+            count += 1
+    return count
+
+
 func _get_resident_reservation_count() -> int:
     var active_count := 1 if not _active_generation_key.is_empty() else 0
-    return get_loaded_chunk_count() + _generation_queue.size() + active_count + _get_pending_unload_count()
+    return (
+        get_loaded_chunk_count()
+        + _generation_queue.size()
+        + active_count
+        + _get_pending_unload_count()
+        + _get_pending_cache_load_count()
+    )
 
 
 func _is_chunk_generation_retry_suppressed(record: Dictionary) -> bool:
@@ -446,7 +465,8 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
                 ),
                 "path": path,
                 "loaded_root": chunk_root,
-                "fallback": false
+                "fallback": false,
+                "cache_loading": false
             }
         else:
             var error_code := save_error if save_error != OK else ERR_CANT_OPEN
@@ -461,7 +481,8 @@ func build_from_world(world_root: Node3D, batcher: StaticGeometryBatcher) -> voi
                 ),
                 "path": "",
                 "loaded_root": chunk_root,
-                "fallback": true
+                "fallback": true,
+                "cache_loading": false
             }
 
         total_chunk_count += 1
@@ -536,7 +557,8 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
                 "path": persistent_cache_path if FileAccess.file_exists(persistent_cache_path) else "",
                 "loaded_root": null,
                 "fallback": false,
-                "queued": false
+                "queued": false,
+                "cache_loading": false
             }
             total_chunk_count += 1
 
@@ -547,7 +569,11 @@ func build_dynamic_world(world_root: Node3D, generator: Callable) -> void:
     # generated incrementally by tick(), so world initialization does not
     # synchronously enqueue the whole camera frustum.
     _refresh_chunks(true, true)
-    while _generation_busy or not _generation_queue.is_empty():
+    while (
+        _generation_busy
+        or not _generation_queue.is_empty()
+        or _get_pending_cache_load_count() > 0
+    ):
         await get_tree().process_frame
 
     if is_instance_valid(day_night_cycle):
@@ -569,6 +595,90 @@ func _count_generated_groups(root: Node3D) -> void:
         for node in nodes:
             if node.is_in_group(group_name):
                 _group_counts[group_name] = int(_group_counts.get(group_name, 0)) + 1
+
+
+func _queue_cached_chunk_load(key: String, record: Dictionary) -> bool:
+    var path := String(record.get("path", ""))
+    if path.is_empty() or bool(record.get("cache_loading", false)):
+        return false
+    if _get_pending_cache_load_count() >= MAX_PENDING_CACHE_LOADS:
+        return false
+    record["cache_loading"] = true
+    _chunks[key] = record
+    call_deferred("_load_cached_chunk", key, path, true)
+    _record_peak_resident_reservations()
+    return true
+
+
+func _load_cached_chunk(
+    key: String,
+    path: String,
+    regenerate_on_failure: bool = true
+) -> bool:
+    var load_started_usec := Time.get_ticks_usec()
+    var packed_scene: PackedScene = await WorldChunkBuilderScript._load_chunk_scene_async(path)
+    last_chunk_cache_load_ms = float(Time.get_ticks_usec() - load_started_usec) / 1000.0
+    if not _chunks.has(key):
+        return false
+    var record: Dictionary = _chunks[key]
+    if String(record.get("path", "")) != path:
+        record["cache_loading"] = false
+        _chunks[key] = record
+        return false
+    record["cache_loading"] = false
+    if not is_inside_tree():
+        _chunks[key] = record
+        return false
+    if packed_scene == null:
+        var discard_error: Error = WorldChunkBuilderScript.discard_chunk_cache(path)
+        if discard_error != OK:
+            push_warning("Could not discard invalid world chunk cache %s (error %d)." % [key, discard_error])
+        push_warning("Could not load cached world chunk; it will be regenerated: " + key)
+        _load_failure_count += 1
+        record["path"] = ""
+        record["fallback"] = false
+        _chunks[key] = record
+        if regenerate_on_failure:
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
+        return false
+    if not _force_full_load and (
+        not _should_load_chunk(record, false)
+        or not _is_chunk_selected_for_residency(key)
+    ):
+        _chunks[key] = record
+        _update_accumulator = 0.0
+        _refresh_chunks(false)
+        return false
+    var instantiate_started_usec := Time.get_ticks_usec()
+    var root := packed_scene.instantiate() as Node3D
+    last_chunk_cache_instantiate_ms = float(Time.get_ticks_usec() - instantiate_started_usec) / 1000.0
+    if root == null:
+        var discard_error: Error = WorldChunkBuilderScript.discard_chunk_cache(path)
+        if discard_error != OK:
+            push_warning("Could not discard invalid world chunk cache %s (error %d)." % [key, discard_error])
+        push_warning("Could not instantiate cached world chunk; it will be regenerated: " + key)
+        _load_failure_count += 1
+        record["path"] = ""
+        record["fallback"] = false
+        _chunks[key] = record
+        if regenerate_on_failure:
+            _update_accumulator = 0.0
+            _refresh_chunks(false)
+        return false
+    root.name = "WorldChunk_" + key
+    persistent_cache_hit_count += 1
+    _restore_chunk_runtime_links(root)
+    add_child(root)
+    record["loaded_root"] = root
+    _chunks[key] = record
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.register_streamed_root(root)
+    _apply_weather_to_root(root)
+    _record_peak_resident_reservations()
+    _update_accumulator = 0.0
+    _refresh_chunks(false)
+    return true
 
 
 func _queue_generated_chunk(key: String, record: Dictionary) -> void:
@@ -979,9 +1089,12 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
             continue
         # Cached PackedScenes are resident allocations too. Count them against
         # the same budget as newly generated roots and deferred frees.
+        if bool(record.get("cache_loading", false)):
+            continue
+        if _get_pending_cache_load_count() >= MAX_PENDING_CACHE_LOADS:
+            continue
         if _get_resident_reservation_count() >= resident_limit:
             continue
-
         if String(record.get("path", "")).is_empty():
             if _chunk_generator.is_valid():
                 var queued_before := bool(record.get("queued", false))
@@ -989,20 +1102,8 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
                 var queued_after: Dictionary = _chunks.get(key, record)
                 if not queued_before and bool(queued_after.get("queued", false)):
                     scheduled_loads += 1
-        elif _load_chunk(key, record):
+        elif _queue_cached_chunk_load(key, record):
             scheduled_loads += 1
-        elif _chunk_generator.is_valid():
-            # Corrupt cached data is disposable. Rebuild the deterministic cell
-            # instead of leaving a permanent hole in streamed geometry.
-            var refreshed_record: Dictionary = _chunks.get(key, record)
-            refreshed_record["path"] = ""
-            refreshed_record["fallback"] = false
-            _chunks[key] = refreshed_record
-            var queued_before := bool(refreshed_record.get("queued", false))
-            _queue_generated_chunk(key, refreshed_record)
-            var queued_after: Dictionary = _chunks.get(key, refreshed_record)
-            if not queued_before and bool(queued_after.get("queued", false)):
-                scheduled_loads += 1
 
     _record_peak_resident_reservations()
     if not _generation_busy and not _generation_queue.is_empty():
@@ -1012,15 +1113,28 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
 
 
 func _has_desired_unloaded_chunks() -> bool:
+    for key_value in _chunks.keys():
+        var key := String(key_value)
+        var record: Dictionary = _chunks[key]
+        if bool(record.get("cache_loading", false)) and (
+            _should_load_chunk(record, false)
+            and _is_chunk_selected_for_residency(key)
+        ):
+            return true
     if _get_resident_reservation_count() >= _get_resident_chunk_limit():
         return false
     for record_value in _chunks.values():
         var record: Dictionary = record_value
-        if _is_chunk_generation_retry_suppressed(record):
+        if bool(record.get("cache_loading", false)) or _is_chunk_generation_retry_suppressed(record):
             continue
         if _should_load_chunk(record, false) and not is_instance_valid(record.get("loaded_root") as Node3D):
             return true
     return false
+
+
+func _wait_for_pending_cache_loads() -> void:
+    while _get_pending_cache_load_count() > 0:
+        await get_tree().process_frame
 
 
 func _get_current_wetness() -> float:
@@ -1083,7 +1197,7 @@ func debug_streaming_probe() -> Dictionary:
 
     _force_full_load = false
     _refresh_chunks(true)
-    await get_tree().process_frame
+    await _wait_for_pending_cache_loads()
     var visible_loaded := get_loaded_chunk_count()
     var unloaded_after_cull := get_unloaded_chunk_count()
     var released_root_count := 0
@@ -1093,7 +1207,7 @@ func debug_streaming_probe() -> Dictionary:
 
     _force_full_load = old_force_full_load
     _refresh_chunks(true)
-    await get_tree().process_frame
+    await _wait_for_pending_cache_loads()
     return {
         "total_chunks": total_chunk_count,
         "loaded_in_camera": visible_loaded,
@@ -1115,7 +1229,7 @@ func debug_resident_budget_probe() -> Dictionary:
     camera = null
     visibility_distance = 10000.0
     _refresh_chunks(true)
-    await get_tree().process_frame
+    await _wait_for_pending_cache_loads()
 
     var limited_loaded := get_loaded_chunk_count()
     var limited_reserved := _get_resident_reservation_count()
@@ -1126,7 +1240,7 @@ func debug_resident_budget_probe() -> Dictionary:
     camera = old_camera
     visibility_distance = old_visibility_distance
     _refresh_chunks(true)
-    await get_tree().process_frame
+    await _wait_for_pending_cache_loads()
 
     return {
         "valid": total_chunk_count > MAX_RESIDENT_CHUNKS,

@@ -1854,7 +1854,8 @@ func _run() -> void:
         "render_primitives", "loaded_chunks", "generation_queue",
         "generation_queue_high_water",
         "last_chunk_generation_ms", "last_chunk_cache_save_ms",
-        "last_chunk_cache_load_ms", "nearest_street_lamp_distance",
+        "last_chunk_cache_load_ms", "last_chunk_cache_instantiate_ms",
+        "nearest_street_lamp_distance",
         "active_street_lamps", "active_lamp_bulb_glows", "character_fill",
         "player_sprite", "sun_shadow_enabled", "local_shadowed_lights"
     ]:
@@ -2162,6 +2163,44 @@ func _run() -> void:
         quit(1)
         return
 
+    # Verify that a valid PackedScene cache loads in the background and yields
+    # before the scene is instantiated on the main thread.
+    var threaded_cache_path := WorldChunkBuilder.CACHE_DIRECTORY + "/threaded_load_probe.scn"
+    var threaded_cache_root := Node3D.new()
+    threaded_cache_root.name = "ThreadedLoadProbeRoot"
+    var threaded_cache_child := Node3D.new()
+    threaded_cache_child.name = "ThreadedLoadProbeChild"
+    threaded_cache_root.add_child(threaded_cache_child)
+    var threaded_cache_save_error: Error = WorldChunkBuilder.save_chunk(
+        threaded_cache_root, threaded_cache_path
+    )
+    threaded_cache_root.free()
+    if threaded_cache_save_error != OK:
+        push_error("Could not create the threaded chunk-cache regression probe.")
+        quit(1)
+        return
+    var threaded_load_start_frame := Engine.get_process_frames()
+    var threaded_packed: PackedScene = await WorldChunkBuilder._load_chunk_scene_async(
+        threaded_cache_path
+    )
+    var threaded_load_frames := Engine.get_process_frames() - threaded_load_start_frame
+    var threaded_instance: Node3D
+    if threaded_packed != null:
+        threaded_instance = threaded_packed.instantiate() as Node3D
+    var threaded_scene_valid := (
+        threaded_load_frames >= 1
+        and is_instance_valid(threaded_instance)
+        and threaded_instance.get_node_or_null("ThreadedLoadProbeChild") != null
+    )
+    if is_instance_valid(threaded_instance):
+        threaded_instance.free()
+    WorldChunkBuilder.discard_chunk_cache(threaded_cache_path)
+    if not threaded_scene_valid:
+        push_error("Threaded PackedScene cache loading did not yield and return a valid scene.")
+        quit(1)
+        return
+    print("WORLD_CHUNK_THREADED_CACHE_LOAD_OK frames=%d" % threaded_load_frames)
+
     # An unreadable PackedScene cache must be invalidated for deterministic regeneration.
     var invalid_cache_path := WorldChunkBuilder.CACHE_DIRECTORY + "/streaming_cache_probe.scn"
     var cache_directory_error := DirAccess.make_dir_recursive_absolute(
@@ -2182,11 +2221,14 @@ func _run() -> void:
         "path": invalid_cache_path,
         "loaded_root": null,
         "fallback": false,
-        "coordinates": Vector2i.ZERO
+        "coordinates": Vector2i.ZERO,
+        "cache_loading": true
     }
     var invalid_cache_key := "__invalid_cache_regeneration_probe__"
     streamed_chunk_records[invalid_cache_key] = invalid_cache_record
-    var invalid_cache_loaded: bool = streamer.call("_load_chunk", invalid_cache_key, invalid_cache_record)
+    var invalid_cache_loaded: bool = await streamer.call(
+        "_load_cached_chunk", invalid_cache_key, invalid_cache_path, false
+    )
     var invalid_cache_rebuilt: Dictionary = streamed_chunk_records[invalid_cache_key]
     var invalid_cache_discarded := (
         not invalid_cache_loaded

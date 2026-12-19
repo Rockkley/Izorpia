@@ -1133,10 +1133,10 @@ func _has_desired_unloaded_chunks() -> bool:
     return false
 
 
-func _wait_for_pending_cache_loads() -> void:
-    # Preserve the deferred-free boundary even when no cache load was queued.
+func _wait_for_pending_chunk_transitions() -> void:
+    # Wait for deferred queue_free() work as well as background cache loads.
     await get_tree().process_frame
-    while _get_pending_cache_load_count() > 0:
+    while _get_pending_cache_load_count() > 0 or _get_pending_unload_count() > 0:
         await get_tree().process_frame
 
 
@@ -1200,7 +1200,7 @@ func debug_streaming_probe() -> Dictionary:
 
     _force_full_load = false
     _refresh_chunks(true)
-    await _wait_for_pending_cache_loads()
+    await _wait_for_pending_chunk_transitions()
     var visible_loaded := get_loaded_chunk_count()
     var unloaded_after_cull := get_unloaded_chunk_count()
     var released_root_count := 0
@@ -1210,7 +1210,7 @@ func debug_streaming_probe() -> Dictionary:
 
     _force_full_load = old_force_full_load
     _refresh_chunks(true)
-    await _wait_for_pending_cache_loads()
+    await _wait_for_pending_chunk_transitions()
     return {
         "total_chunks": total_chunk_count,
         "loaded_in_camera": visible_loaded,
@@ -1232,7 +1232,7 @@ func debug_resident_budget_probe() -> Dictionary:
     camera = null
     visibility_distance = 10000.0
     _refresh_chunks(true)
-    await _wait_for_pending_cache_loads()
+    await _wait_for_pending_chunk_transitions()
 
     var limited_loaded := get_loaded_chunk_count()
     var limited_reserved := _get_resident_reservation_count()
@@ -1243,7 +1243,7 @@ func debug_resident_budget_probe() -> Dictionary:
     camera = old_camera
     visibility_distance = old_visibility_distance
     _refresh_chunks(true)
-    await _wait_for_pending_cache_loads()
+    await _wait_for_pending_chunk_transitions()
 
     return {
         "valid": total_chunk_count > MAX_RESIDENT_CHUNKS,

@@ -104,7 +104,7 @@ func _ready() -> void:
     sprite.centered = true
     # Keep the alpha-cut silhouette eligible for directional shadow casting as
     # its camera-facing orientation changes.
-    sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+    sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     add_child(sprite)
     local_light_fill = OmniLight3D.new()
     local_light_fill.name = "CharacterColoredLight"

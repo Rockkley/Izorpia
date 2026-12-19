@@ -450,7 +450,7 @@ func _verify_directional_shadow_receiver(world: Node3D) -> bool:
     var player_receiver_valid := (
         sprite.shaded
         and sprite.double_sided
-        and sprite.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+        and sprite.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
         and (receiver_layers & 1) != 0
         and receiver_layers == sprite.layers
         and (caster_layers & sprite.layers) == sprite.layers

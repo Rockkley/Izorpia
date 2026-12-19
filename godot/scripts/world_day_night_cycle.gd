@@ -619,7 +619,7 @@ func _configure_player_shadow_receiver() -> void:
     _player.sprite.shaded = true
     _player.sprite.double_sided = true
     _player.sprite.layers = _player.sprite.layers | 1
-    _player.sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+    _player.sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func _update_player_local_light() -> void:

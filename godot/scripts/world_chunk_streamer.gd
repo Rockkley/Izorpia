@@ -653,6 +653,7 @@ func _load_cached_chunk(
     var instantiate_started_usec := Time.get_ticks_usec()
     var root := packed_scene.instantiate() as Node3D
     last_chunk_cache_instantiate_ms = float(Time.get_ticks_usec() - instantiate_started_usec) / 1000.0
+    last_chunk_cache_load_ms = float(Time.get_ticks_usec() - load_started_usec) / 1000.0
     if root == null:
         var discard_error: Error = WorldChunkBuilderScript.discard_chunk_cache(path)
         if discard_error != OK:

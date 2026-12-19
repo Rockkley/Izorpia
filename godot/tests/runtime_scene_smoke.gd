@@ -1854,8 +1854,7 @@ func _run() -> void:
         "render_primitives", "loaded_chunks", "generation_queue",
         "generation_queue_high_water",
         "last_chunk_generation_ms", "last_chunk_cache_save_ms",
-        "last_chunk_cache_load_ms", "last_chunk_cache_instantiate_ms",
-        "nearest_street_lamp_distance",
+        "last_chunk_cache_load_ms", "nearest_street_lamp_distance",
         "active_street_lamps", "active_lamp_bulb_glows", "character_fill",
         "player_sprite", "sun_shadow_enabled", "local_shadowed_lights"
     ]:

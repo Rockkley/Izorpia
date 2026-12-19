@@ -287,8 +287,9 @@ func _mesh_triangle_count(source_mesh: Mesh) -> int:
         var arrays: Array = source_mesh.surface_get_arrays(surface_index)
         if arrays.is_empty():
             continue
-        var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-        if not indices.is_empty():
+        var indices_value = arrays[Mesh.ARRAY_INDEX]
+        if indices_value is PackedInt32Array and not indices_value.is_empty():
+            var indices: PackedInt32Array = indices_value
             triangle_count += int(indices.size() / 3)
         else:
             var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -456,7 +457,7 @@ func _merge_static_group(
     var should_generate_lod: bool = generate_lod and (
         not has_house_geometry or has_house_lod_safe_geometry
     )
-    var lod_minimum_triangles := 32 if has_house_lod_safe_geometry else 512
+    var lod_minimum_triangles := 64 if has_house_lod_safe_geometry else 512
     var lod_started_usec := Time.get_ticks_usec()
     var optimized_mesh: Mesh = (
         _mesh_with_generated_lods(merged_mesh, lod_minimum_triangles)

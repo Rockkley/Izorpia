@@ -2015,11 +2015,10 @@ func _run() -> void:
             merged_roof_triangles += int(batch_mesh.mesh.get_faces().size() / 3)
         if bool(batch_mesh.get_meta("lod_generated", true)):
             if (
-                not batch_mesh.is_in_group("house_wall_shell")
-                or not batch_mesh.is_in_group("house_lod_safe")
+                not batch_mesh.is_in_group("house_lod_safe")
                 or not bool(batch_mesh.get_meta("house_lod_safe", false))
             ):
-                push_error("Residential LOD was generated for facade details instead of the tagged coarse wall shell.")
+                push_error("Residential LOD was generated for small facade details instead of tagged coarse architectural geometry.")
                 quit(1)
                 return
             house_lod_batches += 1
@@ -2053,7 +2052,7 @@ func _run() -> void:
         quit(1)
         return
     if house_lod_batches <= 0:
-        push_error("No safe low-detail residential wall-shell batch received a distant LOD.")
+        push_error("No tagged coarse residential architecture batch received a distant LOD.")
         quit(1)
         return
 

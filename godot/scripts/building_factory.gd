@@ -532,14 +532,30 @@ func _compact_house_source_geometry(root: Node3D) -> void:
         if material == null:
             continue
         source_meshes.append(source)
-        var material_id := material.get_instance_id()
-        if not material_groups.has(material_id):
-            material_groups[material_id] = {
+        var lod_safe_names := [
+            "MasonryBody", "StoneFoundation", "FoundationCap",
+            "CornerQuoin", "CapitalBlock", "FrontStringCourse",
+            "RearStringCourse", "FrontCornice", "RearCornice",
+            "SideCornice", "FlatRoofDeck", "ShedRoof", "RoofLeft",
+            "RoofRight", "RoofRidgeCap", "ClosedGableEnd",
+            "GarageMasonry", "GarageRoof", "GarageDoorLeaf",
+            "DrivewayPaving"
+        ]
+        var lod_safe := (
+            source.is_in_group("house_lod_safe")
+            or String(source.name) in lod_safe_names
+        )
+        var material_key := "%d:%s" % [
+            material.get_instance_id(), "lod_safe" if lod_safe else "full_detail"
+        ]
+        if not material_groups.has(material_key):
+            material_groups[material_key] = {
                 "material": material,
                 "instances": [],
-                "semantic_groups": {}
+                "semantic_groups": {},
+                "lod_safe": lod_safe
             }
-        var group: Dictionary = material_groups[material_id]
+        var group: Dictionary = material_groups[material_key]
         var instances: Array = group["instances"]
         instances.append(source)
         group["instances"] = instances
@@ -548,8 +564,10 @@ func _compact_house_source_geometry(root: Node3D) -> void:
             var name := String(group_name)
             if name != "world_source_geometry":
                 semantic_groups[name] = true
+        if lod_safe:
+            semantic_groups["house_lod_safe"] = true
         group["semantic_groups"] = semantic_groups
-        material_groups[material_id] = group
+        material_groups[material_key] = group
 
     root.set_meta("house_source_mesh_count_before_compaction", source_meshes.size())
     if source_meshes.size() <= 1:

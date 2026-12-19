@@ -363,8 +363,8 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     blocker_box.size = Vector3(4.0, 4.0, 4.0)
     blocker_shape.shape = blocker_box
     blocker.add_child(blocker_shape)
-    blocker.global_position = collision_target + camera_ray.normalized() * 6.0
     world.add_child(blocker)
+    blocker.global_position = collision_target + camera_ray.normalized() * 6.0
     await physics_frame
 
     camera_rig.set("_camera_collision_cache_valid", false)

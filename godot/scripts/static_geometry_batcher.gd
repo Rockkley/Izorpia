@@ -39,6 +39,25 @@ func get_registered_mesh_count() -> int:
     return _registered_meshes.size()
 
 
+func unregister_meshes(instances: Array[MeshInstance3D]) -> void:
+    if instances.is_empty():
+        return
+    var removed_ids: Dictionary = {}
+    for instance in instances:
+        if is_instance_valid(instance):
+            removed_ids[instance.get_instance_id()] = true
+    if removed_ids.is_empty():
+        return
+
+    var retained: Array[MeshInstance3D] = []
+    for registered in _registered_meshes:
+        if not is_instance_valid(registered):
+            continue
+        if not removed_ids.has(registered.get_instance_id()):
+            retained.append(registered)
+    _registered_meshes = retained
+
+
 func _split_static_group(group: Dictionary) -> Array[Dictionary]:
     var source_instances: Array = group.get("instances", [])
     var batches: Array[Dictionary] = []
@@ -268,22 +287,29 @@ func _mesh_triangle_count(source_mesh: Mesh) -> int:
         var arrays: Array = source_mesh.surface_get_arrays(surface_index)
         if arrays.is_empty():
             continue
-        var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-        if not indices.is_empty():
-            triangle_count += int(indices.size() / 3)
-        else:
-            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var indices_value = null
+        if arrays.size() > Mesh.ARRAY_INDEX:
+            indices_value = arrays[Mesh.ARRAY_INDEX]
+        if indices_value != null and indices_value is PackedInt32Array:
+            var indices := indices_value as PackedInt32Array
+            if not indices.is_empty():
+                triangle_count += int(indices.size() / 3)
+            elif arrays.size() > Mesh.ARRAY_VERTEX:
+                var vertices := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+                triangle_count += int(vertices.size() / 3)
+        elif arrays.size() > Mesh.ARRAY_VERTEX:
+            var vertices := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
             triangle_count += int(vertices.size() / 3)
     return triangle_count
 
 
-func _mesh_with_generated_lods(source_mesh: Mesh) -> Mesh:
+func _mesh_with_generated_lods(source_mesh: Mesh, minimum_triangles: int = 512) -> Mesh:
     var cache_key := source_mesh.get_instance_id()
     if _lod_mesh_cache.has(cache_key):
         return _lod_mesh_cache[cache_key] as Mesh
 
     var source_triangles := _mesh_triangle_count(source_mesh)
-    if source_triangles < 512:
+    if source_triangles < minimum_triangles:
         _lod_mesh_cache[cache_key] = source_mesh
         return source_mesh
 
@@ -388,7 +414,7 @@ func _merge_static_group(
             continue
         # Preserve semantic surface groups after source meshes are replaced by
         # merged batches, so post-merge audits inspect the rendered geometry.
-        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk", "light_receiver_surface", "house_geometry", "house_wall_shell", "house_roof_detail", "house_window_detail", "house_cornice_detail", "house_gutter_detail", "house_garage_detail", "world_window_glow_material", "world_sign_glow_material", "world_lamp_glow_material"]:
+        for group_name in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk", "light_receiver_surface", "house_geometry", "house_wall_shell", "house_roof_detail", "house_window_detail", "house_cornice_detail", "house_gutter_detail", "house_garage_detail", "house_lod_safe", "world_window_glow_material", "world_sign_glow_material", "world_lamp_glow_material"]:
             if instance.is_in_group(group_name):
                 merged_source_groups[group_name] = true
         var source_mesh: Mesh = instance.mesh
@@ -431,9 +457,21 @@ func _merge_static_group(
     # LOD simplification can collapse small facade UV islands and roof features.
     # Preserve residential batches at full detail; other world batches still use LOD.
     var has_house_geometry: bool = merged_source_groups.has("house_geometry")
-    var should_generate_lod: bool = generate_lod and not has_house_geometry
+    var has_house_lod_safe_geometry: bool = (
+        has_house_geometry and merged_source_groups.has("house_lod_safe")
+    )
+    var should_generate_lod: bool = generate_lod and (
+        not has_house_geometry or has_house_lod_safe_geometry
+    )
+    # Keep the established 512-triangle minimum. Per-material residential
+    # batches inside a single streamed chunk are usually smaller; they should
+    # remain full-detail rather than paying LOD generation cost for no result.
+    var lod_minimum_triangles := 512
     var lod_started_usec := Time.get_ticks_usec()
-    var optimized_mesh: Mesh = _mesh_with_generated_lods(merged_mesh) if should_generate_lod else merged_mesh
+    var optimized_mesh: Mesh = (
+        _mesh_with_generated_lods(merged_mesh, lod_minimum_triangles)
+        if should_generate_lod else merged_mesh
+    )
     var lod_ms := float(Time.get_ticks_usec() - lod_started_usec) / 1000.0
     var generated_lod: bool = should_generate_lod and optimized_mesh != merged_mesh
     if commit_ms >= 8.0 or lod_ms >= 8.0:
@@ -471,6 +509,7 @@ func _merge_static_group(
     batch.set_meta("background_lod_deferred", not generate_lod)
     batch.set_meta("lod_generated", generated_lod)
     batch.set_meta("house_geometry_preserved", has_house_geometry)
+    batch.set_meta("house_lod_safe", has_house_lod_safe_geometry)
     batch.position = origin
     batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     batch.visibility_range_end = 0.0

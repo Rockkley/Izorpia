@@ -1134,6 +1134,8 @@ func _has_desired_unloaded_chunks() -> bool:
 
 
 func _wait_for_pending_cache_loads() -> void:
+    # Preserve the deferred-free boundary even when no cache load was queued.
+    await get_tree().process_frame
     while _get_pending_cache_load_count() > 0:
         await get_tree().process_frame
 

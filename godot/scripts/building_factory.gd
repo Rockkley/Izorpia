@@ -186,7 +186,10 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     var garage_side: float = -1.0 if index % 2 == 0 else 1.0
     # Keep all four exterior wall planes intact. Window and door frames/glass
     # remain independent meshes on the outside; no wall polygons are removed.
-    _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
+    var masonry_instance := _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
+    # The exterior shell is the only residential surface allowed to receive
+    # conservative distant LOD. Small facade/roof accessories remain full detail.
+    masonry_instance.add_to_group("house_lod_safe")
     var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
     var roof_wall_overlap := 0.08 if roof_style == 1 else 0.04
     var shell_faces := masonry_mesh.get_faces()
@@ -507,6 +510,113 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
         chimney_opening.position.y >= chimney_cap.position.y + chimney_cap.scale.y * 0.5)
     if not await _yield_house_build_slice():
         return
+    _compact_house_source_geometry(root)
+
+
+func _compact_house_source_geometry(root: Node3D) -> void:
+    if not is_instance_valid(root) or context == null:
+        return
+
+    var source_meshes: Array[MeshInstance3D] = []
+    var material_groups: Dictionary = {}
+    for node in root.find_children("*", "MeshInstance3D", true, false):
+        var source := node as MeshInstance3D
+        if (
+            not is_instance_valid(source)
+            or source.mesh == null
+            or bool(source.get_meta("preserve_runtime", false))
+            or not source.is_in_group("world_source_geometry")
+        ):
+            continue
+        var material := source.material_override
+        if material == null:
+            continue
+        source_meshes.append(source)
+        var material_id := material.get_instance_id()
+        if not material_groups.has(material_id):
+            material_groups[material_id] = {
+                "material": material,
+                "instances": [],
+                "semantic_groups": {}
+            }
+        var group: Dictionary = material_groups[material_id]
+        var instances: Array = group["instances"]
+        instances.append(source)
+        group["instances"] = instances
+        var semantic_groups: Dictionary = group["semantic_groups"]
+        for group_name in source.get_groups():
+            var name := String(group_name)
+            if name != "world_source_geometry":
+                semantic_groups[name] = true
+        group["semantic_groups"] = semantic_groups
+        material_groups[material_id] = group
+
+    root.set_meta("house_source_mesh_count_before_compaction", source_meshes.size())
+    if source_meshes.size() <= 1:
+        root.set_meta("house_source_mesh_count_after_compaction", source_meshes.size())
+        return
+
+    var inverse_house_transform := root.global_transform.affine_inverse()
+    var compacted_sources: Array[MeshInstance3D] = []
+    var compacted_mesh_count := 0
+    for group_value in material_groups.values():
+        var group: Dictionary = group_value
+        var material: Material = group["material"]
+        var instances: Array = group["instances"]
+        var builder := SurfaceTool.new()
+        builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+        builder.set_material(material)
+        var appended_count := 0
+        for source_value in instances:
+            var source := source_value as MeshInstance3D
+            if not is_instance_valid(source) or source.mesh == null:
+                continue
+            var local_transform := inverse_house_transform * source.global_transform
+            for surface_index in source.mesh.get_surface_count():
+                if source.mesh.surface_get_primitive_type(surface_index) != Mesh.PRIMITIVE_TRIANGLES:
+                    continue
+                builder.append_from(source.mesh, surface_index, local_transform)
+            compacted_sources.append(source)
+            appended_count += 1
+        if appended_count <= 1:
+            if appended_count == 1:
+                compacted_sources.pop_back()
+            continue
+
+        var merged_mesh := builder.commit()
+        if merged_mesh == null or merged_mesh.get_surface_count() <= 0:
+            for _index in appended_count:
+                compacted_sources.pop_back()
+            continue
+
+        var combined := context.create_mesh(
+            root, merged_mesh, Vector3.ZERO, material, "HouseCombinedGeometry"
+        )
+        var semantic_groups: Dictionary = group["semantic_groups"]
+        for group_name in semantic_groups.keys():
+            var semantic_name := String(group_name)
+            if semantic_name != "house_geometry":
+                combined.add_to_group(semantic_name)
+        combined.set_meta("house_compacted_source_count", appended_count)
+        compacted_mesh_count += 1
+
+    if compacted_sources.is_empty():
+        root.set_meta("house_source_mesh_count_after_compaction", source_meshes.size())
+        return
+
+    # Remove superseded sources from the batcher's registry before freeing
+    # their nodes. This avoids walking dead references during the global merge.
+    if is_instance_valid(context.static_geometry_batcher):
+        context.static_geometry_batcher.unregister_meshes(compacted_sources)
+    for source in compacted_sources:
+        if is_instance_valid(source):
+            source.free()
+
+    root.set_meta(
+        "house_source_mesh_count_after_compaction",
+        source_meshes.size() - compacted_sources.size() + compacted_mesh_count
+    )
+
 
 func _get_window_glow_material(glow_color: Color) -> StandardMaterial3D:
     var key: String = glow_color.to_html(true)

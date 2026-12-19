@@ -395,8 +395,24 @@ func _run() -> void:
         return
     var total_house_shell_triangles := 0
     var total_house_roof_triangles := 0
+    var total_house_source_meshes_before := 0
+    var total_house_source_meshes_after := 0
     var roof_style_counts := [0, 0, 0, 0, 0]
     for house in city_houses:
+        var source_meshes_before := int(house.get_meta("house_source_mesh_count_before_compaction", 0))
+        var source_meshes_after := int(house.get_meta("house_source_mesh_count_after_compaction", 0))
+        if (
+            source_meshes_before < 2
+            or source_meshes_after <= 0
+            or source_meshes_after * 2 >= source_meshes_before
+        ):
+            push_error("House mesh compaction did not reduce source nodes by at least 50%%: %s before=%d after=%d" % [
+                house.name, source_meshes_before, source_meshes_after
+            ])
+            quit(1)
+            return
+        total_house_source_meshes_before += source_meshes_before
+        total_house_source_meshes_after += source_meshes_after
         var shell_triangles := int(house.get_meta("house_shell_triangle_count", 0))
         var roof_triangles := int(house.get_meta("house_roof_triangle_count", 0))
         var legacy_shingle_meshes := int(house.get_meta("house_roof_shingle_mesh_count", -1))
@@ -453,6 +469,13 @@ func _run() -> void:
         push_error("Complete house shell/roof triangle metrics were not collected.")
         quit(1)
         return
+    var source_mesh_reduction_percent := 100.0 * (
+        1.0 - float(total_house_source_meshes_after) / maxf(1.0, float(total_house_source_meshes_before))
+    )
+    print("HOUSE_MESH_COMPACTION_OK houses=%d source_meshes_before=%d after=%d reduction_percent=%.1f" % [
+        city_houses.size(), total_house_source_meshes_before,
+        total_house_source_meshes_after, source_mesh_reduction_percent
+    ])
     print("HOUSE_FACADE_INTEGRITY_OK houses=%d shell_triangles=%d roof_triangles=%d roof_styles=%s" % [city_houses.size(), total_house_shell_triangles, total_house_roof_triangles, str(roof_style_counts)])
 
     var world_lamps: Array = world.get("lamps")
@@ -1975,6 +1998,7 @@ func _run() -> void:
     var house_geometry_batches := 0
     var house_wall_shell_batches := 0
     var house_roof_detail_batches := 0
+    var house_lod_batches := 0
     var merged_roof_triangles := 0
     var house_texture_families := {"plaster": 0, "brick": 0, "terracotta": 0}
     for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
@@ -1990,9 +2014,15 @@ func _run() -> void:
                 return
             merged_roof_triangles += int(batch_mesh.mesh.get_faces().size() / 3)
         if bool(batch_mesh.get_meta("lod_generated", true)):
-            push_error("Residential geometry was simplified despite the full-detail protection.")
-            quit(1)
-            return
+            if (
+                not batch_mesh.is_in_group("house_wall_shell")
+                or not batch_mesh.is_in_group("house_lod_safe")
+                or not bool(batch_mesh.get_meta("house_lod_safe", false))
+            ):
+                push_error("Residential LOD was generated for facade details instead of the tagged coarse wall shell.")
+                quit(1)
+                return
+            house_lod_batches += 1
         var house_material := batch_mesh.material_override as StandardMaterial3D
         if house_material == null or house_material.albedo_texture == null:
             push_error("A merged residential batch lost its albedo texture resource.")
@@ -2020,6 +2050,10 @@ func _run() -> void:
                     return
     if house_geometry_batches <= 0 or house_wall_shell_batches <= 0 or house_roof_detail_batches <= 0 or merged_roof_triangles <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
         push_error("Merged residential geometry is missing actual roof meshes, wall-shell batches or one or more textured facade/roof families.")
+        quit(1)
+        return
+    if house_lod_batches <= 0:
+        push_error("No safe low-detail residential wall-shell batch received a distant LOD.")
         quit(1)
         return
 

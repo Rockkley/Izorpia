@@ -53,14 +53,26 @@ func _verify_streaming_scheduling_policy() -> bool:
         String(candidates[1]["key"]),
         String(candidates[2]["key"])
     ]
-    var fifteen_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 15.0, 15.0, false)
-    var twelve_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 12.0, 12.0, false)
+    var twenty_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 20.0, 20.0, false)
+    var twelve_fps_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 12.0, 12.0, false)
+    var long_frame_is_deferred := WorldChunkStreamer._should_defer_streaming_work(0.08, 25.0, false)
     var severe_slowdown_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 9.0, 9.0, false)
+    var streaming_budget_is_bounded := (
+        WorldChunkStreamer.MAX_LOADS_PER_UPDATE == 2
+        and WorldChunkStreamer.MAX_PENDING_GENERATION_CELLS == 3
+        and WorldChunkStreamer.MAX_PENDING_CACHE_LOADS == 2
+        and WorldChunkStreamer.UPDATE_INTERVAL <= 0.25
+    )
     return (
         ordered == ["player_safety", "visible_cell", "behind_player"]
-        and fifteen_fps_is_allowed
-        and twelve_fps_is_allowed
+        and twenty_fps_is_allowed
+        and twelve_fps_is_deferred
+        and long_frame_is_deferred
         and severe_slowdown_is_deferred
+        and streaming_budget_is_bounded
+        and not StaticGeometryBatcher._should_yield_merge_slice(0, 3999)
+        and StaticGeometryBatcher._should_yield_merge_slice(1, 4000)
+        and StaticGeometryBatcher._should_yield_merge_slice(16, 0)
     )
 
 
@@ -2145,6 +2157,13 @@ func _run() -> void:
         quit(1)
         return
     var queue_streamer := world.get("world_chunk_streamer") as WorldChunkStreamer
+    if queue_streamer != null:
+        var stream_metrics: Dictionary = queue_streamer.get_streaming_metrics()
+        for required_metric in ["pending_cache_loads", "last_chunk_cache_instantiate_ms"]:
+            if not stream_metrics.has(required_metric):
+                push_error("Streaming metrics are missing cache pipeline measurement: " + required_metric)
+                quit(1)
+                return
     var headless_full_load_override := (
         queue_streamer != null and bool(queue_streamer.get("_force_full_load"))
     )
@@ -2155,7 +2174,7 @@ func _run() -> void:
         not headless_full_load_override
         and int(diagnostics_snapshot["generation_queue_high_water"]) > WorldChunkStreamer.MAX_PENDING_GENERATION_CELLS
     ):
-        push_error("The background generation queue exceeded its hard two-cell budget.")
+        push_error("The background generation queue exceeded its hard three-cell budget.")
         quit(1)
         return
     var recorded_player_sprite: Dictionary = diagnostics_snapshot["player_sprite"]
@@ -2455,6 +2474,99 @@ func _run() -> void:
         quit(1)
         return
 
+    # Verify that cache reads yield across frames and the streamer uses the
+    # asynchronous load path when restoring a cached spatial cell.
+    var threaded_cache_path := WorldChunkBuilder.CACHE_DIRECTORY + "/threaded_load_probe.scn"
+    var threaded_cache_root := Node3D.new()
+    threaded_cache_root.name = "ThreadedLoadProbeRoot"
+    var threaded_cache_child := Node3D.new()
+    threaded_cache_child.name = "ThreadedLoadProbeChild"
+    threaded_cache_root.add_child(threaded_cache_child)
+    var threaded_cache_save_error: Error = WorldChunkBuilder.save_chunk(
+        threaded_cache_root, threaded_cache_path
+    )
+    threaded_cache_root.free()
+    if threaded_cache_save_error != OK:
+        push_error("Could not create the threaded chunk-cache regression probe.")
+        quit(1)
+        return
+
+    var threaded_load_start_frame := Engine.get_process_frames()
+    var threaded_packed: PackedScene = await WorldChunkBuilder._load_chunk_scene_async(
+        threaded_cache_path
+    )
+    var threaded_load_frames := Engine.get_process_frames() - threaded_load_start_frame
+    var threaded_instance: Node3D
+    if threaded_packed != null:
+        threaded_instance = threaded_packed.instantiate() as Node3D
+    var threaded_scene_valid := (
+        threaded_load_frames >= 1
+        and is_instance_valid(threaded_instance)
+        and threaded_instance.get_node_or_null("ThreadedLoadProbeChild") != null
+    )
+    if is_instance_valid(threaded_instance):
+        threaded_instance.free()
+    if not threaded_scene_valid:
+        WorldChunkBuilder.discard_chunk_cache(threaded_cache_path)
+        push_error("Threaded PackedScene cache loading did not yield and return a valid scene.")
+        quit(1)
+        return
+
+    var cache_probe_key := ""
+    var cache_probe_record: Dictionary = {}
+    for key_value in streamed_chunk_records.keys():
+        var candidate_key := String(key_value)
+        var candidate_record: Dictionary = streamed_chunk_records[candidate_key]
+        var candidate_root := candidate_record.get("loaded_root") as Node3D
+        var candidate_path := String(candidate_record.get("path", ""))
+        if is_instance_valid(candidate_root) and not candidate_path.is_empty() and FileAccess.file_exists(candidate_path):
+            cache_probe_key = candidate_key
+            cache_probe_record = candidate_record
+            break
+    if cache_probe_key.is_empty():
+        WorldChunkBuilder.discard_chunk_cache(threaded_cache_path)
+        push_error("No resident cached city cell was available for the asynchronous restore probe.")
+        quit(1)
+        return
+
+    # Temporarily suppress the deferred post-unload refresh so this test can
+    # explicitly exercise the cache scheduler on the same resident slot.
+    var saved_build_complete := bool(streamer.get("build_complete"))
+    streamer.set("build_complete", false)
+    streamer.call("_unload_chunk", cache_probe_key, cache_probe_record)
+    await process_frame
+    var unloaded_probe_record: Dictionary = streamed_chunk_records.get(cache_probe_key, {})
+    var old_root_released := not is_instance_valid(cache_probe_record.get("loaded_root") as Node3D)
+    var cache_load_queued := false
+    var pending_cache_loads_after_queue := 0
+    if old_root_released:
+        cache_load_queued = streamer.call(
+            "_queue_cached_chunk_load",
+            cache_probe_key,
+            unloaded_probe_record
+        )
+        pending_cache_loads_after_queue = int(streamer.call("_get_pending_cache_load_count"))
+    if cache_load_queued and pending_cache_loads_after_queue > 0:
+        await streamer.call("_wait_for_pending_chunk_transitions")
+    var restored_probe_record: Dictionary = streamed_chunk_records.get(cache_probe_key, {})
+    var restored_probe_root := restored_probe_record.get("loaded_root") as Node3D
+    var scheduled_cache_valid := (
+        old_root_released
+        and cache_load_queued
+        and is_instance_valid(restored_probe_root)
+        and not bool(restored_probe_record.get("cache_loading", true))
+        and int(streamer.call("_get_pending_cache_load_count")) == 0
+    )
+    streamer.set("build_complete", saved_build_complete)
+    WorldChunkBuilder.discard_chunk_cache(threaded_cache_path)
+    if not scheduled_cache_valid:
+        push_error("The streamer did not asynchronously restore a resident cached city cell.")
+        quit(1)
+        return
+    print("WORLD_CHUNK_THREADED_CACHE_LOAD_OK frames=%d pending_after_queue=%d restored=%s" % [
+        threaded_load_frames, pending_cache_loads_after_queue, cache_probe_key
+    ])
+
     # An unreadable PackedScene cache must be invalidated for deterministic regeneration.
     var invalid_cache_path := WorldChunkBuilder.CACHE_DIRECTORY + "/streaming_cache_probe.scn"
     var cache_directory_error := DirAccess.make_dir_recursive_absolute(
@@ -2475,11 +2587,14 @@ func _run() -> void:
         "path": invalid_cache_path,
         "loaded_root": null,
         "fallback": false,
-        "coordinates": Vector2i.ZERO
+        "coordinates": Vector2i.ZERO,
+        "cache_loading": true
     }
     var invalid_cache_key := "__invalid_cache_regeneration_probe__"
     streamed_chunk_records[invalid_cache_key] = invalid_cache_record
-    var invalid_cache_loaded: bool = streamer.call("_load_chunk", invalid_cache_key, invalid_cache_record)
+    var invalid_cache_loaded: bool = await streamer.call(
+        "_load_cached_chunk", invalid_cache_key, invalid_cache_path, false
+    )
     var invalid_cache_rebuilt: Dictionary = streamed_chunk_records[invalid_cache_key]
     var invalid_cache_discarded := (
         not invalid_cache_loaded
@@ -2501,8 +2616,8 @@ func _run() -> void:
         push_error("Chunk loading did not respect the player visibility radius and unload hysteresis: " + str(radius_probe))
         quit(1)
         return
-    if int(radius_probe.get("startup_budget", 0)) != 1 or int(radius_probe.get("tick_budget", 0)) != 1:
-        push_error("Initial and incremental chunk generation must be bounded to one cell per scheduling step.")
+    if int(radius_probe.get("startup_budget", 0)) != 1 or int(radius_probe.get("tick_budget", 0)) != 2:
+        push_error("Initial loading must stay conservative while incremental scheduling may request two cells per update.")
         quit(1)
         return
     if int(resident_probe.get("resident_limit", 0)) >= int(resident_probe.get("total_chunks", 0)):

@@ -8,6 +8,7 @@ const CHUNK_SIZE := 72.0
 const INITIAL_RADIUS := 78.0
 const INITIAL_LOD_BUDGET := 96
 const MERGE_SOURCE_MESHES_PER_SLICE := 16
+const MERGE_SLICE_BUDGET_USEC := 4000
 const MAX_SOURCE_MESHES_PER_BATCH := 64
 
 var player: PlayerController
@@ -56,6 +57,13 @@ func unregister_meshes(instances: Array[MeshInstance3D]) -> void:
         if not removed_ids.has(registered.get_instance_id()):
             retained.append(registered)
     _registered_meshes = retained
+
+
+static func _should_yield_merge_slice(processed_instances: int, elapsed_usec: int) -> bool:
+    return (
+        processed_instances >= MERGE_SOURCE_MESHES_PER_SLICE
+        or elapsed_usec >= MERGE_SLICE_BUDGET_USEC
+    )
 
 
 func _split_static_group(group: Dictionary) -> Array[Dictionary]:
@@ -404,6 +412,7 @@ func _merge_static_group(
     var source_instances: Array = group["instances"]
     var merged_source_groups: Dictionary = {}
     var appended_instances := 0
+    var slice_instance_count := 0
     var merge_slice_started_usec := Time.get_ticks_usec()
     var slow_slice_count := 0
     var slow_slice_total_ms := 0.0
@@ -423,8 +432,10 @@ func _merge_static_group(
             builder.append_from(source_mesh, surface_index, local_transform)
         instance.queue_free()
         appended_instances += 1
-        if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE == 0:
-            var slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
+        slice_instance_count += 1
+        var slice_elapsed_usec := Time.get_ticks_usec() - merge_slice_started_usec
+        if _should_yield_merge_slice(slice_instance_count, slice_elapsed_usec):
+            var slice_ms := float(slice_elapsed_usec) / 1000.0
             if slice_ms >= 8.0:
                 slow_slice_count += 1
                 slow_slice_total_ms += slice_ms
@@ -433,8 +444,9 @@ func _merge_static_group(
             # Start the next slice after the yielded frame; do not count its
             # frame wait as time spent appending source meshes.
             merge_slice_started_usec = Time.get_ticks_usec()
+            slice_instance_count = 0
 
-    if appended_instances % MERGE_SOURCE_MESHES_PER_SLICE > 0:
+    if slice_instance_count > 0:
         var final_slice_ms := float(Time.get_ticks_usec() - merge_slice_started_usec) / 1000.0
         if final_slice_ms >= 8.0:
             slow_slice_count += 1

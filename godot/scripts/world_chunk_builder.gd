@@ -60,6 +60,31 @@ static func instantiate_chunk(path: String) -> Node3D:
     return packed.instantiate() as Node3D
 
 
+static func _load_chunk_scene_async(path: String) -> PackedScene:
+    if path.is_empty() or not FileAccess.file_exists(path):
+        return null
+    var main_tree := Engine.get_main_loop() as SceneTree
+    if main_tree == null:
+        return null
+    var request_error := ResourceLoader.load_threaded_request(
+        path, "PackedScene", false, ResourceLoader.CACHE_MODE_IGNORE
+    )
+    if request_error != OK and request_error != ERR_BUSY:
+        return null
+    # Poll across frames instead of waiting in a main-thread busy loop.
+    await main_tree.process_frame
+    var load_status := ResourceLoader.load_threaded_get_status(path)
+    while load_status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+        await main_tree.process_frame
+        load_status = ResourceLoader.load_threaded_get_status(path)
+    if load_status == ResourceLoader.THREAD_LOAD_FAILED:
+        ResourceLoader.load_threaded_get(path)
+        return null
+    if load_status != ResourceLoader.THREAD_LOAD_LOADED:
+        return null
+    return ResourceLoader.load_threaded_get(path) as PackedScene
+
+
 static func discard_chunk_cache(path: String) -> Error:
     if path.is_empty() or not path.begins_with(CACHE_DIRECTORY + "/"):
         return ERR_INVALID_PARAMETER

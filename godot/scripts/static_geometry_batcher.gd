@@ -287,12 +287,18 @@ func _mesh_triangle_count(source_mesh: Mesh) -> int:
         var arrays: Array = source_mesh.surface_get_arrays(surface_index)
         if arrays.is_empty():
             continue
-        var indices_value = arrays[Mesh.ARRAY_INDEX]
-        if indices_value is PackedInt32Array and not indices_value.is_empty():
-            var indices: PackedInt32Array = indices_value
-            triangle_count += int(indices.size() / 3)
-        else:
-            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var indices_value = null
+        if arrays.size() > Mesh.ARRAY_INDEX:
+            indices_value = arrays[Mesh.ARRAY_INDEX]
+        if indices_value != null and indices_value is PackedInt32Array:
+            var indices := indices_value as PackedInt32Array
+            if not indices.is_empty():
+                triangle_count += int(indices.size() / 3)
+            elif arrays.size() > Mesh.ARRAY_VERTEX:
+                var vertices := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+                triangle_count += int(vertices.size() / 3)
+        elif arrays.size() > Mesh.ARRAY_VERTEX:
+            var vertices := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
             triangle_count += int(vertices.size() / 3)
     return triangle_count
 
@@ -457,7 +463,10 @@ func _merge_static_group(
     var should_generate_lod: bool = generate_lod and (
         not has_house_geometry or has_house_lod_safe_geometry
     )
-    var lod_minimum_triangles := 64 if has_house_lod_safe_geometry else 512
+    # Keep the established 512-triangle minimum. Per-material residential
+    # batches inside a single streamed chunk are usually smaller; they should
+    # remain full-detail rather than paying LOD generation cost for no result.
+    var lod_minimum_triangles := 512
     var lod_started_usec := Time.get_ticks_usec()
     var optimized_mesh: Mesh = (
         _mesh_with_generated_lods(merged_mesh, lod_minimum_triangles)

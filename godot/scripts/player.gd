@@ -96,12 +96,14 @@ func _ready() -> void:
     sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     # The original Android renderer drew the sprites without 3D lighting.
+    # Keep the billboard lit so directional sunlight and building shadows affect it.
     sprite.shaded = true
+    sprite.double_sided = true
     # Layer 1 receives world lighting/shadows; layer 2 is reserved for character fill.
     sprite.layers = 3
     sprite.centered = true
-    # The alpha-cut sprite casts its own true silhouette under directional
-    # daylight. Nighttime local lights and the flashlight stay unshadowed.
+    # Keep the alpha-cut silhouette eligible for directional shadow casting as
+    # its camera-facing orientation changes.
     sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     add_child(sprite)
     local_light_fill = OmniLight3D.new()

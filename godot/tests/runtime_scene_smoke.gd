@@ -428,6 +428,78 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     return direction_motion_is_smooth and collision_motion_is_smooth and recovery_motion_is_smooth
 
 
+func _verify_directional_shadow_receiver(world: Node3D) -> bool:
+    var sun := world.get("sun") as DirectionalLight3D
+    var player := world.get_node_or_null("Player") as PlayerController
+    var cycle := world.get("day_night_cycle") as WorldDayNightCycle
+    if sun == null or player == null or cycle == null or player.sprite == null:
+        return false
+
+    var sprite := player.sprite
+    var receiver_layers := sun.light_cull_mask & sprite.layers
+    var caster_layers := sun.shadow_caster_mask & sprite.layers
+    var shadow_settings_valid := (
+        sun.shadow_enabled
+        and sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+        and sun.directional_shadow_max_distance >= 60.0
+        and sun.directional_shadow_fade_start >= 0.85
+        and sun.directional_shadow_split_1 > 0.20
+        and sun.directional_shadow_split_1 < 0.40
+        and sun.shadow_caster_mask == 3
+    )
+    var player_receiver_valid := (
+        sprite.shaded
+        and sprite.double_sided
+        and sprite.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        and (receiver_layers & 1) != 0
+        and receiver_layers == sprite.layers
+        and (caster_layers & sprite.layers) == sprite.layers
+    )
+    var shadow_batch_count := 0
+    var valid_shadow_batch_count := 0
+    for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch := batch_value as GeometryInstance3D
+        if batch == null:
+            continue
+        shadow_batch_count += 1
+        if batch.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF                 and (batch.layers & sun.shadow_caster_mask) != 0:
+            valid_shadow_batch_count += 1
+
+    var saved_time := cycle.clock_hours
+    var directional_shadow_survives_day_night := true
+    for test_hour in [9.0, 18.0, 0.0, 6.0]:
+        cycle.set_time_hours(test_hour)
+        cycle.update_visual_state(0.016)
+        if not sun.shadow_enabled:
+            directional_shadow_survives_day_night = false
+            break
+    cycle.set_time_hours(saved_time)
+    cycle.update_visual_state(0.016)
+
+    print("DIRECTIONAL_SHADOW_RECEIVER_REPORT mode=%d distance=%.1f fade=%.2f split_1=%.2f light_mask=%d caster_mask=%d player_layers=%d player_shaded=%s player_double_sided=%s player_cast_shadow=%d shadow_batches=%d valid_shadow_batches=%d day_night_keeps_shadows=%s" % [
+        sun.directional_shadow_mode,
+        sun.directional_shadow_max_distance,
+        sun.directional_shadow_fade_start,
+        sun.directional_shadow_split_1,
+        sun.light_cull_mask,
+        sun.shadow_caster_mask,
+        sprite.layers,
+        str(sprite.shaded),
+        str(sprite.double_sided),
+        sprite.cast_shadow,
+        shadow_batch_count,
+        valid_shadow_batch_count,
+        str(directional_shadow_survives_day_night)
+    ])
+    return (
+        shadow_settings_valid
+        and player_receiver_valid
+        and shadow_batch_count > 0
+        and valid_shadow_batch_count > 0
+        and directional_shadow_survives_day_night
+    )
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -481,6 +553,11 @@ func _run() -> void:
 
     if not bool(world.get("_world_initialized")):
         push_error("World did not reach WORLD_READY within the frame limit.")
+        quit(1)
+        return
+
+    if not _verify_directional_shadow_receiver(world):
+        push_error("Directional shadows must reach the player billboard and remain enabled through the day/night cycle.")
         quit(1)
         return
 
@@ -2146,7 +2223,9 @@ func _run() -> void:
         "last_chunk_generation_ms", "last_chunk_cache_save_ms",
         "last_chunk_cache_load_ms", "nearest_street_lamp_distance",
         "active_street_lamps", "active_lamp_bulb_glows", "character_fill",
-        "player_sprite", "sun_shadow_enabled", "local_shadowed_lights"
+        "player_sprite", "sun_shadow_enabled", "sun_shadow_mode",
+        "sun_shadow_fade_start", "sun_shadow_split_1", "sun_shadow_caster_mask",
+        "sun_light_cull_mask", "local_shadowed_lights"
     ]:
         if not diagnostics_snapshot.has(required_key):
             push_error("Runtime diagnostics are missing performance/light metric: " + required_key)

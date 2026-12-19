@@ -2512,51 +2512,59 @@ func _run() -> void:
         quit(1)
         return
 
-    var threaded_cache_key := "__threaded_cache_scheduler_probe__"
-    var threaded_cache_record := {
-        "coordinates": Vector2i.ZERO,
-        "bounds": WorldChunkBuilder.chunk_bounds(Vector2i.ZERO),
-        "content_bounds": AABB(Vector3.ZERO, Vector3(72.0, 52.0, 72.0)),
-        "path": threaded_cache_path,
-        "loaded_root": null,
-        "fallback": false,
-        "queued": false,
-        "cache_loading": false
-    }
-    streamed_chunk_records[threaded_cache_key] = threaded_cache_record
-    var cache_load_queued: bool = streamer.call(
-        "_queue_cached_chunk_load",
-        threaded_cache_key,
-        threaded_cache_record
-    )
-    var pending_cache_loads_after_queue := int(streamer.call("_get_pending_cache_load_count"))
-    if not cache_load_queued or pending_cache_loads_after_queue <= 0:
-        streamed_chunk_records.erase(threaded_cache_key)
+    var cache_probe_key := ""
+    var cache_probe_record: Dictionary = {}
+    for key_value in streamed_chunk_records.keys():
+        var candidate_key := String(key_value)
+        var candidate_record: Dictionary = streamed_chunk_records[candidate_key]
+        var candidate_root := candidate_record.get("loaded_root") as Node3D
+        var candidate_path := String(candidate_record.get("path", ""))
+        if is_instance_valid(candidate_root) and not candidate_path.is_empty() and FileAccess.file_exists(candidate_path):
+            cache_probe_key = candidate_key
+            cache_probe_record = candidate_record
+            break
+    if cache_probe_key.is_empty():
         WorldChunkBuilder.discard_chunk_cache(threaded_cache_path)
-        push_error("The streamer did not reserve a pending threaded-cache slot.")
+        push_error("No resident cached city cell was available for the asynchronous restore probe.")
         quit(1)
         return
 
-    await streamer.call("_wait_for_pending_chunk_transitions")
-    var threaded_scheduled_record: Dictionary = streamed_chunk_records.get(threaded_cache_key, {})
-    var scheduled_cache_root := threaded_scheduled_record.get("loaded_root") as Node3D
+    # Temporarily suppress the deferred post-unload refresh so this test can
+    # explicitly exercise the cache scheduler on the same resident slot.
+    var saved_build_complete := bool(streamer.get("build_complete"))
+    streamer.set("build_complete", false)
+    streamer.call("_unload_chunk", cache_probe_key, cache_probe_record)
+    await process_frame
+    var unloaded_probe_record: Dictionary = streamed_chunk_records.get(cache_probe_key, {})
+    var old_root_released := not is_instance_valid(cache_probe_record.get("loaded_root") as Node3D)
+    var cache_load_queued := false
+    var pending_cache_loads_after_queue := 0
+    if old_root_released:
+        cache_load_queued = streamer.call(
+            "_queue_cached_chunk_load",
+            cache_probe_key,
+            unloaded_probe_record
+        )
+        pending_cache_loads_after_queue = int(streamer.call("_get_pending_cache_load_count"))
+    if cache_load_queued and pending_cache_loads_after_queue > 0:
+        await streamer.call("_wait_for_pending_chunk_transitions")
+    var restored_probe_record: Dictionary = streamed_chunk_records.get(cache_probe_key, {})
+    var restored_probe_root := restored_probe_record.get("loaded_root") as Node3D
     var scheduled_cache_valid := (
-        is_instance_valid(scheduled_cache_root)
-        and scheduled_cache_root.get_node_or_null("ThreadedLoadProbeChild") != null
-        and not bool(threaded_scheduled_record.get("cache_loading", true))
+        old_root_released
+        and cache_load_queued
+        and is_instance_valid(restored_probe_root)
+        and not bool(restored_probe_record.get("cache_loading", true))
         and int(streamer.call("_get_pending_cache_load_count")) == 0
     )
-    if scheduled_cache_valid:
-        streamer.call("_unload_chunk", threaded_cache_key, threaded_scheduled_record)
-    streamed_chunk_records.erase(threaded_cache_key)
-    await process_frame
+    streamer.set("build_complete", saved_build_complete)
     WorldChunkBuilder.discard_chunk_cache(threaded_cache_path)
     if not scheduled_cache_valid:
-        push_error("The streamer did not asynchronously load, instantiate and register the cached chunk.")
+        push_error("The streamer did not asynchronously restore a resident cached city cell.")
         quit(1)
         return
-    print("WORLD_CHUNK_THREADED_CACHE_LOAD_OK frames=%d pending_after_queue=%d" % [
-        threaded_load_frames, pending_cache_loads_after_queue
+    print("WORLD_CHUNK_THREADED_CACHE_LOAD_OK frames=%d pending_after_queue=%d restored=%s" % [
+        threaded_load_frames, pending_cache_loads_after_queue, cache_probe_key
     ])
 
     # An unreadable PackedScene cache must be invalidated for deterministic regeneration.

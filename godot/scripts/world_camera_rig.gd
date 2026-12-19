@@ -8,7 +8,10 @@ const MOBILE_VIEW_DISTANCE := 80.0
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.48
-const CAMERA_HEIGHT_FOLLOW_SPEED := 3.5
+const CAMERA_HEIGHT_FOLLOW_SPEED := 2.5
+const CAMERA_FORWARD_ANCHOR := 0.15
+const CAMERA_BACKWARD_ANCHOR := -0.15
+const CAMERA_BACKWARD_PITCH_BONUS := 5.0
 const CAMERA_COLLISION_RADIUS := 0.22
 const CAMERA_COLLISION_MARGIN := 0.14
 const CAMERA_COLLISION_START_DISTANCE := 0.45
@@ -142,7 +145,7 @@ func _update_camera(delta: float) -> void:
         return
     if player.moving:
         _camera_idle_time = 0.0
-        var desired_anchor := -0.30 if player.facing_backward else 0.40
+        var desired_anchor := CAMERA_BACKWARD_ANCHOR if player.facing_backward else CAMERA_FORWARD_ANCHOR
         _camera_anchor_offset = lerpf(
             _camera_anchor_offset,
             desired_anchor,
@@ -164,7 +167,11 @@ func _update_camera(delta: float) -> void:
         CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(pitch_degrees)),
         horizontal_offset.z
     )
-    var effective_pitch := 35.0 if player.moving and player.facing_backward else pitch_degrees
+    var effective_pitch := (
+        pitch_degrees + CAMERA_BACKWARD_PITCH_BONUS
+        if player.moving and player.facing_backward
+        else pitch_degrees
+    )
     var desired_camera_height := (
         CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(effective_pitch)) + height_offset
     )

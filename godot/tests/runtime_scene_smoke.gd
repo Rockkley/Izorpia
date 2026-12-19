@@ -296,7 +296,7 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     target_player.facing_backward = false
     target_player.camera_front = false
 
-    camera_rig.set("_camera_anchor_offset", 0.40)
+    camera_rig.set("_camera_anchor_offset", WorldCameraRig.CAMERA_FORWARD_ANCHOR)
     camera_rig.set(
         "_camera_height_current",
         WorldCameraRig.CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_rig.pitch_degrees))

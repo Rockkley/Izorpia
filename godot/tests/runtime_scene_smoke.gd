@@ -170,6 +170,252 @@ func _verify_player_shadow_ground_anchor(player: PlayerController) -> bool:
     return checked_frames == movement_sheets[0].size() + movement_sheets[1].size()
 
 
+func _verify_camera_obstacle_avoidance(world: Node3D) -> bool:
+    var camera_rig := world.get("camera_rig") as WorldCameraRig
+    var target_player := world.get_node_or_null("Player") as PlayerController
+    if camera_rig == null or target_player == null:
+        return false
+
+    var collision_query := camera_rig.get("_camera_collision_query") as PhysicsShapeQueryParameters3D
+    if collision_query == null or not collision_query.exclude.has(target_player.get_rid()):
+        return false
+
+    # Use an isolated high-altitude probe lane so existing city geometry cannot
+    # influence the expected clear/blocked results.
+    var probe_start := Vector3(1000.0, 500.0, 1000.0)
+    var probe_end := Vector3(1000.0, 500.0, 1010.0)
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var clear_before: Vector3 = camera_rig.call(
+        "_resolve_obstructed_camera_position",
+        probe_start,
+        probe_end
+    )
+    if clear_before.distance_to(probe_end) > 0.01 or bool(camera_rig.get("_camera_obstruction_active")):
+        return false
+
+    var blocker := StaticBody3D.new()
+    blocker.name = "CameraObstacleProbe"
+    blocker.collision_layer = 1
+    var blocker_shape := CollisionShape3D.new()
+    var blocker_box := BoxShape3D.new()
+    blocker_box.size = Vector3(3.0, 3.0, 1.0)
+    blocker_shape.shape = blocker_box
+    blocker.add_child(blocker_shape)
+    blocker.position = Vector3(1000.0, 500.0, 1005.0)
+    world.add_child(blocker)
+    await physics_frame
+
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var blocked_position: Vector3 = camera_rig.call(
+        "_resolve_obstructed_camera_position",
+        probe_start,
+        probe_end
+    )
+    var blocked_distance := probe_start.distance_to(blocked_position)
+    var obstruction_detected := (
+        bool(camera_rig.get("_camera_obstruction_active"))
+        and blocked_distance < 8.5
+        and blocked_distance > WorldCameraRig.CAMERA_COLLISION_START_DISTANCE - 0.01
+    )
+
+    blocker.queue_free()
+    await process_frame
+    await physics_frame
+
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var clear_after: Vector3 = camera_rig.call(
+        "_resolve_obstructed_camera_position",
+        probe_start,
+        probe_end
+    )
+    var restored_after_clear := (
+        clear_after.distance_to(probe_end) <= 0.01
+        and not bool(camera_rig.get("_camera_obstruction_active"))
+    )
+    return obstruction_detected and restored_after_clear
+
+
+func _measure_camera_transition_steps(
+    camera_rig: WorldCameraRig,
+    frame_count: int
+) -> Dictionary:
+    var maximum_position_step := 0.0
+    var maximum_rotation_step_degrees := 0.0
+    for _frame_index in range(frame_count):
+        var previous_position := camera_rig.camera.global_position
+        var previous_forward := -camera_rig.camera.global_transform.basis.z.normalized()
+        camera_rig.tick(1.0 / 60.0)
+        await process_frame
+        var current_position := camera_rig.camera.global_position
+        var current_forward := -camera_rig.camera.global_transform.basis.z.normalized()
+        maximum_position_step = maxf(
+            maximum_position_step,
+            previous_position.distance_to(current_position)
+        )
+        maximum_rotation_step_degrees = maxf(
+            maximum_rotation_step_degrees,
+            rad_to_deg(previous_forward.angle_to(current_forward))
+        )
+    return {
+        "maximum_position_step": maximum_position_step,
+        "maximum_rotation_step_degrees": maximum_rotation_step_degrees
+    }
+
+
+func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
+    var camera_rig := world.get("camera_rig") as WorldCameraRig
+    var target_player := world.get_node_or_null("Player") as PlayerController
+    if camera_rig == null or target_player == null or camera_rig.camera == null:
+        return false
+
+    var saved_world_processing := world.is_processing()
+    var saved_player_physics := target_player.is_physics_processing()
+    var saved_player_transform := target_player.global_transform
+    var saved_player_velocity := target_player.velocity
+    var saved_player_moving := target_player.moving
+    var saved_facing_backward := target_player.facing_backward
+    var saved_camera_front := target_player.camera_front
+    var saved_camera_transform := camera_rig.camera.global_transform
+    var saved_anchor_offset := float(camera_rig.get("_camera_anchor_offset"))
+    var saved_camera_height := float(camera_rig.get("_camera_height_current"))
+    var saved_camera_idle_time := float(camera_rig.get("_camera_idle_time"))
+    var saved_collision_fraction := float(camera_rig.get("_camera_collision_safe_fraction"))
+    var saved_obstruction_active := bool(camera_rig.get("_camera_obstruction_active"))
+
+    # Freeze the owning WorldController and player physics during this isolated,
+    # fixed-step camera probe. Production camera updates are driven by world.gd.
+    world.set_process(false)
+    target_player.set_physics_process(false)
+    target_player.global_position = Vector3(2000.0, 500.0, 2000.0)
+    target_player.reset_physics_interpolation()
+    target_player.velocity = Vector3.ZERO
+    target_player.moving = true
+    target_player.facing_backward = false
+    target_player.camera_front = false
+
+    camera_rig.set("_camera_anchor_offset", WorldCameraRig.CAMERA_FORWARD_ANCHOR)
+    camera_rig.set(
+        "_camera_height_current",
+        WorldCameraRig.CAMERA_HORIZONTAL_DISTANCE * tan(deg_to_rad(camera_rig.pitch_degrees))
+    )
+    camera_rig.set("_camera_idle_time", 0.0)
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    camera_rig.set("_camera_obstruction_active", false)
+    camera_rig.call("_update_camera", 10.0)
+
+    target_player.facing_backward = true
+    target_player.camera_front = true
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var backward_transition := await _measure_camera_transition_steps(camera_rig, 90)
+
+    target_player.facing_backward = false
+    target_player.camera_front = false
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var forward_transition := await _measure_camera_transition_steps(camera_rig, 90)
+
+    # A stationary camera path should reuse the latest sweep result for the
+    # 50 ms interval instead of issuing a physics query on every render frame.
+    var fixed_query_target := target_player.global_position + Vector3(0.0, 0.8, 0.0)
+    var fixed_query_destination := camera_rig.camera.global_position
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var query_count_before := int(camera_rig.get("_camera_collision_query_count"))
+    for _query_frame in range(60):
+        camera_rig.call(
+            "_resolve_obstructed_camera_position",
+            fixed_query_target,
+            fixed_query_destination,
+            1.0 / 60.0
+        )
+        await process_frame
+    var queries_for_sixty_frames := (
+        int(camera_rig.get("_camera_collision_query_count")) - query_count_before
+    )
+    var query_throttle_is_effective := queries_for_sixty_frames >= 1 and queries_for_sixty_frames <= 22
+
+    var direction_motion_is_smooth := (
+        float(backward_transition["maximum_position_step"]) <= 0.45
+        and float(forward_transition["maximum_position_step"]) <= 0.45
+        and float(backward_transition["maximum_rotation_step_degrees"]) <= 3.0
+        and float(forward_transition["maximum_rotation_step_degrees"]) <= 3.0
+        and query_throttle_is_effective
+    )
+
+    # Put a wall between the target and desired camera position. Retraction
+    # must be continuous instead of snapping to the collision fraction.
+    target_player.moving = false
+    camera_rig.set("_camera_anchor_offset", 0.0)
+    camera_rig.set("_camera_idle_time", 0.0)
+    camera_rig.call("_update_camera", 10.0)
+    var collision_target := target_player.global_position + Vector3(0.0, 0.8, 0.0)
+    var camera_ray := camera_rig.camera.global_position - collision_target
+    var blocker := StaticBody3D.new()
+    blocker.name = "CameraFollowNoSnapProbe"
+    blocker.collision_layer = 1
+    var blocker_shape := CollisionShape3D.new()
+    var blocker_box := BoxShape3D.new()
+    blocker_box.size = Vector3(4.0, 4.0, 4.0)
+    blocker_shape.shape = blocker_box
+    blocker.add_child(blocker_shape)
+    world.add_child(blocker)
+    blocker.global_position = collision_target + camera_ray.normalized() * 6.0
+    await physics_frame
+
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var blocked_transition := await _measure_camera_transition_steps(camera_rig, 5)
+    var collision_motion_is_smooth := (
+        bool(camera_rig.get("_camera_obstruction_active"))
+        and float(blocked_transition["maximum_position_step"]) <= 0.90
+    )
+
+    blocker.queue_free()
+    await process_frame
+    await physics_frame
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    camera_rig.set("_camera_obstruction_active", false)
+    var restored_transition := await _measure_camera_transition_steps(camera_rig, 5)
+    var recovery_motion_is_smooth := (
+        not bool(camera_rig.get("_camera_obstruction_active"))
+        and float(restored_transition["maximum_position_step"]) <= 1.10
+    )
+
+    target_player.global_transform = saved_player_transform
+    target_player.reset_physics_interpolation()
+    target_player.velocity = saved_player_velocity
+    target_player.moving = saved_player_moving
+    target_player.facing_backward = saved_facing_backward
+    target_player.camera_front = saved_camera_front
+    camera_rig.set("_camera_anchor_offset", saved_anchor_offset)
+    camera_rig.set("_camera_height_current", saved_camera_height)
+    camera_rig.set("_camera_idle_time", saved_camera_idle_time)
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    camera_rig.set("_camera_collision_safe_fraction", saved_collision_fraction)
+    camera_rig.set("_camera_obstruction_active", saved_obstruction_active)
+    camera_rig.camera.global_transform = saved_camera_transform
+    target_player.set_physics_process(saved_player_physics)
+    world.set_process(saved_world_processing)
+
+    print("CAMERA_TRANSITION_STABILITY_REPORT backward_step=%.3f forward_step=%.3f backward_rotation_deg=%.3f forward_rotation_deg=%.3f blocked_step=%.3f recovery_step=%.3f fixed_path_queries_60_frames=%d" % [
+        float(backward_transition["maximum_position_step"]),
+        float(forward_transition["maximum_position_step"]),
+        float(backward_transition["maximum_rotation_step_degrees"]),
+        float(forward_transition["maximum_rotation_step_degrees"]),
+        float(blocked_transition["maximum_position_step"]),
+        float(restored_transition["maximum_position_step"]),
+        queries_for_sixty_frames
+    ])
+    return direction_motion_is_smooth and collision_motion_is_smooth and recovery_motion_is_smooth
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -223,6 +469,15 @@ func _run() -> void:
 
     if not bool(world.get("_world_initialized")):
         push_error("World did not reach WORLD_READY within the frame limit.")
+        quit(1)
+        return
+
+    if not await _verify_camera_obstacle_avoidance(world):
+        push_error("The camera must retract before solid geometry and restore its intended distance when the path clears.")
+        quit(1)
+        return
+    if not await _verify_camera_direction_transition_stability(world):
+        push_error("Camera direction changes and obstruction recovery must remain smooth without one-frame camera snaps.")
         quit(1)
         return
 

@@ -7,11 +7,13 @@ const CAMERA_HORIZONTAL_DISTANCE := 10.394
 const MOBILE_VIEW_DISTANCE := 80.0
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
-const CAMERA_FOLLOW_TIME := 0.14
+const CAMERA_FOLLOW_TIME := 0.48
+const CAMERA_HEIGHT_FOLLOW_SPEED := 3.5
 const CAMERA_COLLISION_RADIUS := 0.22
 const CAMERA_COLLISION_MARGIN := 0.14
 const CAMERA_COLLISION_START_DISTANCE := 0.45
-const CAMERA_COLLISION_PULL_SPEED := 14.0
+const CAMERA_COLLISION_PULL_SPEED := 3.8
+const CAMERA_COLLISION_CHECK_INTERVAL := 0.05
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -36,6 +38,12 @@ var _camera_collision_shape: SphereShape3D
 var _camera_collision_query: PhysicsShapeQueryParameters3D
 var _camera_collision_exclusions: Array[RID] = []
 var _camera_obstruction_active := false
+var _camera_collision_check_remaining := 0.0
+var _camera_collision_safe_fraction := 1.0
+var _camera_collision_last_target := Vector3(INF, INF, INF)
+var _camera_collision_last_direction := Vector3.ZERO
+var _camera_collision_last_distance := -1.0
+var _camera_collision_cache_valid := false
 
 
 func configure(target_player: PlayerController) -> void:
@@ -165,7 +173,7 @@ func _update_camera(delta: float) -> void:
         _camera_height_current = lerpf(
             _camera_height_current,
             desired_camera_height,
-            1.0 - exp(-delta * 7.0)
+            1.0 - exp(-delta * CAMERA_HEIGHT_FOLLOW_SPEED)
         )
     offset.y = _camera_height_current
 
@@ -186,63 +194,99 @@ func _update_camera(delta: float) -> void:
         camera.fov = perspective_fov
 
     var base_target := player.global_position + Vector3(0.0, 0.8, 0.0)
-    camera.look_at(base_target, Vector3.UP)
-    var screen_up := camera.global_transform.basis.y.normalized()
+    # Derive screen-up from the desired orientation, not the previous frame's
+    # camera basis. This removes feedback during rapid direction changes.
+    var desired_camera_direction := -offset.normalized()
+    var screen_up := Basis.looking_at(desired_camera_direction, Vector3.UP).y.normalized()
     var target := base_target + screen_up * _camera_anchor_offset * CAMERA_SIZE
     var desired_position := target + offset
-    var safe_position := _resolve_obstructed_camera_position(target, desired_position)
-    if _camera_obstruction_active:
-        var safe_distance := target.distance_to(safe_position)
-        var current_distance := target.distance_to(camera.global_position)
-        if current_distance > safe_distance + CAMERA_COLLISION_MARGIN:
-            # Never interpolate through a wall when the obstruction first appears.
-            camera.global_position = safe_position
-        else:
-            camera.global_position = camera.global_position.lerp(
-                safe_position,
-                1.0 - exp(-CAMERA_COLLISION_PULL_SPEED * delta)
-            )
-    else:
-        camera.global_position = camera.global_position.lerp(
-            desired_position,
-            1.0 - exp(-5.5 * delta)
-        )
+    var safe_position := _resolve_obstructed_camera_position(target, desired_position, delta)
+    var follow_speed := CAMERA_COLLISION_PULL_SPEED if _camera_obstruction_active else 5.5
+    # Keep collision response continuous. A one-frame snap turns small changes
+    # in target, yaw or obstruction state into visible camera teleports.
+    camera.global_position = camera.global_position.lerp(
+        safe_position,
+        1.0 - exp(-follow_speed * delta)
+    )
     camera.look_at(target, Vector3.UP)
 
 
-func _resolve_obstructed_camera_position(target: Vector3, desired_position: Vector3) -> Vector3:
-    _camera_obstruction_active = false
+func _resolve_obstructed_camera_position(
+    target: Vector3,
+    desired_position: Vector3,
+    delta: float = 0.016
+) -> Vector3:
     if player == null or camera == null or _camera_collision_query == null:
+        _camera_obstruction_active = false
+        _camera_collision_cache_valid = false
         return desired_position
 
     var world_3d := camera.get_world_3d()
     if world_3d == null:
+        _camera_obstruction_active = false
+        _camera_collision_cache_valid = false
         return desired_position
 
     var camera_vector := desired_position - target
     var camera_distance := camera_vector.length()
     if camera_distance <= CAMERA_COLLISION_START_DISTANCE + 0.01:
+        _camera_collision_safe_fraction = 1.0
+        _camera_obstruction_active = false
+        _camera_collision_cache_valid = false
         return desired_position
 
     var direction := camera_vector / camera_distance
-    var start_position := target + direction * CAMERA_COLLISION_START_DISTANCE
-    var motion := direction * (camera_distance - CAMERA_COLLISION_START_DISTANCE)
-    _camera_collision_query.transform = Transform3D(Basis.IDENTITY, start_position)
-    _camera_collision_query.motion = motion
-
-    var fractions: PackedFloat32Array = world_3d.direct_space_state.cast_motion(
-        _camera_collision_query
+    _camera_collision_check_remaining = maxf(
+        0.0,
+        _camera_collision_check_remaining - maxf(delta, 0.0)
     )
-    if fractions.size() < 2:
-        return desired_position
+    var target_shifted := (
+        not _camera_collision_cache_valid
+        or target.distance_to(_camera_collision_last_target) >= 0.45
+    )
+    var direction_changed := (
+        not _camera_collision_cache_valid
+        or direction.dot(_camera_collision_last_direction) < 0.999
+    )
+    var distance_changed := (
+        not _camera_collision_cache_valid
+        or absf(camera_distance - _camera_collision_last_distance) >= 0.5
+    )
+    var should_refresh := (
+        not _camera_collision_cache_valid
+        or _camera_collision_check_remaining <= 0.0
+        or target_shifted
+        or direction_changed
+        or distance_changed
+    )
 
-    var safe_fraction := clampf(fractions[0], 0.0, 1.0)
-    _camera_obstruction_active = safe_fraction < 0.999
+    if should_refresh:
+        var start_position := target + direction * CAMERA_COLLISION_START_DISTANCE
+        var motion := direction * (camera_distance - CAMERA_COLLISION_START_DISTANCE)
+        _camera_collision_query.transform = Transform3D(Basis.IDENTITY, start_position)
+        _camera_collision_query.motion = motion
+
+        var fractions: PackedFloat32Array = world_3d.direct_space_state.cast_motion(
+            _camera_collision_query
+        )
+        _camera_collision_safe_fraction = (
+            clampf(fractions[0], 0.0, 1.0)
+            if fractions.size() >= 2 else 1.0
+        )
+        _camera_collision_last_target = target
+        _camera_collision_last_direction = direction
+        _camera_collision_last_distance = camera_distance
+        _camera_collision_check_remaining = CAMERA_COLLISION_CHECK_INTERVAL
+        _camera_collision_cache_valid = true
+
+    _camera_obstruction_active = _camera_collision_safe_fraction < 0.999
     if not _camera_obstruction_active:
         return desired_position
 
     var safe_motion_distance := maxf(
         0.0,
-        motion.length() * safe_fraction - CAMERA_COLLISION_MARGIN
+        (camera_distance - CAMERA_COLLISION_START_DISTANCE)
+            * _camera_collision_safe_fraction
+            - CAMERA_COLLISION_MARGIN
     )
-    return start_position + direction * safe_motion_distance
+    return target + direction * (CAMERA_COLLISION_START_DISTANCE + safe_motion_distance)

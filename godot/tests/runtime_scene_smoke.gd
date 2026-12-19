@@ -170,6 +170,68 @@ func _verify_player_shadow_ground_anchor(player: PlayerController) -> bool:
     return checked_frames == movement_sheets[0].size() + movement_sheets[1].size()
 
 
+func _verify_camera_obstacle_avoidance(world: Node3D) -> bool:
+    var camera_rig := world.get("camera_rig") as WorldCameraRig
+    var target_player := world.get_node_or_null("Player") as PlayerController
+    if camera_rig == null or target_player == null:
+        return false
+
+    var collision_query := camera_rig.get("_camera_collision_query") as PhysicsShapeQueryParameters3D
+    if collision_query == null or not collision_query.exclude.has(target_player.get_rid()):
+        return false
+
+    # Use an isolated high-altitude probe lane so existing city geometry cannot
+    # influence the expected clear/blocked results.
+    var probe_start := Vector3(1000.0, 500.0, 1000.0)
+    var probe_end := Vector3(1000.0, 500.0, 1010.0)
+    var clear_before: Vector3 = camera_rig.call(
+        "_resolve_obstructed_camera_position",
+        probe_start,
+        probe_end
+    )
+    if clear_before.distance_to(probe_end) > 0.01 or bool(camera_rig.get("_camera_obstruction_active")):
+        return false
+
+    var blocker := StaticBody3D.new()
+    blocker.name = "CameraObstacleProbe"
+    blocker.collision_layer = 1
+    var blocker_shape := CollisionShape3D.new()
+    var blocker_box := BoxShape3D.new()
+    blocker_box.size = Vector3(3.0, 3.0, 1.0)
+    blocker_shape.shape = blocker_box
+    blocker.add_child(blocker_shape)
+    blocker.position = Vector3(1000.0, 500.0, 1005.0)
+    world.add_child(blocker)
+    await physics_frame
+
+    var blocked_position: Vector3 = camera_rig.call(
+        "_resolve_obstructed_camera_position",
+        probe_start,
+        probe_end
+    )
+    var blocked_distance := probe_start.distance_to(blocked_position)
+    var obstruction_detected := (
+        bool(camera_rig.get("_camera_obstruction_active"))
+        and blocked_distance < 8.5
+        and blocked_distance > WorldCameraRig.CAMERA_COLLISION_START_DISTANCE - 0.01
+    )
+
+    blocker.queue_free()
+    await process_frame
+    await physics_frame
+
+    var clear_after: Vector3 = camera_rig.call(
+        "_resolve_obstructed_camera_position",
+        probe_start,
+        probe_end
+    )
+    var restored_after_clear := (
+        clear_after.distance_to(probe_end) <= 0.01
+        and not bool(camera_rig.get("_camera_obstruction_active"))
+    )
+    return obstruction_detected and restored_after_clear
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -223,6 +285,11 @@ func _run() -> void:
 
     if not bool(world.get("_world_initialized")):
         push_error("World did not reach WORLD_READY within the frame limit.")
+        quit(1)
+        return
+
+    if not await _verify_camera_obstacle_avoidance(world):
+        push_error("The camera must retract before solid geometry and restore its intended distance when the path clears.")
         quit(1)
         return
 

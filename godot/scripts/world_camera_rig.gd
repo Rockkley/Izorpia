@@ -8,6 +8,10 @@ const MOBILE_VIEW_DISTANCE := 80.0
 const CAMERA_PITCH_MIN := 0.0
 const CAMERA_PITCH_MAX := 65.0
 const CAMERA_FOLLOW_TIME := 0.14
+const CAMERA_COLLISION_RADIUS := 0.22
+const CAMERA_COLLISION_MARGIN := 0.14
+const CAMERA_COLLISION_START_DISTANCE := 0.45
+const CAMERA_COLLISION_PULL_SPEED := 14.0
 const ROTATION_BASE_TIME := 0.36
 const ROTATION_EXTRA_STEP_TIME := 0.05
 
@@ -28,10 +32,24 @@ var _yaw_animating := false
 var _camera_anchor_offset := 0.0
 var _camera_idle_time := 0.0
 var _camera_height_current := -1.0
+var _camera_collision_shape: SphereShape3D
+var _camera_collision_query: PhysicsShapeQueryParameters3D
+var _camera_collision_exclusions: Array[RID] = []
+var _camera_obstruction_active := false
 
 
 func configure(target_player: PlayerController) -> void:
     player = target_player
+    _camera_collision_shape = SphereShape3D.new()
+    _camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
+    _camera_collision_query = PhysicsShapeQueryParameters3D.new()
+    _camera_collision_query.shape = _camera_collision_shape
+    _camera_collision_query.collision_mask = 1
+    _camera_collision_query.collide_with_bodies = true
+    _camera_collision_query.collide_with_areas = false
+    _camera_collision_exclusions.clear()
+    _camera_collision_exclusions.append(player.get_rid())
+    _camera_collision_query.exclude = _camera_collision_exclusions
     camera = Camera3D.new()
     camera.name = "WorldCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -172,8 +190,59 @@ func _update_camera(delta: float) -> void:
     var screen_up := camera.global_transform.basis.y.normalized()
     var target := base_target + screen_up * _camera_anchor_offset * CAMERA_SIZE
     var desired_position := target + offset
-    camera.global_position = camera.global_position.lerp(
-        desired_position,
-        1.0 - exp(-5.5 * delta)
-    )
+    var safe_position := _resolve_obstructed_camera_position(target, desired_position)
+    if _camera_obstruction_active:
+        var safe_distance := target.distance_to(safe_position)
+        var current_distance := target.distance_to(camera.global_position)
+        if current_distance > safe_distance + CAMERA_COLLISION_MARGIN:
+            # Never interpolate through a wall when the obstruction first appears.
+            camera.global_position = safe_position
+        else:
+            camera.global_position = camera.global_position.lerp(
+                safe_position,
+                1.0 - exp(-CAMERA_COLLISION_PULL_SPEED * delta)
+            )
+    else:
+        camera.global_position = camera.global_position.lerp(
+            desired_position,
+            1.0 - exp(-5.5 * delta)
+        )
     camera.look_at(target, Vector3.UP)
+
+
+func _resolve_obstructed_camera_position(target: Vector3, desired_position: Vector3) -> Vector3:
+    _camera_obstruction_active = false
+    if player == null or camera == null or _camera_collision_query == null:
+        return desired_position
+
+    var world_3d := camera.get_world_3d()
+    if world_3d == null:
+        return desired_position
+
+    var camera_vector := desired_position - target
+    var camera_distance := camera_vector.length()
+    if camera_distance <= CAMERA_COLLISION_START_DISTANCE + 0.01:
+        return desired_position
+
+    var direction := camera_vector / camera_distance
+    var start_position := target + direction * CAMERA_COLLISION_START_DISTANCE
+    var motion := direction * (camera_distance - CAMERA_COLLISION_START_DISTANCE)
+    _camera_collision_query.transform = Transform3D(Basis.IDENTITY, start_position)
+    _camera_collision_query.motion = motion
+
+    var fractions: PackedFloat32Array = world_3d.direct_space_state.cast_motion(
+        _camera_collision_query
+    )
+    if fractions.size() < 2:
+        return desired_position
+
+    var safe_fraction := clampf(fractions[0], 0.0, 1.0)
+    _camera_obstruction_active = safe_fraction < 0.999
+    if not _camera_obstruction_active:
+        return desired_position
+
+    var safe_motion_distance := maxf(
+        0.0,
+        motion.length() * safe_fraction - CAMERA_COLLISION_MARGIN
+    )
+    return start_position + direction * safe_motion_distance

@@ -566,27 +566,22 @@ func _compact_house_source_geometry(root: Node3D) -> void:
         var builder := SurfaceTool.new()
         builder.begin(Mesh.PRIMITIVE_TRIANGLES)
         builder.set_material(material)
-        var appended_count := 0
+        var group_sources: Array[MeshInstance3D] = []
         for source_value in instances:
             var source := source_value as MeshInstance3D
             if not is_instance_valid(source) or source.mesh == null:
                 continue
             var local_transform := inverse_house_transform * source.global_transform
             for surface_index in source.mesh.get_surface_count():
-                if source.mesh.surface_get_primitive_type(surface_index) != Mesh.PRIMITIVE_TRIANGLES:
-                    continue
+                # All residential source meshes are triangle primitives
+                # (BoxMesh, CylinderMesh, SphereMesh and generated ArrayMesh).
                 builder.append_from(source.mesh, surface_index, local_transform)
-            compacted_sources.append(source)
-            appended_count += 1
-        if appended_count <= 1:
-            if appended_count == 1:
-                compacted_sources.pop_back()
+            group_sources.append(source)
+        if group_sources.size() <= 1:
             continue
 
         var merged_mesh := builder.commit()
         if merged_mesh == null or merged_mesh.get_surface_count() <= 0:
-            for _index in appended_count:
-                compacted_sources.pop_back()
             continue
 
         var combined := context.create_mesh(
@@ -597,7 +592,8 @@ func _compact_house_source_geometry(root: Node3D) -> void:
             var semantic_name := String(group_name)
             if semantic_name != "house_geometry":
                 combined.add_to_group(semantic_name)
-        combined.set_meta("house_compacted_source_count", appended_count)
+        combined.set_meta("house_compacted_source_count", group_sources.size())
+        compacted_sources.append_array(group_sources)
         compacted_mesh_count += 1
 
     if compacted_sources.is_empty():

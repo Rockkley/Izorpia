@@ -44,6 +44,7 @@ var _camera_collision_last_target := Vector3(INF, INF, INF)
 var _camera_collision_last_direction := Vector3.ZERO
 var _camera_collision_last_distance := -1.0
 var _camera_collision_cache_valid := false
+var _camera_collision_query_count := 0
 
 
 func configure(target_player: PlayerController) -> void:
@@ -261,6 +262,7 @@ func _resolve_obstructed_camera_position(
     )
 
     if should_refresh:
+        _camera_collision_query_count += 1
         var start_position := target + direction * CAMERA_COLLISION_START_DISTANCE
         var motion := direction * (camera_distance - CAMERA_COLLISION_START_DISTANCE)
         _camera_collision_query.transform = Transform3D(Basis.IDENTITY, start_position)

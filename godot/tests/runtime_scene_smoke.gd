@@ -319,11 +319,32 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     camera_rig.set("_camera_collision_check_remaining", 0.0)
     var forward_transition := await _measure_camera_transition_steps(camera_rig, 90)
 
+    # A stationary camera path should reuse the latest sweep result for the
+    # 50 ms interval instead of issuing a physics query on every render frame.
+    var fixed_query_target := target_player.global_position + Vector3(0.0, 0.8, 0.0)
+    var fixed_query_destination := camera_rig.camera.global_position
+    camera_rig.set("_camera_collision_cache_valid", false)
+    camera_rig.set("_camera_collision_check_remaining", 0.0)
+    var query_count_before := int(camera_rig.get("_camera_collision_query_count"))
+    for _query_frame in range(60):
+        camera_rig.call(
+            "_resolve_obstructed_camera_position",
+            fixed_query_target,
+            fixed_query_destination,
+            1.0 / 60.0
+        )
+        await process_frame
+    var queries_for_sixty_frames := (
+        int(camera_rig.get("_camera_collision_query_count")) - query_count_before
+    )
+    var query_throttle_is_effective := queries_for_sixty_frames >= 1 and queries_for_sixty_frames <= 22
+
     var direction_motion_is_smooth := (
         float(backward_transition["maximum_position_step"]) <= 0.45
         and float(forward_transition["maximum_position_step"]) <= 0.45
         and float(backward_transition["maximum_rotation_step_degrees"]) <= 3.0
         and float(forward_transition["maximum_rotation_step_degrees"]) <= 3.0
+        and query_throttle_is_effective
     )
 
     # Put a wall between the target and desired camera position. Retraction
@@ -383,6 +404,15 @@ func _verify_camera_direction_transition_stability(world: Node3D) -> bool:
     target_player.set_physics_process(saved_player_physics)
     world.set_process(saved_world_processing)
 
+    print("CAMERA_TRANSITION_STABILITY_REPORT backward_step=%.3f forward_step=%.3f backward_rotation_deg=%.3f forward_rotation_deg=%.3f blocked_step=%.3f recovery_step=%.3f fixed_path_queries_60_frames=%d" % [
+        float(backward_transition["maximum_position_step"]),
+        float(forward_transition["maximum_position_step"]),
+        float(backward_transition["maximum_rotation_step_degrees"]),
+        float(forward_transition["maximum_rotation_step_degrees"]),
+        float(blocked_transition["maximum_position_step"]),
+        float(restored_transition["maximum_position_step"]),
+        queries_for_sixty_frames
+    ])
     return direction_motion_is_smooth and collision_motion_is_smooth and recovery_motion_is_smooth
 
 

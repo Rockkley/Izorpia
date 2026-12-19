@@ -419,6 +419,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         player_sprite_state = {
             "shaded": player.sprite.shaded,
             "cast_shadow": player.sprite.cast_shadow,
+            "double_sided": player.sprite.double_sided,
             "layers": player.sprite.layers,
             "modulate": str(player.sprite.modulate)
         }
@@ -487,6 +488,11 @@ func get_diagnostics_snapshot() -> Dictionary:
         "sun_rotation": str(sun.rotation_degrees) if is_instance_valid(sun) else "n/a",
         "sun_shadows": sun.shadow_enabled if is_instance_valid(sun) else false,
         "sun_shadow_distance": sun.directional_shadow_max_distance if is_instance_valid(sun) else -1.0,
+        "sun_shadow_mode": sun.directional_shadow_mode if is_instance_valid(sun) else -1,
+        "sun_shadow_fade_start": sun.directional_shadow_fade_start if is_instance_valid(sun) else -1.0,
+        "sun_shadow_split_1": sun.directional_shadow_split_1 if is_instance_valid(sun) else -1.0,
+        "sun_shadow_caster_mask": sun.shadow_caster_mask if is_instance_valid(sun) else 0,
+        "sun_light_cull_mask": sun.light_cull_mask if is_instance_valid(sun) else 0,
         "fog_enabled": world_environment.fog_enabled if is_instance_valid(world_environment) else false,
         "distant_city_buildings": distant_city_building_count,
         "distant_skyline_radius": distant_skyline_radius,
@@ -871,18 +877,20 @@ void sky() {
 
     sun = DirectionalLight3D.new()
     sun.name = "Sun"
-    # The sun lights geometry but does not invalidate the slowly changing sky.
+    # One sun lights both world geometry (layer 1) and the player billboard
+    # (layer 1 + character fill layer 2). Keep its caster mask explicit too.
     sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
     sun.shadow_enabled = true
-    # Player sprite uses render layer 2 and receives the sun as well as ambient fill.
     sun.light_cull_mask = 3
-    # Restore the pre-fog directional shadow setup from the original scene.
-    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-    # Keep the shadow camera focused around the playable view. The previous
-    # 48-unit range spread the mobile shadow map too thinly across the town.
-    sun.directional_shadow_max_distance = 28.0
-    sun.directional_shadow_fade_start = 0.72
-    sun.shadow_blur = 0.45
+    sun.shadow_caster_mask = 3
+    # Two cascades preserve detail around the player while extending building
+    # shadows far beyond the previous 28 m orthogonal shadow map.
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+    sun.directional_shadow_max_distance = 64.0
+    sun.directional_shadow_split_1 = 0.28
+    sun.directional_shadow_fade_start = 0.88
+    sun.directional_shadow_blend_splits = false
+    sun.shadow_blur = 0.35
     sun.light_angular_distance = 0.45
     sun.shadow_bias = 0.035
     sun.shadow_normal_bias = 0.42

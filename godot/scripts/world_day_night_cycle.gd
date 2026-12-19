@@ -77,6 +77,7 @@ func configure(
         _lamp_glow_materials.append(lamp_glow_material)
     _streetlamp_pool_material = streetlamp_pool_material
     _traffic_signal_groups = traffic_signal_groups
+    _configure_player_shadow_receiver()
     _create_lamp_bulb_glow_batch()
     clock_hours = fposmod(initial_time_hours, 24.0)
     update_sun_shadow_transform()
@@ -527,6 +528,7 @@ func update_visual_state(delta: float) -> void:
     if is_instance_valid(_panorama):
         _panorama.set_day_night(twilight, night)
     _player.set_world_illumination(daylight)
+    _configure_player_shadow_receiver()
 
     var day_top := Color("#466d8b")
     var dusk_top := Color("#263553")
@@ -607,6 +609,17 @@ func update_visual_state(delta: float) -> void:
     _update_traffic_signals(delta, night)
     _update_player_local_light()
     _update_local_light_shadows()
+
+
+func _configure_player_shadow_receiver() -> void:
+    if _player == null or not is_instance_valid(_player.sprite):
+        return
+    # The camera-facing alpha-cut billboard must remain lit by the world sun,
+    # receive its directional shadows, and keep a two-sided silhouette.
+    _player.sprite.shaded = true
+    _player.sprite.double_sided = true
+    _player.sprite.layers = _player.sprite.layers | 1
+    _player.sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 
 
 func _update_player_local_light() -> void:

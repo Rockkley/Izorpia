@@ -12,6 +12,7 @@ const BuildingFactoryScript = preload("res://scripts/building_factory.gd")
 const VegetationBuilderScript = preload("res://scripts/vegetation_builder.gd")
 const StreetFurnitureBuilderScript = preload("res://scripts/street_furniture_builder.gd")
 const StreetLightingBuilderScript = preload("res://scripts/street_lighting_builder.gd")
+const GRAPHICS_SETTINGS_PATH := "user://izorpia_settings.cfg"
 const CITY_LIMIT := 148.0
 const DEFAULT_VISIBILITY_DISTANCE := 160.0
 const MIN_VISIBILITY_DISTANCE := 80.0
@@ -79,6 +80,7 @@ var world_time: float:
         if is_instance_valid(day_night_cycle):
             day_night_cycle.set_time_hours(_initial_world_time)
 var flashlight_on := false
+var shadows_enabled := true
 var daylight_level: float:
     get:
         return day_night_cycle.daylight_level if is_instance_valid(day_night_cycle) else 1.0
@@ -154,8 +156,39 @@ var loading_hud: CanvasLayer
 var _world_initialized := false
 var _load_started_usec := 0
 
+func _load_graphics_settings() -> void:
+    var config := ConfigFile.new()
+    var load_error: Error = config.load(GRAPHICS_SETTINGS_PATH)
+    if load_error == OK:
+        shadows_enabled = bool(config.get_value("graphics", "shadows_enabled", true))
+    elif load_error != ERR_FILE_NOT_FOUND:
+        push_warning("Could not load graphics settings (error %d)." % load_error)
+
+
+func _save_graphics_settings() -> void:
+    var config := ConfigFile.new()
+    var load_error: Error = config.load(GRAPHICS_SETTINGS_PATH)
+    if load_error != OK and load_error != ERR_FILE_NOT_FOUND:
+        push_warning("Could not read existing graphics settings before saving (error %d)." % load_error)
+        return
+    config.set_value("graphics", "shadows_enabled", shadows_enabled)
+    var save_error: Error = config.save(GRAPHICS_SETTINGS_PATH)
+    if save_error != OK:
+        push_warning("Could not save graphics settings (error %d)." % save_error)
+
+
+func set_shadows_enabled(enabled: bool) -> void:
+    shadows_enabled = enabled
+    if is_instance_valid(day_night_cycle):
+        day_night_cycle.set_shadows_enabled(enabled)
+    elif is_instance_valid(sun):
+        sun.shadow_enabled = enabled
+    _save_graphics_settings()
+
+
 func _ready() -> void:
     _load_started_usec = Time.get_ticks_usec()
+    _load_graphics_settings()
     diagnostics_logger = (load("res://scripts/diagnostics.gd") as Script).new()
     diagnostics_logger.name = "DiagnosticsLogger"
     add_child(diagnostics_logger)
@@ -282,6 +315,7 @@ func _ready() -> void:
         _initial_world_time
     )
     day_night_cycle.set_camera(camera)
+    day_night_cycle.set_shadows_enabled(shadows_enabled)
 
     # (0, 0) is occupied by the church's solid hall collision. Start in the
     # center of the open road junction at (18, 1.15, 18).
@@ -453,6 +487,7 @@ func get_diagnostics_snapshot() -> Dictionary:
         "character_fill": character_fill,
         "player_sprite": player_sprite_state,
         "sun_shadow_enabled": sun_shadow_enabled,
+        "shadows_enabled": shadows_enabled,
         "active_accent_lights": active_accents,
         "total_lamps": day_night_cycle.get_loaded_lamp_count() if is_instance_valid(day_night_cycle) else 0,
         "lamp_bulbs": lamp_bulb_count, "lamp_local_light_budget": WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET,
@@ -880,7 +915,7 @@ void sky() {
     # One sun lights both world geometry (layer 1) and the player billboard
     # (layer 1 + character fill layer 2). Keep its caster mask explicit too.
     sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-    sun.shadow_enabled = true
+    sun.shadow_enabled = shadows_enabled
     sun.light_cull_mask = 3
     sun.shadow_caster_mask = 3
     # Two cascades preserve detail around the player while extending building

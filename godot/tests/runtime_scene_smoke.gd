@@ -567,6 +567,130 @@ func _verify_directional_shadow_receiver(world: Node3D) -> bool:
     )
 
 
+func _verify_shadow_toggle_and_persistence(world: Node3D) -> bool:
+    var sun := world.get("sun") as DirectionalLight3D
+    var player := world.get_node_or_null("Player") as PlayerController
+    var cycle := world.get("day_night_cycle") as WorldDayNightCycle
+    var hud := world.get_node_or_null("HUD") as CanvasLayer
+    if sun == null or player == null or cycle == null or hud == null or player.sprite == null:
+        return false
+    var shadow_button := hud.find_child("ToggleWorldShadows", true, false) as Button
+    if shadow_button == null:
+        return false
+
+    var original_state := bool(world.get("shadows_enabled"))
+    if original_state:
+        shadow_button.emit_signal("pressed")
+    else:
+        world.call("set_shadows_enabled", false)
+    cycle.update_visual_state(0.0)
+    var disabled_world_state := (
+        not sun.shadow_enabled
+        and player.sprite.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    )
+    var disabled_ui_state := shadow_button.text == "ТЕНИ ВЫКЛ"
+    var existing_batches_disabled := true
+    for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch := batch_value as GeometryInstance3D
+        if batch != null and batch.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+            existing_batches_disabled = false
+            break
+
+    var late_batch := MeshInstance3D.new()
+    late_batch.name = "ShadowToggleLateBatchProbe"
+    late_batch.mesh = BoxMesh.new()
+    late_batch.add_to_group("static_merged_batch")
+    late_batch.set_meta("static_shadow_batch", true)
+    world.add_child(late_batch)
+    var streamed_batch_disabled := late_batch.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+    var overlay_batch := MeshInstance3D.new()
+    overlay_batch.name = "ShadowToggleOverlayProbe"
+    overlay_batch.mesh = BoxMesh.new()
+    overlay_batch.add_to_group("static_merged_batch")
+    overlay_batch.add_to_group("surface_road_marking")
+    overlay_batch.set_meta("static_shadow_batch", true)
+    world.add_child(overlay_batch)
+    var flat_overlay_stays_unshadowed := overlay_batch.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+    var disabled_config := ConfigFile.new()
+    var disabled_persisted := (
+        disabled_config.load("user://izorpia_settings.cfg") == OK
+        and not bool(disabled_config.get_value("graphics", "shadows_enabled", true))
+    )
+    var local_maps_remain_disabled := (
+        cycle.get_active_shadowed_local_light_count() == 0
+        and not player.flashlight.shadow_enabled
+    )
+
+    shadow_button.emit_signal("pressed")
+    var enabled_ui_state := shadow_button.text == "ТЕНИ ВКЛ"
+    var enabled_across_day_night := true
+    for test_hour in [0.0, 12.0, 18.0]:
+        cycle.set_time_hours(test_hour)
+        cycle.update_visual_state(0.0)
+        if not sun.shadow_enabled:
+            enabled_across_day_night = false
+            break
+    var player_caster_enabled := player.sprite.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    var allowed_batches_enabled := true
+    var all_flat_overlays_disabled := true
+    for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch := batch_value as GeometryInstance3D
+        if batch == null:
+            continue
+        var flat_overlay := (
+            batch.is_in_group("surface_road_marking")
+            or batch.is_in_group("surface_crosswalk")
+            or bool(batch.get_meta("flat_paint_overlay", false))
+        )
+        var allowed := bool(batch.get_meta("static_shadow_batch", not flat_overlay)) and not flat_overlay
+        if allowed and batch.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+            allowed_batches_enabled = false
+        if flat_overlay and batch.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+            all_flat_overlays_disabled = false
+    var late_batch_enabled := late_batch.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    var overlay_probe_still_disabled := overlay_batch.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var enabled_config := ConfigFile.new()
+    var enabled_persisted := (
+        enabled_config.load("user://izorpia_settings.cfg") == OK
+        and bool(enabled_config.get_value("graphics", "shadows_enabled", false))
+    )
+    var local_maps_still_disabled := (
+        cycle.get_active_shadowed_local_light_count() == 0
+        and not player.flashlight.shadow_enabled
+    )
+
+    if not original_state:
+        shadow_button.emit_signal("pressed")
+    cycle.update_visual_state(0.0)
+    var restored_ui_state := shadow_button.text == ("ТЕНИ ВКЛ" if original_state else "ТЕНИ ВЫКЛ")
+    var restored_setting := bool(world.get("shadows_enabled")) == original_state
+    late_batch.free()
+    overlay_batch.free()
+
+    return (
+        disabled_world_state
+        and disabled_ui_state
+        and enabled_ui_state
+        and existing_batches_disabled
+        and streamed_batch_disabled
+        and flat_overlay_stays_unshadowed
+        and disabled_persisted
+        and local_maps_remain_disabled
+        and enabled_across_day_night
+        and player_caster_enabled
+        and allowed_batches_enabled
+        and all_flat_overlays_disabled
+        and late_batch_enabled
+        and overlay_probe_still_disabled
+        and enabled_persisted
+        and local_maps_still_disabled
+        and restored_ui_state
+        and restored_setting
+    )
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -625,6 +749,10 @@ func _run() -> void:
 
     if not _verify_directional_shadow_receiver(world):
         push_error("Directional shadows must reach the player billboard and remain enabled through the day/night cycle.")
+        quit(1)
+        return
+    if not _verify_shadow_toggle_and_persistence(world):
+        push_error("The world shadow toggle must persist, update existing and streamed casters, preserve flat-overlay exclusions, and leave local mobile shadow maps disabled.")
         quit(1)
         return
 

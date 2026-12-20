@@ -24,6 +24,7 @@ const LAMP_LOCAL_LIGHT_BUDGET := MOBILE_MAX_OMNI_LIGHTS_PER_MESH - TRAFFIC_SIGNA
 
 var clock_hours := 9.0
 var daylight_level := 1.0
+var _shadows_enabled := true
 
 var _player: PlayerController
 var _sun: DirectionalLight3D
@@ -77,7 +78,11 @@ func configure(
         _lamp_glow_materials.append(lamp_glow_material)
     _streetlamp_pool_material = streetlamp_pool_material
     _traffic_signal_groups = traffic_signal_groups
+    var scene_tree := get_tree()
+    if not scene_tree.node_added.is_connected(_on_world_node_added):
+        scene_tree.node_added.connect(_on_world_node_added)
     _configure_player_shadow_receiver()
+    _apply_static_geometry_shadow_state()
     _create_lamp_bulb_glow_batch()
     clock_hours = fposmod(initial_time_hours, 24.0)
     update_sun_shadow_transform()
@@ -492,9 +497,53 @@ func advance_game_seconds(game_seconds: float) -> void:
     update_visual_state(1.0)
 
 
+func set_shadows_enabled(enabled: bool) -> void:
+    _shadows_enabled = enabled
+    if is_instance_valid(_sun):
+        _sun.shadow_enabled = enabled
+    _configure_player_shadow_receiver()
+    _apply_static_geometry_shadow_state()
+    # Local Omni/Spot maps intentionally remain disabled on Mobile in both
+    # states. The setting controls only the shared directional world shadows.
+    _update_local_light_shadows()
+
+
+func _apply_static_batch_shadow_state(batch: GeometryInstance3D) -> void:
+    if not is_instance_valid(batch):
+        return
+    var flat_overlay := (
+        batch.is_in_group("surface_road_marking")
+        or batch.is_in_group("surface_crosswalk")
+        or bool(batch.get_meta("flat_paint_overlay", false))
+    )
+    var shadow_allowed := bool(batch.get_meta("static_shadow_batch", not flat_overlay))
+    if flat_overlay:
+        shadow_allowed = false
+    batch.cast_shadow = (
+        GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        if _shadows_enabled and shadow_allowed
+        else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    )
+
+
+func _apply_static_geometry_shadow_state() -> void:
+    for value in get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch := value as GeometryInstance3D
+        if batch != null:
+            _apply_static_batch_shadow_state(batch)
+
+
+func _on_world_node_added(node: Node) -> void:
+    var batch := node as GeometryInstance3D
+    if batch == null or not batch.is_in_group("static_merged_batch"):
+        return
+    _apply_static_batch_shadow_state(batch)
+
+
 func update_sun_shadow_transform() -> void:
     if _sun == null:
         return
+    _sun.shadow_enabled = _shadows_enabled
     var angle := (clock_hours - 6.0) / 24.0 * TAU
     var elevation := sin(angle)
     # Reuse the one directional shadow map as moonlight after sunset. Point
@@ -566,7 +615,7 @@ func update_visual_state(delta: float) -> void:
     # geometry and the real alpha-cut player sprite retain coherent shadows.
     # Local lights continue to use no shadow maps, preserving the mobile budget.
     _sun.light_energy = lerpf(0.14, 1.35, daylight)
-    _sun.shadow_enabled = true
+    _sun.shadow_enabled = _shadows_enabled
 
     _update_local_lights()
 
@@ -619,7 +668,11 @@ func _configure_player_shadow_receiver() -> void:
     _player.sprite.shaded = true
     _player.sprite.double_sided = true
     _player.sprite.layers = _player.sprite.layers | 1
-    _player.sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    _player.sprite.cast_shadow = (
+        GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        if _shadows_enabled
+        else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    )
 
 
 func _update_player_local_light() -> void:

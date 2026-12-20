@@ -40,6 +40,7 @@ var sprint_previous_run_state := false
 var base_run_speed := 4.25
 var map_button: Button
 var map_overlay: Control
+var shadows_button: Button
 
 func setup(target_player: PlayerController, target_world: WorldController) -> void:
     player = target_player
@@ -164,6 +165,7 @@ func _build_ui() -> void:
     _build_diagnostics_button()
     _build_time_advance_button()
     _build_map_button()
+    _build_shadows_button()
     _build_camera_settings_button()
     _build_camera_pitch_control()
     root.resized.connect(_layout_controls)
@@ -218,6 +220,10 @@ func _input(event: InputEvent) -> void:
                 return
             if _button_hit(camera_settings_button, touch.position):
                 _toggle_camera_settings()
+                get_viewport().set_input_as_handled()
+                return
+            if _button_hit(shadows_button, touch.position):
+                _toggle_world_shadows()
                 get_viewport().set_input_as_handled()
                 return
 
@@ -403,6 +409,23 @@ func _build_camera_settings_button() -> void:
 func _build_map_button() -> void:
     map_button = _make_utility_button("OpenAreaMap", "КАРТА РАЙОНА", 126.0)
     map_button.pressed.connect(_toggle_map_overlay)
+
+
+func _build_shadows_button() -> void:
+    shadows_button = _make_utility_button(
+        "ToggleWorldShadows",
+        "ТЕНИ ВКЛ" if world.shadows_enabled else "ТЕНИ ВЫКЛ",
+        126.0
+    )
+    shadows_button.pressed.connect(_toggle_world_shadows)
+
+
+func _toggle_world_shadows() -> void:
+    if world == null:
+        return
+    world.set_shadows_enabled(not world.shadows_enabled)
+    if shadows_button != null:
+        shadows_button.text = "ТЕНИ ВКЛ" if world.shadows_enabled else "ТЕНИ ВЫКЛ"
 
 
 func _on_time_advance_pressed() -> void:
@@ -807,6 +830,10 @@ func _layout_controls() -> void:
         map_button.position = Vector2(w - margin - 126.0,
             margin + light_diameter + 45.0)
         map_button.size = Vector2(126.0, 32.0)
+    if shadows_button != null:
+        shadows_button.position = Vector2(w - margin - 126.0,
+            margin + light_diameter + 82.0)
+        shadows_button.size = Vector2(126.0, 32.0)
 
     if pitch_panel != null:
         var panel_width: float = minf(360.0, maxf(250.0, w - margin * 2.0))

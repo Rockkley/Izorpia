@@ -719,6 +719,7 @@ func _verify_camera_independent_character_fill(
     target_position.x = lamp_position.x
     target_position.z = lamp_position.z
     player.global_position = target_position
+    var original_camera_offset := saved_camera_transform.origin - player.sprite.global_position
     cycle.set_time_hours(0.0)
     cycle.update_visual_state(0.0)
 
@@ -729,9 +730,9 @@ func _verify_camera_independent_character_fill(
     var stable := initial_mode == "player" and baseline_energy > 0.015
     for index in range(8):
         var yaw := TAU * float(index) / 8.0
-        var camera_rotation := camera.global_rotation
-        camera_rotation.y = yaw
-        camera.global_rotation = camera_rotation
+        var orbit_offset := original_camera_offset.rotated(Vector3.UP, yaw)
+        camera.global_position = player.sprite.global_position + orbit_offset
+        camera.look_at(player.sprite.global_position, Vector3.UP)
         cycle.call("_update_local_lights")
         cycle.call("_update_player_local_light")
         var expected_position := (

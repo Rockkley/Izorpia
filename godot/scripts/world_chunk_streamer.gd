@@ -16,8 +16,8 @@ const PREFETCH_DISTANCE := CHUNK_SIZE * 1.5
 const PREFETCH_HALF_WIDTH := CHUNK_SIZE * 0.85
 const NEAR_LOD_DISTANCE := 48.0
 const MID_LOD_DISTANCE := 112.0
-const MID_LOD_BIAS := 1.35
-const FAR_LOD_BIAS := 1.8
+const MID_LOD_BIAS := 0.8
+const FAR_LOD_BIAS := 0.55
 const MAX_PENDING_CACHE_LOADS := 2
 const MAX_RESIDENT_CHUNKS := 16
 const GENERATION_FAILURE_RETRY_DELAY_MSEC := 1500
@@ -946,6 +946,7 @@ func _should_load_chunk(record: Dictionary, already_loaded: bool) -> bool:
 
 
 static func _chunk_lod_bias_for_distance(distance: float) -> float:
+    # GeometryInstance3D values below 1.0 trigger lower-detail meshes sooner.
     if distance <= NEAR_LOD_DISTANCE:
         return 1.0
     if distance <= MID_LOD_DISTANCE:

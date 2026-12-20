@@ -76,8 +76,8 @@ func _verify_streaming_scheduling_policy() -> bool:
     )
     var lod_is_distance_tiered := (
         is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(24.0), 1.0)
-        and is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(80.0), 1.35)
-        and is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(140.0), 1.8)
+        and is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(80.0), 0.8)
+        and is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(140.0), 0.55)
     )
     var streaming_budget_is_bounded := (
         WorldChunkStreamer.MAX_LOADS_PER_UPDATE == 2

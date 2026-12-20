@@ -523,16 +523,28 @@ func _merge_static_group(
     batch.set_meta("house_geometry_preserved", has_house_geometry)
     batch.set_meta("house_lod_safe", has_house_lod_safe_geometry)
     batch.position = origin
-    batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    # Flat road paint is a visual overlay, not a volumetric occluder. Its
+    # shadow silhouettes create duplicate dark stripes on the asphalt.
+    var flat_paint_overlay := (
+        merged_source_groups.has("surface_road_marking")
+        or merged_source_groups.has("surface_crosswalk")
+    )
+    batch.cast_shadow = (
+        GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        if flat_paint_overlay
+        else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    )
     batch.visibility_range_end = 0.0
     batch.visibility_range_end_margin = 0.0
     batch.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
     batch.lod_bias = 1.25
-    batch.set_meta("static_shadow_batch", true)
+    batch.set_meta("static_shadow_batch", not flat_paint_overlay)
+    batch.set_meta("flat_paint_overlay", flat_paint_overlay)
     var batch_parent := target_parent if is_instance_valid(target_parent) else self
     batch_parent.add_child(batch)
     static_batch_count += 1
-    static_shadow_batch_count += 1
+    if not flat_paint_overlay:
+        static_shadow_batch_count += 1
 
 
 func release_temporary_resources() -> void:

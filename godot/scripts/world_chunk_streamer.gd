@@ -6,10 +6,18 @@ const CHUNK_SIZE := 72.0
 const ALWAYS_KEEP_RADIUS := 24.0
 const UNLOAD_HYSTERESIS_RADIUS := 14.0
 const UPDATE_INTERVAL := 0.25
-const MAX_FRAME_DELTA_TO_START_STREAMING := 0.07
-const MIN_FPS_TO_START_STREAMING := 14.0
+const MAX_FRAME_DELTA_TO_START_STREAMING := 0.18
+const MIN_FPS_TO_START_STREAMING := 7.0
+const LOW_FPS_STREAM_BUDGET_THRESHOLD := 18.0
 const MAX_FRAME_BUDGET_DEFERRAL_USEC := 1000000
 const MAX_PENDING_GENERATION_CELLS := 3
+const MIN_PREFETCH_SPEED := 2.0
+const PREFETCH_DISTANCE := CHUNK_SIZE * 1.5
+const PREFETCH_HALF_WIDTH := CHUNK_SIZE * 0.85
+const NEAR_LOD_DISTANCE := 48.0
+const MID_LOD_DISTANCE := 112.0
+const MID_LOD_BIAS := 1.35
+const FAR_LOD_BIAS := 1.8
 const MAX_PENDING_CACHE_LOADS := 2
 const MAX_RESIDENT_CHUNKS := 16
 const GENERATION_FAILURE_RETRY_DELAY_MSEC := 1500
@@ -92,25 +100,53 @@ func set_visibility_distance(value: float) -> void:
 func get_stream_load_budget(startup: bool = false) -> int:
     if _force_full_load:
         return 100000
-    return INITIAL_LOADS_PER_UPDATE if startup else MAX_LOADS_PER_UPDATE
+    var current_fps := float(Performance.get_monitor(Performance.TIME_FPS))
+    return _stream_load_budget_for_fps(current_fps, startup)
+
+
+static func _stream_load_budget_for_fps(current_fps: float, startup: bool = false) -> int:
+    if startup:
+        return INITIAL_LOADS_PER_UPDATE
+    if current_fps > 0.0 and current_fps < LOW_FPS_STREAM_BUDGET_THRESHOLD:
+        return 1
+    return MAX_LOADS_PER_UPDATE
 
 
 static func _should_defer_streaming_work(frame_delta: float, current_fps: float, force_full_load: bool) -> bool:
     if force_full_load:
         return false
+    # Throttle low-FPS devices instead of starving the stream. At 8–13 FPS
+    # only one cell is admitted per update; work is deferred only on critical
+    # frames where starting another generation would compound a hard stall.
     return (
         frame_delta >= MAX_FRAME_DELTA_TO_START_STREAMING
         or (current_fps > 0.0 and current_fps < MIN_FPS_TO_START_STREAMING)
     )
 
 
-static func _chunk_selection_priority(distance: float, camera_visible: bool) -> int:
-    # Reserve the closest player-safety cells first, then fill the remaining
-    # budget with cells actually visible to the camera. Hysteresis-only cells
-    # are retained only when capacity remains.
+static func _chunk_selection_priority(distance: float, camera_visible: bool, prefetch_ahead: bool = false) -> int:
     if distance <= ALWAYS_KEEP_RADIUS:
         return 0
-    return 1 if camera_visible else 2
+    if camera_visible:
+        return 1
+    return 2 if prefetch_ahead else 3
+
+
+static func _is_inside_forward_prefetch_corridor(
+    chunk_bounds: AABB,
+    player_position: Vector3,
+    player_velocity: Vector3
+) -> bool:
+    var horizontal_velocity := Vector2(player_velocity.x, player_velocity.z)
+    if horizontal_velocity.length() < MIN_PREFETCH_SPEED:
+        return false
+    var direction := horizontal_velocity.normalized()
+    var center := chunk_bounds.get_center()
+    var displacement := Vector2(center.x - player_position.x, center.z - player_position.z)
+    var forward_distance := displacement.dot(direction)
+    if forward_distance <= 0.0 or forward_distance > PREFETCH_DISTANCE:
+        return false
+    return absf(direction.cross(displacement)) <= PREFETCH_HALF_WIDTH
 
 
 static func _sort_chunk_candidates(candidates: Array[Dictionary]) -> void:
@@ -216,6 +252,17 @@ func _is_chunk_generation_retry_suppressed(record: Dictionary) -> bool:
     return int(record.get("generation_retry_after_msec", 0)) > Time.get_ticks_msec()
 
 
+func _chunk_is_in_prefetch_corridor(record: Dictionary) -> bool:
+    if not is_instance_valid(player) or not (player is CharacterBody3D):
+        return false
+    var bounds: AABB = record.get("content_bounds", record.get("bounds", AABB()))
+    return _is_inside_forward_prefetch_corridor(
+        bounds,
+        player.global_position,
+        (player as CharacterBody3D).velocity
+    )
+
+
 func _get_selected_chunk_keys() -> Dictionary:
     var candidates: Array[Dictionary] = []
     for key_value in _chunks.keys():
@@ -229,7 +276,11 @@ func _get_selected_chunk_keys() -> Dictionary:
             candidates.append({
                 "key": key,
                 "distance": distance,
-                "priority": _chunk_selection_priority(distance, _chunk_intersects_camera(record))
+                "priority": _chunk_selection_priority(
+                    distance,
+                    _chunk_intersects_camera(record),
+                    _chunk_is_in_prefetch_corridor(record)
+                )
             })
     _sort_chunk_candidates(candidates)
     var selected: Dictionary = {}
@@ -773,6 +824,7 @@ func _process_generation_queue() -> void:
         total_merged_batch_count += root.get_tree().get_nodes_in_group("static_merged_batch").filter(
             func(node: Node) -> bool: return root.is_ancestor_of(node)
         ).size()
+        _apply_chunk_lod(root, _chunk_distance_to_player(record))
         if is_instance_valid(day_night_cycle):
             day_night_cycle.register_streamed_root(root)
         _apply_weather_to_root(root)
@@ -890,7 +942,34 @@ func _should_load_chunk(record: Dictionary, already_loaded: bool) -> bool:
         return true
     if distance <= ALWAYS_KEEP_RADIUS:
         return true
-    return _chunk_intersects_camera(record)
+    return _chunk_intersects_camera(record) or _chunk_is_in_prefetch_corridor(record)
+
+
+static func _chunk_lod_bias_for_distance(distance: float) -> float:
+    if distance <= NEAR_LOD_DISTANCE:
+        return 1.0
+    if distance <= MID_LOD_DISTANCE:
+        return MID_LOD_BIAS
+    return FAR_LOD_BIAS
+
+
+func _apply_chunk_lod(root: Node3D, distance: float) -> void:
+    if not is_instance_valid(root):
+        return
+    var target_bias := _chunk_lod_bias_for_distance(distance)
+    if root.has_meta("_stream_lod_bias") and is_equal_approx(
+        float(root.get_meta("_stream_lod_bias")), target_bias
+    ):
+        return
+    var pending: Array[Node] = [root]
+    while not pending.is_empty():
+        var node := pending.pop_back()
+        var geometry := node as GeometryInstance3D
+        if geometry != null:
+            geometry.lod_bias = target_bias
+        for child in node.get_children():
+            pending.append(child)
+    root.set_meta("_stream_lod_bias", target_bias)
 
 
 func _load_chunk(key: String, record: Dictionary) -> bool:
@@ -914,6 +993,7 @@ func _load_chunk(key: String, record: Dictionary) -> bool:
     persistent_cache_hit_count += 1
     _restore_chunk_runtime_links(root)
     add_child(root)
+    _apply_chunk_lod(root, _chunk_distance_to_player(record))
     record["loaded_root"] = root
     _chunks[key] = record
     if is_instance_valid(day_night_cycle):
@@ -996,6 +1076,7 @@ func _load_cached_chunk(
     persistent_cache_hit_count += 1
     _restore_chunk_runtime_links(root)
     add_child(root)
+    _apply_chunk_lod(root, _chunk_distance_to_player(record))
     record["loaded_root"] = root
     _chunks[key] = record
     if is_instance_valid(day_night_cycle):
@@ -1058,7 +1139,11 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
                 "key": key,
                 "record": record,
                 "distance": distance,
-                "priority": _chunk_selection_priority(distance, _chunk_intersects_camera(record))
+                "priority": _chunk_selection_priority(
+                    distance,
+                    _chunk_intersects_camera(record),
+                    _chunk_is_in_prefetch_corridor(record)
+                )
             })
         elif loaded:
             _unload_chunk(key, record)
@@ -1080,6 +1165,7 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
             continue
         selected_count += 1
         if loaded:
+            _apply_chunk_lod(root, float(candidate["distance"]))
             continue
         # A failed cell remains eligible, but must not be retried from the
         # immediate refresh inside the queue processor. Leave room for other

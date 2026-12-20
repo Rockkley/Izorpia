@@ -964,7 +964,7 @@ func _apply_chunk_lod(root: Node3D, distance: float) -> void:
         return
     var pending: Array[Node] = [root]
     while not pending.is_empty():
-        var node := pending.pop_back()
+        var node: Node = pending.pop_back() as Node
         var geometry := node as GeometryInstance3D
         if geometry != null:
             geometry.lod_bias = target_bias
@@ -1158,7 +1158,8 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
     for candidate in desired_chunks:
         var key := String(candidate["key"])
         var record: Dictionary = _chunks.get(key, candidate["record"])
-        var loaded := is_instance_valid(record.get("loaded_root") as Node3D)
+        var loaded_root := record.get("loaded_root") as Node3D
+        var loaded := is_instance_valid(loaded_root)
 
         if selected_count >= resident_limit:
             if loaded:
@@ -1166,7 +1167,7 @@ func _refresh_chunks(initial: bool, startup_budget: bool = false) -> void:
             continue
         selected_count += 1
         if loaded:
-            _apply_chunk_lod(root, float(candidate["distance"]))
+            _apply_chunk_lod(loaded_root, float(candidate["distance"]))
             continue
         # A failed cell remains eligible, but must not be retried from the
         # immediate refresh inside the queue processor. Leave room for other

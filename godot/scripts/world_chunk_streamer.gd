@@ -967,7 +967,19 @@ func _apply_chunk_lod(root: Node3D, distance: float) -> void:
         var node: Node = pending.pop_back() as Node
         var geometry := node as GeometryInstance3D
         if geometry != null:
-            geometry.lod_bias = target_bias
+            # Static merged batches carry an explicit 1.25 bias so tiny facade,
+            # roof and level details survive longer distances. Keep that
+            # authored policy; only lower-detail eligible geometry is distance
+            # adjusted by the chunk streamer.
+            var original_bias := float(
+                geometry.get_meta("_stream_base_lod_bias", geometry.lod_bias)
+            )
+            if not geometry.has_meta("_stream_base_lod_bias"):
+                geometry.set_meta("_stream_base_lod_bias", original_bias)
+            if geometry.is_in_group("static_merged_batch") or original_bias >= 1.20:
+                geometry.lod_bias = original_bias
+            else:
+                geometry.lod_bias = minf(original_bias, target_bias)
         for child in node.get_children():
             pending.append(child)
     root.set_meta("_stream_lod_bias", target_bias)

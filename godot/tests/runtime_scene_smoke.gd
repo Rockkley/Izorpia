@@ -85,6 +85,22 @@ func _verify_streaming_scheduling_policy() -> bool:
         and WorldChunkStreamer.MAX_PENDING_CACHE_LOADS == 2
         and WorldChunkStreamer.UPDATE_INTERVAL <= 0.25
     )
+    var lod_probe_streamer := WorldChunkStreamer.new()
+    var lod_probe_root := Node3D.new()
+    var protected_batch := MeshInstance3D.new()
+    protected_batch.mesh = BoxMesh.new()
+    protected_batch.add_to_group("static_merged_batch")
+    protected_batch.lod_bias = 1.25
+    lod_probe_root.add_child(protected_batch)
+    var eligible_geometry := MeshInstance3D.new()
+    eligible_geometry.mesh = BoxMesh.new()
+    eligible_geometry.lod_bias = 1.0
+    lod_probe_root.add_child(eligible_geometry)
+    lod_probe_streamer.call("_apply_chunk_lod", lod_probe_root, 140.0)
+    var authored_batch_bias_is_preserved := is_equal_approx(protected_batch.lod_bias, 1.25)
+    var eligible_geometry_uses_distance_lod := is_equal_approx(eligible_geometry.lod_bias, 0.55)
+    lod_probe_streamer.free()
+    lod_probe_root.free()
     return (
         ordered == ["player_safety", "visible_cell", "prefetch_ahead", "behind_player"]
         and twenty_fps_is_allowed
@@ -96,6 +112,8 @@ func _verify_streaming_scheduling_policy() -> bool:
         and lateral_cell_is_not_prefetched
         and stationary_player_does_not_prefetch
         and lod_is_distance_tiered
+        and authored_batch_bias_is_preserved
+        and eligible_geometry_uses_distance_lod
         and streaming_budget_is_bounded
         and not StaticGeometryBatcher._should_yield_merge_slice(0, 3999)
         and StaticGeometryBatcher._should_yield_merge_slice(1, 4000)

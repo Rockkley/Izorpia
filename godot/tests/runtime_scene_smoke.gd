@@ -691,6 +691,80 @@ func _verify_shadow_toggle_and_persistence(world: Node3D) -> bool:
     )
 
 
+func _verify_camera_independent_character_fill(
+    world: Node3D,
+    nearby_lamp: OmniLight3D
+) -> bool:
+    var player := world.get_node_or_null("Player") as PlayerController
+    var camera := world.get("camera") as Camera3D
+    var cycle := world.get("day_night_cycle") as WorldDayNightCycle
+    if (
+        player == null
+        or player.sprite == null
+        or not is_instance_valid(player.local_light_fill)
+        or camera == null
+        or cycle == null
+        or not is_instance_valid(nearby_lamp)
+    ):
+        return false
+    var fill := player.local_light_fill
+    if fill.get_parent() != player.sprite:
+        return false
+
+    var saved_player_transform := player.global_transform
+    var saved_camera_transform := camera.global_transform
+    var saved_time := cycle.clock_hours
+    var lamp_position := nearby_lamp.global_position
+    var target_position := player.global_position
+    target_position.x = lamp_position.x
+    target_position.z = lamp_position.z
+    player.global_position = target_position
+    cycle.set_time_hours(0.0)
+    cycle.update_visual_state(0.0)
+
+    var lamp_id := nearby_lamp.get_instance_id()
+    var initial_mode := String(cycle.get("_active_lamp_ids").get(lamp_id, ""))
+    var baseline_energy := fill.light_energy
+    var baseline_color := fill.light_color
+    var stable := initial_mode == "player" and baseline_energy > 0.015
+    for index in range(8):
+        var yaw := TAU * float(index) / 8.0
+        var camera_rotation := camera.global_rotation
+        camera_rotation.y = yaw
+        camera.global_rotation = camera_rotation
+        cycle.call("_update_local_lights")
+        cycle.call("_update_player_local_light")
+        var expected_position := (
+            player.sprite.global_position
+            + camera.global_transform.basis.orthonormalized().z.normalized()
+            * WorldDayNightCycle.CHARACTER_FILL_CAMERA_OFFSET
+        )
+        var anchor_error := fill.global_position.distance_to(expected_position)
+        var fill_color_stable := (
+            absf(fill.light_color.r - baseline_color.r) <= 0.015
+            and absf(fill.light_color.g - baseline_color.g) <= 0.015
+            and absf(fill.light_color.b - baseline_color.b) <= 0.015
+        )
+        var fill_energy_stable := absf(fill.light_energy - baseline_energy) <= 0.02
+        var lamp_stays_player_selected := String(
+            cycle.get("_active_lamp_ids").get(lamp_id, "")
+        ) == "player"
+        if (
+            anchor_error > 0.003
+            or not fill_color_stable
+            or not fill_energy_stable
+            or not lamp_stays_player_selected
+        ):
+            stable = false
+            break
+
+    player.global_transform = saved_player_transform
+    camera.global_transform = saved_camera_transform
+    cycle.set_time_hours(saved_time)
+    cycle.update_visual_state(0.0)
+    return stable
+
+
 func _run() -> void:
     var packed_scene := load("res://scenes/main.tscn") as PackedScene
     if packed_scene == null:
@@ -1065,6 +1139,10 @@ func _run() -> void:
     world.set("world_time", 0.0)
     world.call("_update_sun", 1.0)
     day_night_cycle.update_visual_state(0.0)
+    if not _verify_camera_independent_character_fill(world, lamp_for_test):
+        push_error("Character fill position, color or intensity changed with camera yaw while standing under the same streetlamp.")
+        quit(1)
+        return
 
     # A camera-selected lamp must remain selected while its local fade is
     # below the visibility cutoff; otherwise its previous-mode state is lost.

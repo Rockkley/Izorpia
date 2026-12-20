@@ -2,6 +2,7 @@ class_name WorldDayNightCycle
 extends Node
 
 const LIGHTING_UPDATE_INTERVAL := 0.35
+const CHARACTER_FILL_CAMERA_OFFSET := 0.45
 # Godot Mobile has separate per-mesh limits: 8 OmniLights and 8 SpotLights.
 # The player flashlight uses the SpotLight budget; local world bulbs use Omni.
 const MOBILE_MAX_OMNI_LIGHTS_PER_MESH := 8
@@ -91,6 +92,7 @@ func configure(
 
 func set_camera(target_camera: Camera3D) -> void:
     _camera = target_camera
+    _update_player_local_light_anchor()
     _update_local_lights()
     _update_local_light_shadows()
 
@@ -471,6 +473,7 @@ func _unregister_traffic_signal(signal_root: Node) -> void:
 
 
 func tick(delta: float) -> void:
+    _update_player_local_light_anchor()
     if not is_finite(delta) or delta <= 0.0:
         return
     clock_hours = fposmod(clock_hours + delta * 0.08, 24.0)
@@ -675,40 +678,106 @@ func _configure_player_shadow_receiver() -> void:
     )
 
 
+func _update_player_local_light_anchor() -> void:
+    if (
+        _player == null
+        or not is_instance_valid(_player.sprite)
+        or not is_instance_valid(_player.local_light_fill)
+    ):
+        return
+    # Sprite3D billboard rotation is applied to the rendered quad, not as a
+    # stable parent transform for child lights. Keep the isolated fill source
+    # on the camera-facing side of the visible alpha-cut plane explicitly.
+    var toward_camera := Vector3.BACK
+    if is_instance_valid(_camera):
+        var camera_basis: Basis = _camera.global_transform.basis.orthonormalized()
+        toward_camera = camera_basis.z.normalized()
+    _player.local_light_fill.global_position = (
+        _player.sprite.global_position + toward_camera * CHARACTER_FILL_CAMERA_OFFSET
+    )
+
+
 func _update_player_local_light() -> void:
+    if _player == null:
+        return
+    _update_player_local_light_anchor()
     var best_energy := 0.0
     var best_color := Color("#ffffff")
+    var night := 1.0 - daylight_level
 
+    # World-light admission is camera-aware to stay inside Mobile's per-mesh
+    # light budget. Character fill is different: its source must be determined
+    # from player-space proximity, or rotating the camera changes the actor's
+    # apparent illumination while the actor itself remains stationary.
     for lamp in _lamps:
-        if not is_instance_valid(lamp) or lamp.light_energy <= 0.01:
+        if not is_instance_valid(lamp):
             continue
+        var player_distance := Vector2(
+            lamp.global_position.x - _player.global_position.x,
+            lamp.global_position.z - _player.global_position.z
+        ).length()
+        if player_distance > STREET_LAMP_DEACTIVATE_RADIUS:
+            continue
+        var player_fade := 1.0 - smoothstep(
+            STREET_LAMP_FULL_INTENSITY_RADIUS,
+            STREET_LAMP_DEACTIVATE_RADIUS,
+            player_distance
+        )
+        var source_energy := 2.35 * night * player_fade
         var distance_to_player := lamp.global_position.distance_to(_player.global_position)
-        var influence := clampf(1.0 - distance_to_player / maxf(0.1, lamp.omni_range), 0.0, 1.0)
-        var strength := lamp.light_energy * influence
+        var influence := clampf(
+            1.0 - distance_to_player / maxf(0.1, lamp.omni_range),
+            0.0,
+            1.0
+        )
+        var strength := source_energy * influence
         if strength > best_energy:
             best_energy = strength
             best_color = lamp.light_color
 
+    # Accent fixtures also retain a player-distance contribution independent
+    # of whether their world light was admitted by the current camera view.
     for light in _accent_lights:
-        if not is_instance_valid(light) or light.light_energy <= 0.01:
+        if not is_instance_valid(light):
             continue
+        var source_energy := float(light.get_meta("night_energy", 0.0)) * night
         var distance_to_player := light.global_position.distance_to(_player.global_position)
-        var influence := clampf(1.0 - distance_to_player / maxf(0.1, light.omni_range), 0.0, 1.0)
-        var strength := light.light_energy * influence
+        var influence := clampf(
+            1.0 - distance_to_player / maxf(0.1, light.omni_range),
+            0.0,
+            1.0
+        )
+        var strength := source_energy * influence
         if strength > best_energy:
             best_energy = strength
             best_color = light.light_color
 
+    # Traffic signals keep their phase colour for character fill even when
+    # their world OmniLight is culled because the camera is facing elsewhere.
     for group in _traffic_signal_groups:
         var signal_light := group.get("point_light") as OmniLight3D
-        if not is_instance_valid(signal_light) or signal_light.light_energy <= 0.01:
+        if not is_instance_valid(signal_light):
             continue
+        var phase := fposmod(
+            _traffic_signal_clock + float(group.get("phase_offset", 0.0)),
+            18.0
+        )
+        var signal_color := (
+            Color("#48f08a") if phase < 7.0
+            else Color("#ffb52f") if phase < 9.0
+            else Color("#ff3434")
+        )
+        var source_energy := 0.72 * maxf(night, 0.28)
         var distance_to_player := signal_light.global_position.distance_to(_player.global_position)
-        var influence := clampf(1.0 - distance_to_player / maxf(0.1, signal_light.omni_range), 0.0, 1.0)
-        var strength := signal_light.light_energy * influence
+        var influence := clampf(
+            1.0 - distance_to_player / maxf(0.1, signal_light.omni_range),
+            0.0,
+            1.0
+        )
+        var strength := source_energy * influence
         if strength > best_energy:
             best_energy = strength
-            best_color = signal_light.light_color
+            best_color = signal_color
 
     _player.set_local_light(best_color, clampf(best_energy * 1.25, 0.0, 1.8))
 

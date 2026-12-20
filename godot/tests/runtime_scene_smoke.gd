@@ -44,6 +44,7 @@ func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
 func _verify_streaming_scheduling_policy() -> bool:
     var candidates: Array[Dictionary] = [
         {"key": "behind_player", "distance": 30.0, "priority": WorldChunkStreamer._chunk_selection_priority(30.0, false)},
+        {"key": "prefetch_ahead", "distance": 90.0, "priority": WorldChunkStreamer._chunk_selection_priority(90.0, false, true)},
         {"key": "visible_cell", "distance": 72.0, "priority": WorldChunkStreamer._chunk_selection_priority(72.0, true)},
         {"key": "player_safety", "distance": 12.0, "priority": WorldChunkStreamer._chunk_selection_priority(12.0, false)}
     ]
@@ -51,24 +52,68 @@ func _verify_streaming_scheduling_policy() -> bool:
     var ordered := [
         String(candidates[0]["key"]),
         String(candidates[1]["key"]),
-        String(candidates[2]["key"])
+        String(candidates[2]["key"]),
+        String(candidates[3]["key"])
     ]
     var twenty_fps_is_allowed := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 20.0, 20.0, false)
-    var twelve_fps_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 12.0, 12.0, false)
-    var long_frame_is_deferred := WorldChunkStreamer._should_defer_streaming_work(0.08, 25.0, false)
-    var severe_slowdown_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 9.0, 9.0, false)
+    var twelve_fps_still_progresses := not WorldChunkStreamer._should_defer_streaming_work(1.0 / 12.0, 12.0, false)
+    var critical_fps_is_deferred := WorldChunkStreamer._should_defer_streaming_work(1.0 / 6.0, 6.0, false)
+    var long_frame_is_deferred := WorldChunkStreamer._should_defer_streaming_work(0.20, 25.0, false)
+    var low_fps_budget_is_throttled := (
+        WorldChunkStreamer._stream_load_budget_for_fps(12.0) == 1
+        and WorldChunkStreamer._stream_load_budget_for_fps(30.0) == 2
+    )
+    var ahead_bounds := AABB(Vector3(72.0, -4.0, 0.0), Vector3(72.0, 52.0, 72.0))
+    var side_bounds := AABB(Vector3(0.0, -4.0, 100.0), Vector3(72.0, 52.0, 72.0))
+    var forward_prefetch_is_selected := WorldChunkStreamer._is_inside_forward_prefetch_corridor(
+        ahead_bounds, Vector3.ZERO, Vector3(4.0, 0.0, 0.0)
+    )
+    var lateral_cell_is_not_prefetched := not WorldChunkStreamer._is_inside_forward_prefetch_corridor(
+        side_bounds, Vector3.ZERO, Vector3(4.0, 0.0, 0.0)
+    )
+    var stationary_player_does_not_prefetch := not WorldChunkStreamer._is_inside_forward_prefetch_corridor(
+        ahead_bounds, Vector3.ZERO, Vector3.ZERO
+    )
+    var lod_is_distance_tiered := (
+        is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(24.0), 1.0)
+        and is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(80.0), 0.8)
+        and is_equal_approx(WorldChunkStreamer._chunk_lod_bias_for_distance(140.0), 0.55)
+    )
     var streaming_budget_is_bounded := (
         WorldChunkStreamer.MAX_LOADS_PER_UPDATE == 2
         and WorldChunkStreamer.MAX_PENDING_GENERATION_CELLS == 3
         and WorldChunkStreamer.MAX_PENDING_CACHE_LOADS == 2
         and WorldChunkStreamer.UPDATE_INTERVAL <= 0.25
     )
+    var lod_probe_streamer := WorldChunkStreamer.new()
+    var lod_probe_root := Node3D.new()
+    var protected_batch := MeshInstance3D.new()
+    protected_batch.mesh = BoxMesh.new()
+    protected_batch.add_to_group("static_merged_batch")
+    protected_batch.lod_bias = 1.25
+    lod_probe_root.add_child(protected_batch)
+    var eligible_geometry := MeshInstance3D.new()
+    eligible_geometry.mesh = BoxMesh.new()
+    eligible_geometry.lod_bias = 1.0
+    lod_probe_root.add_child(eligible_geometry)
+    lod_probe_streamer.call("_apply_chunk_lod", lod_probe_root, 140.0)
+    var authored_batch_bias_is_preserved := is_equal_approx(protected_batch.lod_bias, 1.25)
+    var eligible_geometry_uses_distance_lod := is_equal_approx(eligible_geometry.lod_bias, 0.55)
+    lod_probe_streamer.free()
+    lod_probe_root.free()
     return (
-        ordered == ["player_safety", "visible_cell", "behind_player"]
+        ordered == ["player_safety", "visible_cell", "prefetch_ahead", "behind_player"]
         and twenty_fps_is_allowed
-        and twelve_fps_is_deferred
+        and twelve_fps_still_progresses
+        and critical_fps_is_deferred
         and long_frame_is_deferred
-        and severe_slowdown_is_deferred
+        and low_fps_budget_is_throttled
+        and forward_prefetch_is_selected
+        and lateral_cell_is_not_prefetched
+        and stationary_player_does_not_prefetch
+        and lod_is_distance_tiered
+        and authored_batch_bias_is_preserved
+        and eligible_geometry_uses_distance_lod
         and streaming_budget_is_bounded
         and not StaticGeometryBatcher._should_yield_merge_slice(0, 3999)
         and StaticGeometryBatcher._should_yield_merge_slice(1, 4000)

@@ -8,6 +8,28 @@ func _initialize() -> void:
     call_deferred("_run")
 
 
+func _mesh_world_aabb(mesh_instance: MeshInstance3D) -> AABB:
+    var local_bounds := mesh_instance.get_aabb()
+    var world_transform := mesh_instance.global_transform
+    var world_bounds := AABB()
+    var has_corner := false
+    for x in range(2):
+        for y in range(2):
+            for z in range(2):
+                var local_corner := local_bounds.position + Vector3(
+                    local_bounds.size.x * float(x),
+                    local_bounds.size.y * float(y),
+                    local_bounds.size.z * float(z)
+                )
+                var world_corner: Vector3 = world_transform * local_corner
+                if not has_corner:
+                    world_bounds = AABB(world_corner, Vector3.ZERO)
+                    has_corner = true
+                else:
+                    world_bounds = world_bounds.expand(world_corner)
+    return world_bounds
+
+
 func _verify_deferred_house_collision_activation(world: Node3D) -> bool:
     var building_factory := world.get("building_factory") as WorldBuildingFactory
     if building_factory == null:
@@ -1507,14 +1529,27 @@ func _run() -> void:
         push_error("The shared pixel-art texture for architectural details was not regenerated.")
         quit(1)
         return
+    var pixel_art_image := surface_library.pixel_art_texture.get_image()
+    if pixel_art_image == null or not pixel_art_image.has_mipmaps():
+        push_error("The shared pixel-art dither texture must contain a mipmap chain.")
+        quit(1)
+        return
     var generic_detail_material := surface_library.make_material(Color("#c9b99a"), 0.94)
-    if generic_detail_material.albedo_texture != surface_library.pixel_art_texture:
-        push_error("Generic house trim/details lost their shared texture.")
+    if (
+        generic_detail_material.albedo_texture != surface_library.pixel_art_texture
+        or generic_detail_material.texture_filter != BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    ):
+        push_error("Generic house trim/details must preserve nearest pixel-art filtering with mipmaps.")
         quit(1)
         return
     for required_texture in ["paving", "terracotta", "plaster", "grass", "brick", "asphalt"]:
         if not surface_textures.has(required_texture) or surface_textures[required_texture] == null:
             push_error("A required atlas-backed surface texture is missing: " + required_texture)
+            quit(1)
+            return
+        var required_image := (surface_textures[required_texture] as Texture2D).get_image()
+        if required_image == null or not required_image.has_mipmaps():
+            push_error("A world surface texture is missing its mipmap chain: " + required_texture)
             quit(1)
             return
     if surface_textures["paving"] == surface_textures["terracotta"]:
@@ -1585,19 +1620,53 @@ func _run() -> void:
                 return
             merged_sidewalk_texture_verified = true
         if batch_mesh.is_in_group("surface_road_marking"):
-            if batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
-                push_error("Merged road markings lost their per-pixel diffuse receiver material.")
+            if (
+                batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT
+                or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                or batch_mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            ):
+                push_error("Merged road markings must keep per-pixel lighting and must not cast duplicate asphalt shadows.")
                 quit(1)
                 return
             merged_marking_verified = true
         if batch_mesh.is_in_group("surface_crosswalk"):
-            if batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
-                push_error("Merged crosswalks lost their per-pixel diffuse receiver material.")
+            if (
+                batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT
+                or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                or batch_mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            ):
+                push_error("Merged crosswalks must keep per-pixel lighting and must not cast duplicate asphalt shadows.")
                 quit(1)
                 return
             merged_crosswalk_verified = true
     if not merged_road_texture_verified or not merged_sidewalk_texture_verified or not merged_marking_verified or not merged_crosswalk_verified:
         push_error("Post-merge road, sidewalk, lane-marking and crosswalk material provenance could not be verified.")
+        quit(1)
+        return
+    var highest_road_top := -100000.0
+    var found_road_bounds := false
+    for road_value in world.get_tree().get_nodes_in_group("surface_road"):
+        var road_mesh := road_value as MeshInstance3D
+        if road_mesh == null or road_mesh.mesh == null:
+            continue
+        var road_bounds := _mesh_world_aabb(road_mesh)
+        highest_road_top = maxf(highest_road_top, road_bounds.position.y + road_bounds.size.y)
+        found_road_bounds = true
+    var lowest_marking_bottom := 100000.0
+    var found_marking_bounds := false
+    for marking_value in world.get_tree().get_nodes_in_group("surface_road_marking"):
+        var marking_mesh := marking_value as MeshInstance3D
+        if marking_mesh == null or marking_mesh.mesh == null:
+            continue
+        var marking_bounds := _mesh_world_aabb(marking_mesh)
+        lowest_marking_bottom = minf(lowest_marking_bottom, marking_bounds.position.y)
+        found_marking_bounds = true
+    if (
+        not found_road_bounds
+        or not found_marking_bounds
+        or lowest_marking_bottom - highest_road_top < 0.005
+    ):
+        push_error("Merged road markings must keep at least 5 mm of clearance above asphalt to avoid z-fighting.")
         quit(1)
         return
     for detail_group in merged_house_detail_families.keys():
@@ -1942,8 +2011,17 @@ func _run() -> void:
         push_error("House wall/roof materials lost their intended texture resources.")
         quit(1)
         return
-    if test_roof.uv1_triplanar or test_roof.uv1_world_triplanar or absf(test_roof.uv1_scale.x - 0.32) > 0.001 or not test_wall.uv1_triplanar or not test_wall.uv1_world_triplanar:
-        push_error("House roofs must use dedicated UV tiling; facade walls must retain world triplanar mapping.")
+    if (
+        test_roof.uv1_triplanar
+        or test_roof.uv1_world_triplanar
+        or absf(test_roof.uv1_scale.x - 0.32) > 0.001
+        or not test_wall.uv1_triplanar
+        or not test_wall.uv1_world_triplanar
+        or test_roof.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+        or test_wall.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+        or absf(test_wall.uv1_triplanar_sharpness - 4.0) > 0.001
+    ):
+        push_error("House roofs and facades must use mipmapped filtering, dedicated roof UVs and soft world-triplanar facade blending.")
         quit(1)
         return
     if camera.far > 240.0:
@@ -2379,16 +2457,29 @@ func _run() -> void:
         return
     var final_batch_count: int = int(world.get("_static_batch_count"))
     var shadow_batch_count: int = int(world.get("_static_shadow_batch_count"))
+    var actual_shadow_batch_count := 0
+    var non_shadow_overlay_batch_count := 0
     for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var detail_batch := batch_value as MeshInstance3D
         if detail_batch == null or detail_batch.lod_bias < 1.20:
             push_error("A merged level batch still drops architectural detail too early.")
             quit(1)
             return
+        if detail_batch.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+            actual_shadow_batch_count += 1
+        elif detail_batch.is_in_group("surface_road_marking") or detail_batch.is_in_group("surface_crosswalk"):
+            non_shadow_overlay_batch_count += 1
     var final_lod_meshes: int = int(world.get("_lod_generated_meshes"))
     var final_lod_levels: int = int(world.get("_lod_generated_levels"))
-    if final_batch_count <= 0 or final_batch_count > 2000 or shadow_batch_count != final_batch_count:
-        push_error("Final static batches or shadow casters are invalid. batches=%d shadows=%d" % [final_batch_count, shadow_batch_count])
+    if (
+        final_batch_count <= 0
+        or final_batch_count > 2000
+        or shadow_batch_count != actual_shadow_batch_count
+        or non_shadow_overlay_batch_count <= 0
+    ):
+        push_error("Final static batches, actual shadow casters or flat-overlay shadow exclusions are invalid. batches=%d shadows=%d actual_shadow_casters=%d overlays=%d" % [
+            final_batch_count, shadow_batch_count, actual_shadow_batch_count, non_shadow_overlay_batch_count
+        ])
         quit(1)
         return
 

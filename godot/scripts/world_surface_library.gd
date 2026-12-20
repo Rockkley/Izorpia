@@ -175,11 +175,13 @@ func _apply_surface_texture(material: StandardMaterial3D, texture_name: String) 
     if not surface_textures.has(texture_name):
         return
     material.albedo_texture = surface_textures[texture_name] as Texture2D
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    # Linear filtering with mipmaps suppresses high-frequency shimmer on
+    # distant asphalt, paving and facades without enabling costly anisotropy.
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     material.texture_repeat = true
     material.uv1_triplanar = true
     material.uv1_world_triplanar = true
-    material.uv1_triplanar_sharpness = 12.0
+    material.uv1_triplanar_sharpness = 4.0
     match texture_name:
         "asphalt":
             material.uv1_scale = Vector3(0.44, 0.44, 0.44)
@@ -261,6 +263,9 @@ func _create_pixel_art_texture() -> void:
             var threshold: float = float(bayer[source_y][source_x]) / 63.0
             var shade: float = 0.76 + 0.24 * threshold
             image.set_pixel(x, y, Color(shade, shade, shade, 1.0))
+    # Keep the dither crisp nearby, but give the repeating 8x8 tile stable
+    # lower-resolution samples when it becomes subpixel at distance.
+    image.generate_mipmaps()
     pixel_art_texture = ImageTexture.create_from_image(image)
 
 func make_material(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
@@ -273,7 +278,7 @@ func make_material(color: Color, roughness := 0.9, metallic := 0.0) -> StandardM
     material.roughness = roughness
     material.metallic = metallic
     material.albedo_texture = pixel_art_texture
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
     material.texture_repeat = true
     material.uv1_scale = Vector3(2.0, 2.0, 2.0)
     material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
@@ -301,7 +306,7 @@ func make_roof_surface_material(color: Color) -> StandardMaterial3D:
     var roof_texture := surface_textures.get("terracotta") as Texture2D
     if roof_texture != null:
         material.albedo_texture = roof_texture
-        material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+        material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
         material.texture_repeat = true
         # Roof panels have authored box UVs. Do not project them as wall
         # textures: triplanar projection made tiles disappear/rotate on slopes.

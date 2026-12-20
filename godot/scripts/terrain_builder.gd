@@ -221,9 +221,9 @@ func build() -> void:
             for offset in range(-60, 61, 12):
                 if float(offset) < segment.x or float(offset) > segment.y:
                     continue
-                _box(context.world_root, Vector3(lane, 0.039, float(offset)),
+                _box(context.world_root, Vector3(lane, 0.045, float(offset)),
                     Vector3(0.16, 0.015, 4.5), marking, "NorthSouthRoadMark")
-                _box(context.world_root, Vector3(float(offset), 0.039, lane),
+                _box(context.world_root, Vector3(float(offset), 0.045, lane),
                     Vector3(4.5, 0.015, 0.16), marking, "EastWestRoadMark")
         await get_tree().process_frame
 

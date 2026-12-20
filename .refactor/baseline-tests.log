@@ -1,0 +1,61 @@
+BASELINE TEST REPORT
+====================
+
+Repository: Rockkley/Izorpia
+Baseline source branch: ci/58-integrated-city-shadow-cache
+Baseline source commit: e56c42b91c53c96257770716955b1d47950946a5
+Commit timestamp: 2026-12-18T21:53:47Z
+Godot runtime: 4.4.1-stable
+
+CI run:
+- Run ID: 50396218558
+- URL: https://github.com/Rockkley/Izorpia/actions/runs/50396218558
+- Event: push
+- Status: completed / success
+- Workflow: Godot Android prototype
+- Job: build (completed / success)
+
+Validation steps (all completed / success):
+- Checkout
+- Restore original player sprite sheets
+- Set up Java 17
+- Set up Android SDK 35 / build-tools 35.0.0 / NDK 23.2.8568313
+- Set up Gradle 8.7
+- Download Godot 4.4.1-stable
+- Configure Godot Android SDK
+- Validate Godot project and scripts
+- Runtime mesh LOD generation smoke test
+- Full-world LOD and glasses runtime smoke test
+- Deterministic world generation plan smoke test
+- Generate Android debug signing key
+- Export Android APK
+- Upload Godot APK
+
+Test result:
+- Godot editor/project/script validation: PASS
+- Runtime mesh LOD smoke test (MESH_LOD_SMOKE_OK): PASS
+- Full-world LOD/glasses runtime smoke test (WORLD_LOD_GLASSES_RUNTIME_OK): PASS
+- Deterministic world generation smoke test (WORLD_GENERATION_DETERMINISM_OK): PASS
+- Android ARM64 debug export: PASS
+- APK artifact upload: PASS
+
+Lint:
+- No separate lint job or dedicated linter is configured in the inspected workflow. Godot editor/script validation is the available static validation step.
+
+Build environment:
+- Godot: 4.4.1-stable
+- JDK: 17
+- Android platform: 35
+- Android build-tools: 35.0.0
+- Android NDK: 23.2.8568313
+- Gradle: 8.7
+- Android Gradle Plugin: 8.6.1
+- Target architecture: arm64-v8a
+
+Git state:
+- The remote branch ref resolves to the exact baseline commit and its complete tree was read from GitHub.
+- A local working-tree git status cannot be queried through the GitHub connector. No claim of a local clean status is made.
+- The previous baseline test report referred to commit 19dbff0 and is superseded by this report.
+
+Test scope limitation:
+- CI proves project/script validation, the configured runtime smoke tests and Android export for this commit. It does not measure FPS or rendering behavior on the target Android handset.

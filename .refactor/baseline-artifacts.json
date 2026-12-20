@@ -1,0 +1,56 @@
+{
+  "schema_version": 2,
+  "repository": "Rockkley/Izorpia",
+  "baseline_commit": "e56c42b91c53c96257770716955b1d47950946a5",
+  "baseline_branch": "ci/58-integrated-city-shadow-cache",
+  "baseline_anchor_branch": "baseline/izorpia-20261219-e56c42b",
+  "workflow_run": {
+    "id": 50396218558,
+    "url": "https://github.com/Rockkley/Izorpia/actions/runs/50396218558",
+    "event": "push",
+    "status": "completed/success",
+    "conclusion": "success",
+    "created_at": "2026-12-18T21:53:49Z",
+    "updated_at": "2026-12-18T21:56:52Z",
+    "workflow": "Godot Android prototype",
+    "job": "build",
+    "job_id": 155486774938
+  },
+  "artifacts": [
+    {
+      "name": "Izorpia-Godot-prototype",
+      "artifact_id": 17270803511,
+      "archive_size_bytes": 37890995,
+      "archive_sha256": "0d38b1a9fadd298d3d0c9b710e7719513173a2bf3e8e93cd8dda78b6d16346ed",
+      "artifact_created_at": "2026-12-18T21:56:48Z",
+      "expires_at": "2027-01-01T21:56:45Z",
+      "contains": "Izorpia-Godot.apk",
+      "apk_size_bytes": 38375184,
+      "apk_sha256": "f576274f78e194c1e2f3c1c90a84c8376687b9e03d5655d73b15830f7740e9af",
+      "apk_type": "Android package (APK)",
+      "target": "Android ARM64 debug APK",
+      "archive_digest_verified_against_download": true
+    }
+  ],
+  "build_environment": {
+    "godot": "4.4.1-stable",
+    "jdk": "17",
+    "android_platform": "35",
+    "android_build_tools": "35.0.0",
+    "android_ndk": "23.2.8568313",
+    "gradle": "8.7",
+    "android_gradle_plugin": "8.6.1",
+    "target_architecture": "arm64-v8a"
+  },
+  "application": {
+    "package_id": "com.codex.isogrind.godotprototype",
+    "version_code": 52,
+    "version_name": "1.12.2-player-lighting-depth-blur"
+  },
+  "notes": [
+    "Archive SHA-256 was matched against the downloaded artifact archive digest.",
+    "APK SHA-256 was computed from the extracted APK bytes in the current runtime.",
+    "The workflow artifact is available until 2027-01-01T21:56:45Z.",
+    "This is a reproducible CI artifact, not evidence of target-device FPS or visual correctness."
+  ]
+}

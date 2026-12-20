@@ -1,0 +1,373 @@
+{
+  "schema_version": 2,
+  "baseline_commit": "e56c42b91c53c96257770716955b1d47950946a5",
+  "baseline_branch": "ci/58-integrated-city-shadow-cache",
+  "godot_runtime": "4.4.1-stable",
+  "exported_symbols": [
+    {
+      "symbol": "WorldBuildingFactory",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/building_factory.gd",
+      "public_methods": [
+        "configure",
+        "add_city_house_async",
+        "clear_material_caches"
+      ]
+    },
+    {
+      "symbol": "CityBlockBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/city_block_builder.gd",
+      "public_methods": [
+        "configure",
+        "build",
+        "build_region"
+      ]
+    },
+    {
+      "symbol": "DistantCityPanorama",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/distant_city_panorama.gd",
+      "public_methods": [
+        "build",
+        "follow_player",
+        "set_day_night",
+        "get_palette_material"
+      ]
+    },
+    {
+      "symbol": "HouseMeshFactory",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/house_mesh_factory.gd",
+      "public_methods": [
+        "create_shed_house_shell",
+        "create_house_shell",
+        "create_roof_panel",
+        "create_gable_end",
+        "get_triangle_count"
+      ]
+    },
+    {
+      "symbol": "PlayerController",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/player.gd",
+      "public_methods": [
+        "initialize_visuals",
+        "set_action",
+        "rotate_heading",
+        "turn_around",
+        "toggle_facing_direction",
+        "set_camera_yaw_steps",
+        "set_world_illumination",
+        "set_local_light",
+        "set_flashlight"
+      ]
+    },
+    {
+      "symbol": "StaticGeometryBatcher",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/static_geometry_batcher.gd",
+      "public_methods": [
+        "configure",
+        "register_mesh",
+        "get_registered_mesh_count",
+        "combine_registered_into",
+        "combine_initial",
+        "finish_remaining",
+        "release_temporary_resources"
+      ]
+    },
+    {
+      "symbol": "StreetFurnitureBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/street_furniture_builder.gd",
+      "public_methods": [
+        "configure",
+        "get_tree",
+        "add_child",
+        "get_level_layout_audit",
+        "build",
+        "build_region",
+        "make_bench"
+      ]
+    },
+    {
+      "symbol": "StreetLightingBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/street_lighting_builder.gd",
+      "public_methods": [
+        "configure",
+        "get_tree"
+      ]
+    },
+    {
+      "symbol": "TerrainBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/terrain_builder.gd",
+      "public_methods": [
+        "configure",
+        "get_tree",
+        "add_child",
+        "build",
+        "build_boundary_walls"
+      ]
+    },
+    {
+      "symbol": "VegetationBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/vegetation_builder.gd",
+      "public_methods": [
+        "configure",
+        "get_tree",
+        "create_tree_model",
+        "build",
+        "build_region"
+      ]
+    },
+    {
+      "symbol": "WorldController",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world.gd",
+      "public_methods": [
+        "copy_diagnostics_to_clipboard",
+        "get_diagnostics_snapshot",
+        "get_surface_lighting_report",
+        "interact_nearby",
+        "set_glasses_enabled",
+        "toggle_glasses",
+        "rotate_view",
+        "turn_around",
+        "toggle_facing_direction",
+        "set_flashlight_state",
+        "toggle_flashlight",
+        "advance_world_time",
+        "set_visibility_distance",
+        "get_visibility_distance",
+        "set_camera_pitch_degrees",
+        "get_camera_pitch_degrees",
+        "set_camera_height",
+        "get_camera_height",
+        "set_camera_perspective",
+        "get_camera_perspective",
+        "get_level_layout_audit"
+      ]
+    },
+    {
+      "symbol": "WorldCameraRig",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_camera_rig.gd",
+      "public_methods": [
+        "configure",
+        "tick",
+        "rotate_view",
+        "turn_around",
+        "set_pitch_degrees",
+        "set_height_offset",
+        "set_perspective_strength"
+      ]
+    },
+    {
+      "symbol": "WorldChunkBuilder",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_chunk_builder.gd",
+      "public_methods": [
+        "chunk_coordinates",
+        "chunk_key",
+        "chunk_path",
+        "chunk_bounds",
+        "save_chunk",
+        "instantiate_chunk",
+        "discard_chunk_cache"
+      ]
+    },
+    {
+      "symbol": "WorldChunkStreamer",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_chunk_streamer.gd",
+      "public_methods": [
+        "configure",
+        "set_visibility_distance",
+        "get_stream_load_budget",
+        "get_generation_queue_size",
+        "get_streaming_metrics",
+        "get_total_group_count",
+        "get_loaded_chunk_count",
+        "get_unloaded_chunk_count",
+        "get_uncached_resident_chunk_count",
+        "get_chunk_cache_failure_count",
+        "build_from_world",
+        "build_dynamic_world",
+        "tick",
+        "aabb_intersects_frustum",
+        "debug_streaming_probe",
+        "debug_resident_budget_probe",
+        "debug_visibility_radius_probe"
+      ]
+    },
+    {
+      "symbol": "WorldDayNightCycle",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_day_night_cycle.gd",
+      "public_methods": [
+        "configure",
+        "set_camera",
+        "get_active_lamp_bulb_glow_count",
+        "clear_streamed_world",
+        "register_streamed_root",
+        "unregister_streamed_root",
+        "get_loaded_lamp_count",
+        "get_active_lamp_count",
+        "get_loaded_signal_count",
+        "tick",
+        "set_time_hours",
+        "advance_game_seconds",
+        "update_sun_shadow_transform",
+        "update_visual_state",
+        "get_active_shadowed_local_light_count",
+        "get_nearest_lamp_distance"
+      ]
+    },
+    {
+      "symbol": "WorldGenerationContext",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_generation_context.gd",
+      "public_methods": [
+        "configure",
+        "set_generation_cancelled_callback",
+        "is_generation_cancelled",
+        "set_loading_progress",
+        "add_interactable",
+        "register_level_prop",
+        "mat",
+        "roof_surface_mat",
+        "surface_mat",
+        "box",
+        "preserve_lod_critical_mesh",
+        "primitive_mesh_cache_key",
+        "create_mesh",
+        "release_temporary_resources"
+      ]
+    },
+    {
+      "symbol": "WorldGenerationPlan",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_generation_plan.gd",
+      "public_methods": [
+        "street_segments",
+        "is_park_internal_street_segment",
+        "spatial_seed",
+        "city_block_specs",
+        "tree_positions",
+        "street_lamp_specs"
+      ]
+    },
+    {
+      "symbol": "WorldInteractionService",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_interaction_service.gd",
+      "public_methods": [
+        "configure",
+        "register_interactable",
+        "tick",
+        "interact_nearby",
+        "get_current_target",
+        "get_interactable_count"
+      ]
+    },
+    {
+      "symbol": "WorldSurfaceLibrary",
+      "kind": "GDScript class_name",
+      "file": "godot/scripts/world_surface_library.gd",
+      "public_methods": [
+        "apply_light_receiver_profile",
+        "load_textures",
+        "make_material",
+        "make_roof_surface_material",
+        "make_surface_material"
+      ]
+    }
+  ],
+  "runtime_script_contracts": [
+    {
+      "symbol": "HUD",
+      "kind": "runtime script instantiated by WorldController",
+      "file": "godot/scripts/hud.gd",
+      "public_methods": [
+        "setup",
+        "set_interaction_available",
+        "show_interaction_message",
+        "set_loading_progress",
+        "finish_loading"
+      ]
+    },
+    {
+      "symbol": "DiagnosticsLogger",
+      "kind": "runtime-loaded diagnostics script",
+      "file": "godot/scripts/diagnostics.gd",
+      "public_methods": [
+        "start_session",
+        "record_event",
+        "get_log_path",
+        "get_log_text"
+      ]
+    },
+    {
+      "symbol": "WorldWeatherController",
+      "kind": "runtime script",
+      "file": "godot/scripts/world_weather_controller.gd",
+      "public_methods": [
+        "configure",
+        "set_weather_mode",
+        "get_weather_mode",
+        "get_snapshot",
+        "get_puddle_positions",
+        "get_puddle_reveal_threshold",
+        "get_active_ripple_count",
+        "tick"
+      ]
+    },
+    {
+      "symbol": "WorldMapOverlay",
+      "kind": "runtime script",
+      "file": "godot/scripts/world_map_overlay.gd",
+      "public_methods": [
+        "configure",
+        "request_close",
+        "get_player_world_position"
+      ]
+    },
+    {
+      "symbol": "RainScreenOverlay",
+      "kind": "runtime script",
+      "file": "godot/scripts/rain_screen_overlay.gd",
+      "public_methods": []
+    }
+  ],
+  "scene_contracts": {
+    "entry_scene": "res://scenes/main.tscn",
+    "root_node": {
+      "name": "Izorpia",
+      "type": "Node3D",
+      "script": "WorldController"
+    },
+    "player_node": {
+      "name": "Player",
+      "type": "CharacterBody3D",
+      "script": "PlayerController"
+    },
+    "android_export_preset": "Android",
+    "package_id": "com.codex.isogrind.godotprototype",
+    "target_architecture": "arm64-v8a",
+    "version_code": 52,
+    "version_name": "1.12.2-player-lighting-depth-blur",
+    "min_runtime": "Godot 4.4.1 Mobile renderer"
+  },
+  "external_contracts": {
+    "http": [],
+    "cli": [],
+    "grpc": [],
+    "database_schemas": [],
+    "note": "No HTTP, CLI, gRPC, or database schema contracts are exposed by the Godot prototype baseline."
+  },
+  "compatibility_rule": "Existing class_name symbols, public method names/signatures, runtime script call contracts, Android package/version/export settings and main scene entry contract must remain unchanged unless explicitly approved as a separately identified breaking change."
+}

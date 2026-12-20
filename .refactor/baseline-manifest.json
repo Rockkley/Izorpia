@@ -1,0 +1,501 @@
+{
+  "schema_version": 2,
+  "generated_at_utc": "2026-12-19",
+  "repository": "Rockkley/Izorpia",
+  "baseline_commit": "e56c42b91c53c96257770716955b1d47950946a5",
+  "baseline_commit_created_at": "2026-12-18T21:53:47Z",
+  "source_branch": "ci/58-integrated-city-shadow-cache",
+  "baseline_anchor_branch": "baseline/izorpia-20261219-e56c42b",
+  "working_branch": "refactor/00-baseline-20261219",
+  "git_status": {
+    "mode": "remote_ref_snapshot",
+    "local_working_tree": "not available through GitHub connector",
+    "remote_ref_resolved": true,
+    "tree_complete": true,
+    "note": "GitHub exposes committed refs and trees, not the status of an unmounted local clone. No local git status is claimed."
+  },
+  "dependencies": {
+    "godot": "4.4.1-stable",
+    "java": "17",
+    "android_platform": "35",
+    "android_build_tools": "35.0.0",
+    "android_ndk": "23.2.8568313",
+    "gradle": "8.7",
+    "android_gradle_plugin": "8.6.1",
+    "app_export": {
+      "package_id": "com.codex.isogrind.godotprototype",
+      "version_code": 52,
+      "version_name": "1.12.2-player-lighting-depth-blur",
+      "architecture": "arm64-v8a"
+    },
+    "lockfiles": [],
+    "lockfile_note": "No Gradle lockfiles, Gradle wrapper, package-lock, go.sum, or other dependency lockfiles are present in the captured Git tree."
+  },
+  "files": [
+    {
+      "path": ".github/workflows/android-apk.yml",
+      "size": 1179,
+      "sha256": "0662eea1cddfc8401b4443849cf7545c6f1120676353a5a1cf543124e2caa55c",
+      "git_blob_sha": "56d7bd0f824ac81b6eb472f120de87e096a61ef8",
+      "language": "yaml"
+    },
+    {
+      "path": ".github/workflows/godot-android.yml",
+      "size": 6345,
+      "sha256": "338df1b6fd9dca326123bd08624417991e2266ace80213133d9de5a2826dd401",
+      "git_blob_sha": "7da2f5920ca9e9bd837a0ac87cff68c10bccd679",
+      "language": "yaml"
+    },
+    {
+      "path": ".github/workflows/verify-android.yml",
+      "size": 853,
+      "sha256": "44cb6aa9f60098f3ca354a6986a2b9073ad2fa4c157f610c0935e67e02c0b82d",
+      "git_blob_sha": "f6afddb7acd62827671cf7e191530e99b532f197",
+      "language": "yaml"
+    },
+    {
+      "path": "README.md",
+      "size": 519,
+      "sha256": "edc95a705809bf864393f20caa60b9c9cd5f0777bc76869e4d4b847a3a33afa5",
+      "git_blob_sha": "ed53145ffb84a30ab31c0b7c1f03ab5c7196fbe5",
+      "language": "markdown"
+    },
+    {
+      "path": "build.gradle",
+      "size": 73,
+      "sha256": "36d655a9067d39892bba80896925f12e70f6b0d7481fe914ec6a61bbbde967cb",
+      "git_blob_sha": "50699b6fb5dc3fdce34e41e3f3ff327ff4e22964",
+      "language": "gradle"
+    },
+    {
+      "path": "game/CHANGELOG.md",
+      "size": 25451,
+      "sha256": "3e294f4a1c778f90fe747a80f35b6ca54484c88217a1614ef4f90cc04251af2b",
+      "git_blob_sha": "cc37653d994833ccf1973e192fbb9c61eec5cc91",
+      "language": "markdown"
+    },
+    {
+      "path": "game/README_BUILD.md",
+      "size": 814,
+      "sha256": "177e4b5b45f2bc6923af69823adb6ecae118dd7c1edda93ad46ba792a667b82e",
+      "git_blob_sha": "88c3ada477fe9fdc255aee94870d97fa07bdeb1f",
+      "language": "markdown"
+    },
+    {
+      "path": "game/build.gradle",
+      "size": 405,
+      "sha256": "e203d2c30da54455f9ae8ed621fbf66fb257e5c92cfb434d94311e3e0965dba0",
+      "git_blob_sha": "1f1c84463dddca4a6f9b7d6c5825275ac5c7d865",
+      "language": "gradle"
+    },
+    {
+      "path": "game/src/main/AndroidManifest.xml",
+      "size": 880,
+      "sha256": "74016d7dcf21ded2c3a31696ccd4dba4e026ce82c9236671837be4605e0c98a7",
+      "git_blob_sha": "13b58f88282a3b7c6d3041778cf4a02f4824a4d9",
+      "language": "xml"
+    },
+    {
+      "path": "game/src/main/assets/characters/human_iso_walk_8dir.png",
+      "size": 977160,
+      "sha256": "abb814abc379a3b9ba4f2d399624ba44a1bde8398c0fae3b29b8b7daddebd104",
+      "git_blob_sha": "9963fd0afbc566f0c36fe2cd0870360ce1fd898b",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/run_away_24.png",
+      "size": 1781892,
+      "sha256": "ddd2ea558c1fcb79ace37700ca7a554d0cd65059325c8c8ebaf072410679a29f",
+      "git_blob_sha": "caecefaf2ba927772f2dd9619205dbeb597fc583",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/run_toward_24.png",
+      "size": 1794020,
+      "sha256": "209b3deb06a57d4a74ac036544129c829a4daece4aaeb61e71b275a462c5d89d",
+      "git_blob_sha": "3ff56955e802cab86c23b70194945409ba72cf7b",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_180_12.png",
+      "size": 666547,
+      "sha256": "1d5779e690277bc0453c8ebd27ecff6497861236c5407eb213a5c8a07e00063e",
+      "git_blob_sha": "6b3e5eeff2da83a491099e86554ed89556739503",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_back_run_12.png",
+      "size": 846515,
+      "sha256": "24497913bed612f435994feecc7b9e23a82972aa096a2b09621193de0f93a612",
+      "git_blob_sha": "ca5e3495d0dd4330e374a799a1be7f6ec8548bf3",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_back_walk_12.png",
+      "size": 770236,
+      "sha256": "e99651904ae8a1d0da70044a74354e4fe73da6c82540b6ba97c65af6e29d7f6d",
+      "git_blob_sha": "e0d9c38db6b1e78100380ce46dc5e89dbeb7a119",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_forward_run_12_alpha.png",
+      "size": 796825,
+      "sha256": "397eb84db7eba8864d8256566dcd976e252e5f9f38ec69041331e26cbefb1cd0",
+      "git_blob_sha": "2e894a9196a851d48fc6011d34a42f4407606470",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_forward_walk_12.png",
+      "size": 787640,
+      "sha256": "0f1aaed163728cea7570119a194428b471dadb7628fa05ed20e4d6be390905b4",
+      "git_blob_sha": "0877f2d2095123b5968786da80bc9d476057d0fe",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_run_12.png",
+      "size": 711769,
+      "sha256": "69cc4e405fd704d39c03a0d029f47f8f0e1a0f94c713375db288672deeb657cb",
+      "git_blob_sha": "ecb3e17ca37ac56830a3d61b18d86910147fddcd",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_run_toward_12.png",
+      "size": 872738,
+      "sha256": "59d0a4c569b8875491cc3ab2de151f249a9c8d30b85115e0198202ca789ead9f",
+      "git_blob_sha": "15f2577e86bdee1a593c35dcc484d7c176389d9c",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_walk_12.png",
+      "size": 675659,
+      "sha256": "8b3dddfaafe95b418650735fc8f0c96a2ac2647599dda6a3d165973f113f268e",
+      "git_blob_sha": "292764c764dc99c9d29e283f8efc6b28daeee445",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_walk_toward_12.png",
+      "size": 754848,
+      "sha256": "02bcb195232b6331436dda1e0da7e337d39a598c46f8f53fe759834abc8dde33",
+      "git_blob_sha": "ba46e55719914f10a78a8ad8802e0bc70d814d1e",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/walk_away_24.png",
+      "size": 1701197,
+      "sha256": "b14467794e9717b57bba38941f96d3ff47be4321ee4b514f1dd2950398a749ae",
+      "git_blob_sha": "18772af768fcdb4ca899c34aea171afbafba8835",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/walk_toward_24.png",
+      "size": 1740699,
+      "sha256": "16a8aa39d1e9b21a15c44f726228811a7398b51af1bfbbd91f54fe2e1f9dc1d0",
+      "git_blob_sha": "097bdba775ba27ca9fe47216c2b9bc3be722c1d1",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/java/com/codex/isogrind/IsometricGLSurfaceView.java",
+      "size": 52044,
+      "sha256": "425b58cc8ec162260094806850fb5749d2ee4bfb8293f15f33b80c537f8e3975",
+      "git_blob_sha": "86f00beda7c40372182fe37f6ab37eb3a6a08e37",
+      "language": "java"
+    },
+    {
+      "path": "game/src/main/java/com/codex/isogrind/MainActivity.java",
+      "size": 134248,
+      "sha256": "d6e2741056d43e7fcefe2b29223d190f35a6e1d3cca9d54ca293840b09a87d44",
+      "git_blob_sha": "8acf8e101db8cce19d97e5b2dc54338d79d3f743",
+      "language": "java"
+    },
+    {
+      "path": "game/src/main/res/drawable/ic_launcher.xml",
+      "size": 831,
+      "sha256": "218f989f724cb40e772c38a2eb33c7e1f0c2323eba504f6e3b4b8ebd119e686b",
+      "git_blob_sha": "b3824c80d1e1d27a6071eb2ae4dd3f2918a805c4",
+      "language": "xml"
+    },
+    {
+      "path": "game/src/main/res/values/strings.xml",
+      "size": 82,
+      "sha256": "768d669e5350debcc0176f383c7e7581c121d9e48a63bc1874813c34b73b9baf",
+      "git_blob_sha": "20ed8750ca3330c3c35772b8b61043110c2feb2a",
+      "language": "xml"
+    },
+    {
+      "path": "godot/ARCHITECTURE_AUDIT.md",
+      "size": 9648,
+      "sha256": "dc955c6633d2379d6a55925f87f4c90a55f23306c4f33e4fc58d4032ae2e8d40",
+      "git_blob_sha": "ba5a75278c8f02d403d688dd974b832d3fb208c9",
+      "language": "markdown"
+    },
+    {
+      "path": "godot/CHANGELOG.md",
+      "size": 58454,
+      "sha256": "d9e133f666e386dc4823d2c7c093e14803081292e04c24e1fa1fab2773a128b8",
+      "git_blob_sha": "2ada3339cd29b4ab9d245a1f5ff3b16b83996ce5",
+      "language": "markdown"
+    },
+    {
+      "path": "godot/LEVEL_DESIGN.md",
+      "size": 36356,
+      "sha256": "8d063a3ad74cb7d328d8f0626785db346e3e7bc55996e1a42bb11c99e7c41b7a",
+      "git_blob_sha": "f3f3cdc06458ddb4141ecee0252bded9e2045229",
+      "language": "markdown"
+    },
+    {
+      "path": "godot/QUALITY_AUDIT.md",
+      "size": 41201,
+      "sha256": "94d9f1a71c04e1a58ce977e7c211a1b9b0cb7e68b15ebe8805372ec688041808",
+      "git_blob_sha": "2c8104833e4070fcca45c03161bf382220b51586",
+      "language": "markdown"
+    },
+    {
+      "path": "godot/README.md",
+      "size": 3542,
+      "sha256": "030eed57a59a876ac300544601cf1797b546a4ce793b028fcbf5701062a29146",
+      "git_blob_sha": "e9b45c0db5e8b24a31c13da1e8163d2b8e9a0039",
+      "language": "markdown"
+    },
+    {
+      "path": "godot/assets/textures/world_surface_atlas.png",
+      "size": 13530,
+      "sha256": "c4aa467b8141a48781035c2d536fc7ae29e2976e80c788d3a2b3c97d4c028ffa",
+      "git_blob_sha": "3a23df5edbc6a132bc6b680da90ffb91d6c9dd29",
+      "language": "png"
+    },
+    {
+      "path": "godot/export_presets.cfg",
+      "size": 941,
+      "sha256": "7feb7c1e27eb64bb0af06e839cd9cd54dfe0e73420a3e657bd7a00462e879549",
+      "git_blob_sha": "940bbf0a520ae9912ec4bfbaab3bf125564f812b",
+      "language": "config"
+    },
+    {
+      "path": "godot/project.godot",
+      "size": 739,
+      "sha256": "8ce7a9a52f0c6bfcc82e08926320ed7e81e6ffbe85c58fa2ffeeb682a4b542c0",
+      "git_blob_sha": "c000b5d47743bc321ad9c6c203b2a226ab3fc352",
+      "language": "godot-config"
+    },
+    {
+      "path": "godot/scenes/main.tscn",
+      "size": 375,
+      "sha256": "55ae9c2872a3b6f08e4833680647c16e4c07fc1ebf09fdf7edd1a0e5754fc667",
+      "git_blob_sha": "3a0c0adc917afb38228437d319317c8ec5cb00f7",
+      "language": "godot-scene"
+    },
+    {
+      "path": "godot/scripts/building_factory.gd",
+      "size": 35378,
+      "sha256": "c48a4bac8f864819da3494888ca51e89bc4e0ab83430d20e34ec3455bd3a2a60",
+      "git_blob_sha": "69efdc5a4ebed945d1f260989b929f07fb7dce77",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/city_block_builder.gd",
+      "size": 4384,
+      "sha256": "bb7da6a631a7325f9b930268f8413301513572066558b97fc7e8afa80e6b2480",
+      "git_blob_sha": "c037cb2e0cb500b0e6fdb38e36a379b0fb24fb1d",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/diagnostics.gd",
+      "size": 5998,
+      "sha256": "2a49398ccf31b8e9c70f124299daf4cbd3a1fb2e58f4b69e7d9cfc8ea29879fe",
+      "git_blob_sha": "95a0220ec4d790dce418223773ae6e07f827648b",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/distant_city_panorama.gd",
+      "size": 14423,
+      "sha256": "1b4af7f227dbd0c0480d709e0d75c0273b709653a0df4d2783f6e3588b595223",
+      "git_blob_sha": "83dd5b89315d3db623dd7c3bd773bc6ca774dcb0",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/house_mesh_factory.gd",
+      "size": 6757,
+      "sha256": "1c6b42520752a7c373933e035d87175856f5657c6be65f2a3cff24aff614ce58",
+      "git_blob_sha": "634b9657f87076471fd24abe0dc428550929e9aa",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/hud.gd",
+      "size": 34960,
+      "sha256": "177561ba8c90872ba910d602f82d53120b8a04e58a07a89a15bee9da8aa4d38f",
+      "git_blob_sha": "88801d588524c1f29a08cb050fa48798c46ee115",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/player.gd",
+      "size": 28677,
+      "sha256": "f4abab503245e5a0cb188884ed3a306b5cf733cd9d09fac485fd4ff7ef70b364",
+      "git_blob_sha": "f534a57f11bcf936763350bba0ba4b7a6b8299d1",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/rain_screen_overlay.gd",
+      "size": 1645,
+      "sha256": "17a817a9827b85bc3f2fe97ed185894f351b0fe2a6faf6aa7ca54ff31d9443a6",
+      "git_blob_sha": "2efc08eae0cc2c808662886f5030303f0c1e5e24",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/static_geometry_batcher.gd",
+      "size": 21855,
+      "sha256": "38ad2567a37921f8475f0ee3009cf642fa2b210e579d0115e911faa6c52c8d8e",
+      "git_blob_sha": "5c9c589c820760abeda97bcdc2390fabc68857f0",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/street_furniture_builder.gd",
+      "size": 30592,
+      "sha256": "1479bf2f4bc9c26d89bea9670af4964ea0efedb0aaf6700103b40add95a7ad5c",
+      "git_blob_sha": "e9a6ad9fbc5e427818614ece718fdcae6c31195c",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/street_lighting_builder.gd",
+      "size": 15600,
+      "sha256": "122f87a9e2d7ff22e0adcc173896b050ca4f0d750267ecde2b15c6fef073af69",
+      "git_blob_sha": "91b686fe9ba56737cb8852432fc3597ad6ac7487",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/terrain_builder.gd",
+      "size": 13632,
+      "sha256": "3fea22121153bbe25b22d902f0c39b35eca56d79d6431da773025b2378270ed1",
+      "git_blob_sha": "c4e5a75d98189beb9cfb8138f1a0d66bc80f0108",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/vegetation_builder.gd",
+      "size": 6383,
+      "sha256": "3d855f5f4b9a64b8f3889b4d5dea94d6c983d73b11c92f82f0cd026399954b0a",
+      "git_blob_sha": "6ff29c278cd42b786cd5ccf4fe3ef5b62dd3b379",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world.gd",
+      "size": 83317,
+      "sha256": "e1fa33a213dd5a9cc1dc6f43da2356d0be63364bc11a16c9a2faeb7ec224cbec",
+      "git_blob_sha": "c1391625b166cca82051f03c9af07cbeef6332a0",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_camera_rig.gd",
+      "size": 6070,
+      "sha256": "66768ba044e939a846f1ce766f4385808731061d4644988aba8d50975cea0556",
+      "git_blob_sha": "0e1c103f6e559ba90cdfdadbf44e5efbec8d4a1e",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_chunk_builder.gd",
+      "size": 3689,
+      "sha256": "6cff1ea88fa45ccc4a417c564ba8b0d4257b9fe37771d8668c07a0226574b3f7",
+      "git_blob_sha": "39391c8c2d5dd9efaec00c92463176485a56e0e1",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_chunk_streamer.gd",
+      "size": 50779,
+      "sha256": "01b260445ec65b113201a613b51fc9085c280d1ef0cfd7f3cf7ce96fcab9ee36",
+      "git_blob_sha": "fca0c710d3d6ad476675db0915cb430c050561bb",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_day_night_cycle.gd",
+      "size": 32010,
+      "sha256": "248961a13a6d4d4c19e26e62e82980b3f2162268fa13981919b4966c14fc8e8f",
+      "git_blob_sha": "d7d12fd18e4f6c02df7f05dfd1782cbb4e4c582f",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_generation_context.gd",
+      "size": 7885,
+      "sha256": "6d70cd31d91242ce592cacfd2b25c1b4f55000507c4613cc8ce2731bea0f7797",
+      "git_blob_sha": "fbcb9daa13eeff41686fa30c3464084bad62d4b8",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_generation_plan.gd",
+      "size": 4161,
+      "sha256": "1ebecaa11a9e89edc262a30bf0696d279af99220cec433cf5981e712a2668a57",
+      "git_blob_sha": "5088b2de4050bba31f7cf3fcf76a2724f5da5684",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_interaction_service.gd",
+      "size": 7745,
+      "sha256": "f173b44dd9074eb2d3aceb5d3a6343300b51e77e0b3cfe3efe9a8078e41eadc1",
+      "git_blob_sha": "c15e1666de00348377a01a2043376647e9cd4e61",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_map_overlay.gd",
+      "size": 5463,
+      "sha256": "8a331af68a3f0381161ae2ea31bc67ba807247e79607185b90f351a4da374aa9",
+      "git_blob_sha": "708326da92697dc06373b3f51fa5775396593e48",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_surface_library.gd",
+      "size": 15323,
+      "sha256": "711d9e52dab5febb50b149bbba9737ac4e1510c03311685bd279cf1bf240c508",
+      "git_blob_sha": "03e368798312c8b13e7b8ae1324c15f889da2e85",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/scripts/world_weather_controller.gd",
+      "size": 20133,
+      "sha256": "72a4638249a703934bb6a94979ba65f1d2f64501e107428663fed4818d3abcf4",
+      "git_blob_sha": "40e7904bd815b5b52952e8621dd821c81e6db11b",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/shaders/rain_effect.gdshader",
+      "size": 2918,
+      "sha256": "be63f6c384cd160d47284052c3e2d75f09c0597a30f1e1e68b0a2c772f97f989",
+      "git_blob_sha": "cc95158b974a8533f1fc988114824d33069bd385",
+      "language": "godot-shader"
+    },
+    {
+      "path": "godot/tests/mesh_lod_smoke.gd",
+      "size": 6184,
+      "sha256": "7d888005b340e6844d3aa5e28e5891e859845d8c78c82ea63a66a44494fd8a1a",
+      "git_blob_sha": "9514fc27a408e0540e3a54ab53b5b1b37e995c17",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/tests/runtime_scene_smoke.gd",
+      "size": 134331,
+      "sha256": "14107aaad41e5ce11a965643956b3fedcc7ed347d9b20f6b4aad00eb0304b1a8",
+      "git_blob_sha": "b9548258e882e4b66e172c92597ad673a7e33804",
+      "language": "gdscript"
+    },
+    {
+      "path": "godot/tests/world_generation_determinism_smoke.gd",
+      "size": 2565,
+      "sha256": "040154802abb415345ae32b7e2bff22a83796226c1696fc809fcb3433a82653a",
+      "git_blob_sha": "7ada34530f3468fe829d33eab2e7e60a0da63365",
+      "language": "gdscript"
+    },
+    {
+      "path": "gradle.properties",
+      "size": 98,
+      "sha256": "96e419527da9aed278c8008a78a8ae19f669c99368687d4f952794ddd0261c80",
+      "git_blob_sha": "2b6e08790eb054d4a57d39a1322f49094dde0380",
+      "language": "properties"
+    },
+    {
+      "path": "settings.gradle",
+      "size": 331,
+      "sha256": "0e7375292e2cd0f7f6f4671980e19f7c4a3c19f961627dd2548c4f4233178aac",
+      "git_blob_sha": "285d14708b6e125298bda046b12886a26231036f",
+      "language": "gradle"
+    }
+  ],
+  "file_count": 66,
+  "total_bytes": 15869541,
+  "exclusion_note": "All 66 non-.refactor tracked files are SHA-256 hashed. The four .refactor/baseline-* control files are excluded to avoid a self-referential manifest; their Git blob IDs are preserved in Git history."
+}

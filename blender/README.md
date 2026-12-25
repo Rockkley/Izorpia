@@ -25,7 +25,3 @@ The `Blender assets` GitHub Actions workflow installs Blender, executes the gene
 ## Runtime boundary
 
 The generated GLB files are not loaded by the shipped APK yet. The existing Java renderer and sprite fallback remain frozen in this PR. A later separately approved PR must implement GLB loading, scene integration and runtime animation selection.
-
-## Android runtime verification
-
-The asset workflow also installs the generated APK on an Android API 35 emulator and checks the runtime log for successful loading of both Blender GLB models. The APK artifact is published only after this smoke test passes.

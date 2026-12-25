@@ -416,10 +416,11 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private boolean loadBlenderHouses() {
             try {
                 ByteArrayOutputStream encodedOut = new ByteArrayOutputStream();
-                for (int part = 0; part < 34; part++) {
-                    String assetPath = "models/blender_houses_v3_" + String.format(java.util.Locale.ROOT, "%02d", part) + ".b64";
+                for (int part = 0; part < 3; part++) {
+                    String assetPath = "models/blender_houses_instances_" +
+                            String.format(java.util.Locale.ROOT, "%02d", part) + ".b64";
                     try (InputStream in = context.getAssets().open(assetPath)) {
-                        byte[] chunk = new byte[8192];
+                        byte[] chunk = new byte[4096];
                         int read;
                         while ((read = in.read(chunk)) != -1) encodedOut.write(chunk, 0, read);
                     }
@@ -427,79 +428,138 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 byte[] compressed = Base64.decode(encodedOut.toByteArray(), Base64.DEFAULT);
                 ByteArrayOutputStream rawOut = new ByteArrayOutputStream();
                 try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
-                    byte[] chunk = new byte[8192];
+                    byte[] chunk = new byte[4096];
                     int read;
                     while ((read = in.read(chunk)) != -1) rawOut.write(chunk, 0, read);
                 }
                 ByteBuffer data = ByteBuffer.wrap(rawOut.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
-                if (data.remaining() < 32 || data.getInt() != 0x33485a49) {
-                    throw new IllegalStateException("Invalid Blender house asset header");
+                if (data.remaining() < 8 || data.getInt() != 0x314d4849) {
+                    throw new IllegalStateException("Invalid Blender house instance header");
                 }
-                int groups = data.getInt();
-                float minX = data.getFloat(), minY = data.getFloat(), minZ = data.getFloat();
-                float maxX = data.getFloat(), maxY = data.getFloat(), maxZ = data.getFloat();
-                if (groups <= 0 || groups > 32) throw new IllegalStateException("Invalid Blender house material count: " + groups);
-                float spanX = maxX - minX, spanY = maxY - minY, spanZ = maxZ - minZ;
-                for (int group = 0; group < groups; group++) {
-                    if (data.remaining() < 11) throw new IllegalStateException("Truncated Blender house material group");
-                    float red = (data.get() & 255) / 255f;
-                    float green = (data.get() & 255) / 255f;
-                    float blue = (data.get() & 255) / 255f;
-                    int vertexCount = data.getInt();
-                    int indexCount = data.getInt();
-                    long required = (long) vertexCount * 8L + (long) indexCount * 2L;
-                    if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
-                            required > data.remaining()) {
-                        throw new IllegalStateException("Invalid Blender house mesh size: vertices=" +
-                                vertexCount + " indices=" + indexCount);
-                    }
-                    float[] vertices = new float[vertexCount * 8];
-                    for (int i = 0; i < vertexCount; i++) {
-                        int qx = data.getShort() & 65535;
-                        int qy = data.getShort() & 65535;
-                        int qz = data.getShort() & 65535;
-                        float nx = data.get() / 127f;
-                        float ny = data.get() / 127f;
-                        float nz = 1f - Math.abs(nx) - Math.abs(ny);
-                        if (nz < 0f) {
-                            float oldX = nx;
-                            nx = (1f - Math.abs(ny)) * (oldX < 0f ? -1f : 1f);
-                            ny = (1f - Math.abs(oldX)) * (ny < 0f ? -1f : 1f);
-                        }
-                        float normalLength = (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
-                        if (normalLength > 0.000001f) {
-                            nx /= normalLength;
-                            ny /= normalLength;
-                            nz /= normalLength;
-                        }
-                        int out = i * 8;
-                        vertices[out] = minX + (qx / 65535f) * spanX;
-                        vertices[out + 1] = minY + (qy / 65535f) * spanY;
-                        vertices[out + 2] = minZ + (qz / 65535f) * spanZ;
-                        vertices[out + 3] = nx;
-                        vertices[out + 4] = ny;
-                        vertices[out + 5] = nz;
-                        vertices[out + 6] = 0f;
-                        vertices[out + 7] = 0f;
-                    }
-                    int[] indices = new int[indexCount];
-                    for (int i = 0; i < indexCount; i++) {
-                        indices[i] = data.getShort() & 65535;
-                        if (indices[i] >= vertexCount) {
-                            throw new IllegalStateException("Blender house index outside vertex range");
-                        }
-                    }
-                    blenderHouseMeshes.add(uploadBlenderHouseMesh(vertices, indices, red, green, blue));
+                int count = data.getShort() & 65535;
+                int scale = data.getShort() & 65535;
+                if (count != 336 || scale != 1000 || data.remaining() != count * 28) {
+                    throw new IllegalStateException("Invalid Blender house instance payload: count=" +
+                            count + " remaining=" + data.remaining());
                 }
-                if (data.hasRemaining()) throw new IllegalStateException("Unexpected trailing Blender house asset data");
-                Log.i(TAG, "Loaded Blender house models: materialGroups=" + blenderHouseMeshes.size());
-                return !blenderHouseMeshes.isEmpty();
+                java.util.HashMap<Integer, Builder> batches = new java.util.HashMap<>();
+                java.util.HashMap<Integer, float[]> colors = new java.util.HashMap<>();
+                Builder sphereTemplate = createSphereBuilder();
+                for (int record = 0; record < count; record++) {
+                    int kind = data.get() & 255;
+                    int redByte = data.get() & 255;
+                    int greenByte = data.get() & 255;
+                    int blueByte = data.get() & 255;
+                    int key = (redByte << 16) | (greenByte << 8) | blueByte;
+                    Builder batch = batches.get(key);
+                    if (batch == null) {
+                        batch = new Builder();
+                        batches.put(key, batch);
+                        colors.put(key, new float[]{redByte / 255f, greenByte / 255f, blueByte / 255f});
+                    }
+                    P center = new P(data.getShort() / (float)scale,
+                            data.getShort() / (float)scale, data.getShort() / (float)scale);
+                    P axisX = new P(data.getShort() / (float)scale,
+                            data.getShort() / (float)scale, data.getShort() / (float)scale);
+                    P axisY = new P(data.getShort() / (float)scale,
+                            data.getShort() / (float)scale, data.getShort() / (float)scale);
+                    P axisZ = new P(data.getShort() / (float)scale,
+                            data.getShort() / (float)scale, data.getShort() / (float)scale);
+                    if (kind == 0) {
+                        appendBlenderBox(batch, center, axisX, axisY, axisZ);
+                    } else if (kind == 1) {
+                        appendBlenderSphere(batch, sphereTemplate, center, axisX, axisY, axisZ);
+                    } else {
+                        throw new IllegalStateException("Unknown Blender house primitive type: " + kind);
+                    }
+                }
+                for (java.util.Map.Entry<Integer, Builder> entry : batches.entrySet()) {
+                    Builder batch = entry.getValue();
+                    if (batch.vertices.isEmpty() || batch.indices.isEmpty()) continue;
+                    float[] vertices = new float[batch.vertices.size()];
+                    for (int i = 0; i < vertices.length; i++) vertices[i] = batch.vertices.get(i);
+                    int[] indices = new int[batch.indices.size()];
+                    for (int i = 0; i < indices.length; i++) indices[i] = batch.indices.get(i);
+                    float[] color = colors.get(entry.getKey());
+                    blenderHouseMeshes.add(uploadBlenderHouseMesh(vertices, indices,
+                            color[0], color[1], color[2]));
+                }
+                if (data.hasRemaining() || blenderHouseMeshes.isEmpty()) {
+                    throw new IllegalStateException("Blender house instance data was not fully consumed");
+                }
+                Log.i(TAG, "Loaded Blender house models: instances=" + count +
+                        " materialGroups=" + blenderHouseMeshes.size());
+                return true;
             } catch (Throwable error) {
                 blenderHouseMeshes.clear();
                 Log.e(TAG, "Could not load Blender house models", error);
                 return false;
             }
         }
+
+        private void appendBlenderBox(Builder out, P c, P x, P y, P z) {
+            P p000 = combine(c,x,-1,y,-1,z,-1);
+            P p100 = combine(c,x, 1,y,-1,z,-1);
+            P p110 = combine(c,x, 1,y, 1,z,-1);
+            P p010 = combine(c,x,-1,y, 1,z,-1);
+            P p001 = combine(c,x,-1,y,-1,z, 1);
+            P p101 = combine(c,x, 1,y,-1,z, 1);
+            P p111 = combine(c,x, 1,y, 1,z, 1);
+            P p011 = combine(c,x,-1,y, 1,z, 1);
+            float det = dot(x, cross(y,z));
+            float sign = det < 0f ? -1f : 1f;
+            P nx = scale(cross(y,z), sign);
+            P ny = scale(cross(z,x), sign);
+            P nz = scale(cross(x,y), sign);
+            appendBlenderQuad(out,p100,p110,p111,p101,nx,sign);
+            appendBlenderQuad(out,p000,p001,p011,p010,scale(nx,-1f),sign);
+            appendBlenderQuad(out,p011,p111,p110,p010,ny,sign);
+            appendBlenderQuad(out,p000,p100,p101,p001,scale(ny,-1f),sign);
+            appendBlenderQuad(out,p001,p101,p111,p011,nz,sign);
+            appendBlenderQuad(out,p000,p010,p110,p100,scale(nz,-1f),sign);
+        }
+
+        private void appendBlenderQuad(Builder out, P a, P b, P c, P d,
+                                       P normalVector, float orientation) {
+            float[] normal = normalize(new float[]{normalVector.x,normalVector.y,normalVector.z});
+            if (orientation < 0f) {
+                P swap = b; b = d; d = swap;
+            }
+            out.vertex(a,normal,0f,0f);
+            out.vertex(b,normal,1f,0f);
+            out.vertex(c,normal,1f,1f);
+            out.vertex(a,normal,0f,0f);
+            out.vertex(c,normal,1f,1f);
+            out.vertex(d,normal,0f,1f);
+        }
+
+        private void appendBlenderSphere(Builder out, Builder sphere, P center,
+                                         P axisX, P axisY, P axisZ) {
+            float det = dot(axisX,cross(axisY,axisZ));
+            if (Math.abs(det) < 0.0000001f) return;
+            P nx = scale(cross(axisY,axisZ),1f/det);
+            P ny = scale(cross(axisZ,axisX),1f/det);
+            P nz = scale(cross(axisX,axisY),1f/det);
+            for (int i=0;i<sphere.vertices.size();i+=8) {
+                float px=sphere.vertices.get(i), py=sphere.vertices.get(i+1), pz=sphere.vertices.get(i+2);
+                float vx=sphere.vertices.get(i+3), vy=sphere.vertices.get(i+4), vz=sphere.vertices.get(i+5);
+                P position=combine(center,axisX,px,axisY,py,axisZ,pz);
+                P normal=combine(new P(0f,0f,0f),nx,vx,ny,vy,nz,vz);
+                float[] nn=normalize(new float[]{normal.x,normal.y,normal.z});
+                out.vertex(position,nn,sphere.vertices.get(i+6),sphere.vertices.get(i+7));
+            }
+        }
+
+        private static P combine(P center, P x, float sx, P y, float sy, P z, float sz) {
+            return new P(center.x+x.x*sx+y.x*sy+z.x*sz,
+                    center.y+x.y*sx+y.y*sy+z.y*sz,
+                    center.z+x.z*sx+y.z*sy+z.z*sz);
+        }
+        private static P cross(P a,P b) {
+            return new P(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);
+        }
+        private static float dot(P a,P b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+        private static P scale(P a,float v) { return new P(a.x*v,a.y*v,a.z*v); }
 
         private BlenderHouseMesh uploadBlenderHouseMesh(float[] vertices, int[] indices,
                                                           float red, float green, float blue) {

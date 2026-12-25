@@ -159,7 +159,12 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         @Override public void onDrawFrame(GL10 ignored) {
-            if (!ready || failed) return;
+            if (!ready || failed) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight);
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
+                return;
+            }
             try {
             long now = System.nanoTime();
             float dt = lastFrameNs == 0L ? 0.016f :
@@ -440,13 +445,18 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private void buildWorld() {
             try {
                 glbModel = GlbAssetLoader.load(context);
+                if (glbModel == null || glbModel.environment.isEmpty() || glbModel.character.isEmpty()) {
+                    throw new IllegalStateException("Blender GLB assets are incomplete: environmentParts=" +
+                            (glbModel == null ? 0 : glbModel.environment.size()) +
+                            " characterParts=" + (glbModel == null ? 0 : glbModel.character.size()));
+                }
                 glbModel.upload();
                 Log.i(TAG, "Blender GLB assets loaded: environmentParts=" +
                         glbModel.environment.size() + " characterParts=" + glbModel.character.size());
             } catch (Throwable error) {
                 glbModel = null;
-                Log.e(TAG, "Blender GLB load failed; using procedural compatibility renderer", error);
-                buildProceduralWorld();
+                Log.e(TAG, "Blender GLB load failed; procedural fallback is disabled", error);
+                throw new IllegalStateException("Required Blender GLB assets could not be loaded", error);
             }
         }
 

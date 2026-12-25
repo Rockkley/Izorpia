@@ -41,6 +41,10 @@ final class GlbAssetLoader {
         final float[][] baseT, baseR, baseS, inverseBind;
         final int[] joints;
         final Map<String,Integer> boneByName = new HashMap<>();
+        final Map<String,ArrayList<AnimationChannel>> animationClips = new HashMap<>();
+        final Map<String,Float> animationDurations = new HashMap<>();
+        float lastHeadingStep = Float.NaN;
+        float turnStartedAt = -1f;
         final int[] jointNodes;
         final float[][] global = new float[64][];
         String activeClip = "";
@@ -72,6 +76,41 @@ final class GlbAssetLoader {
             for(int i=0;i<ja.length();i++){joints[i]=ja.getInt(i);jointNodes[i]=joints[i];}
             inverseBind=readMatrices(chr,skin.getInt("inverseBindMatrices"),joints.length);
             readCharacter(chr);
+            readAnimations(chr);
+        }
+
+        private static final class AnimationChannel {
+            int node, components;
+            String path, interpolation;
+            float[] times, values;
+        }
+
+        private void readAnimations(JSONObject doc) throws Exception {
+            if (animations == null) return;
+            for (int i=0;i<animations.length();i++) {
+                JSONObject animation=animations.getJSONObject(i);
+                String name=animation.optString("name","clip_"+i);
+                JSONArray samplers=animation.getJSONArray("samplers");
+                JSONArray channels=animation.getJSONArray("channels");
+                ArrayList<AnimationChannel> parsed=new ArrayList<>();
+                float duration=0f;
+                for(int k=0;k<channels.length();k++) {
+                    JSONObject channel=channels.getJSONObject(k);
+                    JSONObject target=channel.getJSONObject("target");
+                    JSONObject sampler=samplers.getJSONObject(channel.getInt("sampler"));
+                    AnimationChannel out=new AnimationChannel();
+                    out.node=target.getInt("node");
+                    out.path=target.getString("path");
+                    out.interpolation=sampler.optString("interpolation","LINEAR");
+                    out.times=readFloats(doc,sampler.getInt("input"));
+                    out.values=readFloats(doc,sampler.getInt("output"));
+                    out.components=components(doc.getJSONArray("accessors").getJSONObject(sampler.getInt("output")).getString("type"));
+                    if(out.times.length>0)duration=Math.max(duration,out.times[out.times.length-1]);
+                    parsed.add(out);
+                }
+                animationClips.put(name,parsed);
+                animationDurations.put(name,duration);
+            }
         }
 
         void upload() {
@@ -79,24 +118,34 @@ final class GlbAssetLoader {
             for(Part p:character)uploadPart(p,true);
         }
 
-        void updateCharacter(boolean moving, boolean running, float seconds) {
-            String clip = moving ? (running ? "Run" : "Walk") : "Idle";
-            if(clip.equals(activeClip) && Math.abs(seconds-lastTime)<0.015f)return;
+        void updateCharacter(boolean moving, boolean running, float seconds, float headingStep) {
+            if (Float.isNaN(lastHeadingStep)) lastHeadingStep=headingStep;
+            float headingDelta=Math.abs(headingStep-lastHeadingStep);
+            headingDelta=Math.min(headingDelta,Math.abs(8f-headingDelta));
+            if (headingDelta>=3.5f) turnStartedAt=seconds;
+            lastHeadingStep=headingStep;
+            String clip=(turnStartedAt>=0f && seconds-turnStartedAt<animationDurations.getOrDefault("Turn_180",0f))
+                    ? "Turn_180" : (moving ? (running ? "Run" : "Walk") : "Idle");
+            ArrayList<AnimationChannel> tracks=animationClips.get(clip);
+            if(tracks==null || tracks.isEmpty()) tracks=animationClips.get("Idle");
+            if(tracks==null) return;
             activeClip=clip;lastTime=seconds;
-            float phase=seconds*(running?9.0f:5.8f);
-            float amp=moving?(running?0.86f:0.48f):0.025f;
+            float duration=animationDurations.getOrDefault(clip,0f);
+            float clipTime=clip.equals("Turn_180")?Math.max(0f,seconds-turnStartedAt):seconds;
+            if(duration>0f && !clip.equals("Turn_180"))clipTime=clipTime%duration;
+            float[][] translations=new float[baseT.length][];
             float[][] rotations=new float[baseR.length][];
-            for(int i=0;i<rotations.length;i++)rotations[i]=baseR[i].clone();
-            rotateBone(rotations,"upper_leg.L", (float)Math.sin(phase)*amp);
-            rotateBone(rotations,"upper_leg.R",-(float)Math.sin(phase)*amp);
-            rotateBone(rotations,"lower_leg.L",Math.max(0f,-(float)Math.sin(phase))*amp*0.72f);
-            rotateBone(rotations,"lower_leg.R",Math.max(0f,(float)Math.sin(phase))*amp*0.72f);
-            rotateBone(rotations,"upper_arm.L",-(float)Math.sin(phase)*amp*0.62f);
-            rotateBone(rotations,"upper_arm.R",(float)Math.sin(phase)*amp*0.62f);
-            rotateBone(rotations,"spine",moving?0.035f:0.012f*(float)Math.sin(seconds));
-            rotateBone(rotations,"head",0.012f*(float)Math.sin(seconds*0.7f));
+            float[][] scales=new float[baseS.length][];
+            for(int i=0;i<baseT.length;i++){translations[i]=baseT[i].clone();rotations[i]=baseR[i].clone();scales[i]=baseS[i].clone();}
+            for(AnimationChannel track:tracks) {
+                if(track.node<0||track.node>=parents.length)continue;
+                float[] value=sample(track,clipTime);
+                if("translation".equals(track.path))translations[track.node]=value;
+                else if("rotation".equals(track.path))rotations[track.node]=value;
+                else if("scale".equals(track.path))scales[track.node]=value;
+            }
             float[][] matrices=new float[parents.length][];
-            for(int i=0;i<parents.length;i++)globalMatrix(i,rotations,matrices);
+            for(int i=0;i<parents.length;i++)globalMatrix(i,translations,rotations,scales,matrices);
             float[][] jointMatrices=new float[joints.length][];
             for(int i=0;i<joints.length;i++)jointMatrices[i]=multiply(matrices[joints[i]],inverseBind[i]);
             for(Part p:character) {
@@ -142,12 +191,50 @@ final class GlbAssetLoader {
             r[i]=quatMultiply(baseR[i],d);
         }
 
-        private float[] globalMatrix(int i,float[][] rotations,float[][] cache) {
+        private float[] globalMatrix(int i,float[][] translations,float[][] rotations,float[][] scales,float[][] cache) {
             if(cache[i]!=null)return cache[i];
-            float[] local=trs(baseT[i],rotations[i],baseS[i]);
+            float[] local=trs(translations[i],rotations[i],scales[i]);
             int parent=parents[i];
-            cache[i]=parent<0?local:multiply(globalMatrix(parent,rotations,cache),local);
+            cache[i]=parent<0?local:multiply(globalMatrix(parent,translations,rotations,scales,cache),local);
             return cache[i];
+        }
+
+        private float[] sample(AnimationChannel track,float time) {
+            int count=track.times.length, components=track.components;
+            if(count<=1)return slice(track.values,0,components);
+            int left=0;
+            while(left+1<count && track.times[left+1]<=time)left++;
+            if("STEP".equals(track.interpolation) || left>=count-1)
+                return slice(track.values,left*components,components);
+            int right=left+1;
+            float span=track.times[right]-track.times[left];
+            float t=span<=1e-6f?0f:(time-track.times[left])/span;
+            float[] a=slice(track.values,left*components,components);
+            float[] b=slice(track.values,right*components,components);
+            if("rotation".equals(track.path))return slerp(a,b,t);
+            for(int i=0;i<components;i++)a[i]=a[i]+(b[i]-a[i])*t;
+            return a;
+        }
+
+        private float[] slice(float[] source,int offset,int count) {
+            float[] out=new float[count];
+            System.arraycopy(source,offset,out,0,count);
+            return out;
+        }
+
+        private float[] slerp(float[] a,float[] b,float t) {
+            float dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3];
+            float[] end=b;
+            if(dot<0f){dot=-dot;end=new float[]{-b[0],-b[1],-b[2],-b[3]};}
+            if(dot>0.9995f) {
+                float[] q=new float[4];float len=0f;
+                for(int i=0;i<4;i++){q[i]=a[i]+t*(end[i]-a[i]);len+=q[i]*q[i];}
+                len=(float)Math.sqrt(len);for(int i=0;i<4;i++)q[i]/=Math.max(len,1e-7f);return q;
+            }
+            double theta=Math.acos(Math.max(-1f,Math.min(1f,dot)));
+            double sin=Math.sin(theta);
+            float wa=(float)(Math.sin((1f-t)*theta)/sin),wb=(float)(Math.sin(t*theta)/sin);
+            return new float[]{wa*a[0]+wb*end[0],wa*a[1]+wb*end[1],wa*a[2]+wb*end[2],wa*a[3]+wb*end[3]};
         }
 
         private void readEnvironment(JSONObject doc) throws Exception {

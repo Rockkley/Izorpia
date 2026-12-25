@@ -203,7 +203,7 @@ final class GlbAssetLoader {
                     Builder b=new Builder();
                     for(int v=0;v<pos.length/3;v++)b.vertex(pos[v*3],pos[v*3+1],pos[v*3+2],
                             nor[v*3],nor[v*3+1],nor[v*3+2],uv[v*2],uv[v*2+1]);
-                    for(int x:idx)b.indices.add(x);
+                    for(int t=0;t+2<idx.length;t+=3){b.indices.add(idx[t]);b.indices.add(idx[t+2]);b.indices.add(idx[t+1]);}
                     Part p=part(b,materialColor(mats,prim.optInt("material",0)),true);
                     p.sourcePositions=pos;p.sourceNormals=nor;p.sourceUv=uv;p.sourceJoints=ji;p.sourceWeights=weights;
                     character.add(p);

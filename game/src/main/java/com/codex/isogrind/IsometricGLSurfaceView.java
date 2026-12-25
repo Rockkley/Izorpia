@@ -50,6 +50,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 moving, running, animationFrame);
     }
 
+    boolean hasFailed() { return worldRenderer.hasFailed(); }
+
     private static final class GameState {
         final float playerX, playerZ, cameraX, cameraZ, cameraStep, headingStep;
         final float flashlightAimStep, gameHours;
@@ -108,6 +110,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private volatile boolean ready;
         private volatile boolean failed;
         private boolean shadowAvailable;
+        private GlbAssetLoader.Model glbModel;
+        private int whiteTexture;
 
         WorldRenderer(Context context) { this.context = context.getApplicationContext(); }
 
@@ -206,6 +210,10 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             GLES30.glUseProgram(litProgram);
             setLitUniforms(s, eyeX, eyeY, eyeZ);
             for (Mesh mesh : meshes) drawLitMesh(mesh);
+            if (glbModel != null) {
+                Matrix.setIdentityM(model, 0);
+                for (GlbAssetLoader.Part part : glbModel.environment) drawGlbPart(part, false);
+            }
             drawPlayer(s, false);
             } catch (Throwable error) {
                 failed = true;
@@ -247,6 +255,10 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             int lightVpLoc = GLES30.glGetUniformLocation(shadowProgram, "uLightVP");
             GLES30.glUniformMatrix4fv(lightVpLoc, 1, false, lightViewProjection, 0);
             for (Mesh mesh : meshes) drawShadowMesh(mesh);
+            if (glbModel != null) {
+                Matrix.setIdentityM(model, 0);
+                for (GlbAssetLoader.Part part : glbModel.environment) drawGlbPart(part, true);
+            }
             drawPlayer(s, true);
         }
 
@@ -313,6 +325,47 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             GLES30.glDrawElements(GLES30.GL_TRIANGLES,mesh.indexCount,GLES30.GL_UNSIGNED_INT,0);
         }
 
+        private void drawGlbPart(GlbAssetLoader.Part part, boolean shadowPass) {
+            if (shadowPass) {
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(shadowProgram,"uModel"),
+                        1,false,model,0);
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,part.vertexBuffer);
+                GLES30.glEnableVertexAttribArray(0);
+                GLES30.glVertexAttribPointer(0,3,GLES30.GL_FLOAT,false,32,0);
+                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,part.indexBuffer);
+                GLES30.glDrawElements(GLES30.GL_TRIANGLES,part.indexCount,GLES30.GL_UNSIGNED_INT,0);
+                return;
+            }
+            if (whiteTexture == 0) {
+                int[] id = new int[1];
+                GLES30.glGenTextures(1,id,0);
+                whiteTexture = id[0];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,whiteTexture);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                ByteBuffer pixel = ByteBuffer.allocateDirect(4);
+                pixel.put((byte)255).put((byte)255).put((byte)255).put((byte)255).position(0);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA,1,1,0,
+                        GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,pixel);
+            }
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(litProgram,"uModel"),1,false,model,0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,whiteTexture);
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram,"uTint"),
+                    part.red,part.green,part.blue);
+            float e=part.emissive;
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram,"uEmissive"),e,e,e);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,part.vertexBuffer);
+            GLES30.glEnableVertexAttribArray(0);
+            GLES30.glVertexAttribPointer(0,3,GLES30.GL_FLOAT,false,32,0);
+            GLES30.glEnableVertexAttribArray(1);
+            GLES30.glVertexAttribPointer(1,3,GLES30.GL_FLOAT,false,32,12);
+            GLES30.glEnableVertexAttribArray(2);
+            GLES30.glVertexAttribPointer(2,2,GLES30.GL_FLOAT,false,32,24);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,part.indexBuffer);
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES,part.indexCount,GLES30.GL_UNSIGNED_INT,0);
+        }
+
         private void drawShadowMesh(Mesh mesh) {
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,mesh.vertexBuffer);
             GLES30.glEnableVertexAttribArray(0);
@@ -334,6 +387,14 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         private void drawPlayer(GameState s, boolean shadowPass) {
+            if (glbModel != null) {
+                glbModel.updateCharacter(s.moving, s.running, elapsedSeconds, s.headingStep);
+                Matrix.setIdentityM(model, 0);
+                Matrix.translateM(model, 0, s.playerX, 0f, s.playerZ);
+                Matrix.rotateM(model, 0, -((s.headingStep - 1f) * 45f), 0f, 1f, 0f);
+                for (GlbAssetLoader.Part part : glbModel.character) drawGlbPart(part, shadowPass);
+                return;
+            }
             float phase = s.animationFrame * (float)(Math.PI * 2.0 / 24.0);
             float stride = s.moving ? (float)Math.sin(phase) * (s.running ? 0.72f : 0.38f) : 0.025f*(float)Math.sin(elapsedSeconds);
             float yaw = -((s.headingStep - 1f) * 45f);
@@ -377,6 +438,19 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         private void buildWorld() {
+            try {
+                glbModel = GlbAssetLoader.load(context);
+                glbModel.upload();
+                Log.i(TAG, "Blender GLB assets loaded: environmentParts=" +
+                        glbModel.environment.size() + " characterParts=" + glbModel.character.size());
+            } catch (Throwable error) {
+                glbModel = null;
+                Log.e(TAG, "Blender GLB load failed; using procedural compatibility renderer", error);
+                buildProceduralWorld();
+            }
+        }
+
+        private void buildProceduralWorld() {
             for (int i=0;i<MAT_COUNT;i++) builders[i]=new Builder();
             addQuad(MAT_GRASS,point(-55,0,-55),point(-55,0,55),point(55,0,55),point(55,0,-55),
                     new float[]{0f,1f,0f},55f,55f);

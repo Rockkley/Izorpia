@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -52,3 +52,72 @@ jobs:
           path: build/blender/*
           if-no-files-found: error
           retention-days: 30
+      - name: Publish compressed runtime assets to the current branch
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          mkdir -p game/src/main/assets/models
+          gzip -n -9 -c build/blender/environment.glb > game/src/main/assets/models/environment.glb.gz
+          gzip -n -9 -c build/blender/character.glb > game/src/main/assets/models/character.glb.gz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add game/src/main/assets/models/environment.glb.gz game/src/main/assets/models/character.glb.gz
+          if git diff --cached --quiet; then
+            echo "Compressed assets are already up to date."
+          else
+            git commit -m "build(android): publish compressed Blender runtime assets"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin HEAD:"refs/heads/${GITHUB_REF_NAME}"
+          fi
+
+  build-android-apk:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch with generated runtime assets
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 'latest'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build debug APK with Blender assets
+        run: gradle --no-daemon :game:assembleDebug
+      - name: Verify Blender GLB runtime on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb logcat -c
+            adb install -r game/build/outputs/apk/debug/game-debug.apk
+            adb shell am start -n com.codex.isogrind/.MainActivity
+            sleep 20
+            adb logcat -d -v time | grep -E 'IzorpiaGLES|IzorpiaGLB' > glb-runtime.log || true
+            cat glb-runtime.log
+            grep -q 'Blender GLB assets loaded:' glb-runtime.log
+            if grep -Eq 'Blender GLB load failed|OpenGL initialization failed|OpenGL frame failed' glb-runtime.log; then
+              echo 'Blender GLB runtime smoke test failed.'
+              exit 1
+            fi
+      - name: Upload APK containing Blender assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: Izorpia-0.10.1-runtime-verified-debug-apk
+          path: game/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

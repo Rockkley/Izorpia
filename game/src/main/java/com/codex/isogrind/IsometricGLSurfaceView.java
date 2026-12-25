@@ -10,7 +10,13 @@ import android.opengl.GLSurfaceView;
 import android.opengl.GLUtils;
 import android.opengl.Matrix;
 import android.util.Log;
+import android.util.Base64;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.zip.GZIPInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -49,6 +55,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 headingStep, flashlightAimStep, gameHours, flashlightOn,
                 moving, running, animationFrame);
     }
+
+    boolean hasFailed() { return worldRenderer.hasFailed(); }
 
     private static final class GameState {
         final float playerX, playerZ, cameraX, cameraZ, cameraStep, headingStep;
@@ -97,11 +105,13 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private final float[] sunDirection = new float[3], lampPositions = new float[24],
                 lampColors = new float[24], lampRadii = new float[8];
         private final ArrayList<Mesh> meshes = new ArrayList<>();
+        private final ArrayList<BlenderHouseMesh> blenderHouseMeshes = new ArrayList<>();
         private final Builder[] builders = new Builder[MAT_COUNT];
         private final int[] textures = new int[MAT_COUNT];
         private Mesh cubeMesh, sphereMesh;
         private int litProgram, shadowProgram;
         private int shadowFramebuffer, shadowTexture;
+        private int houseWhiteTexture;
         private int surfaceWidth = 1, surfaceHeight = 1;
         private long lastFrameNs;
         private float elapsedSeconds;
@@ -134,6 +144,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 shadowProgram = createProgram(SHADOW_VERTEX, SHADOW_FRAGMENT);
                 buildWorld();
                 uploadTextures();
+                createHouseWhiteTexture();
                 createShadowTarget();
                 int glError = GLES30.glGetError();
                 if (glError != GLES30.GL_NO_ERROR) {
@@ -206,6 +217,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             GLES30.glUseProgram(litProgram);
             setLitUniforms(s, eyeX, eyeY, eyeZ);
             for (Mesh mesh : meshes) drawLitMesh(mesh);
+            for (BlenderHouseMesh mesh : blenderHouseMeshes) drawBlenderHouse(mesh);
             drawPlayer(s, false);
             } catch (Throwable error) {
                 failed = true;
@@ -247,6 +259,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             int lightVpLoc = GLES30.glGetUniformLocation(shadowProgram, "uLightVP");
             GLES30.glUniformMatrix4fv(lightVpLoc, 1, false, lightViewProjection, 0);
             for (Mesh mesh : meshes) drawShadowMesh(mesh);
+            for (BlenderHouseMesh mesh : blenderHouseMeshes) drawBlenderHouseShadow(mesh);
             drawPlayer(s, true);
         }
 
@@ -385,7 +398,10 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             addGroundRect(MAT_ROAD,-1.55f,-42f,1.55f,42f,3f,42f);
             addGroundRect(MAT_ROAD,-13.5f,-14.3f,13.5f,-11.7f,27f,2.6f);
             addGroundRect(MAT_ROAD,-13.5f,11.7f,13.5f,14.3f,27f,2.6f);
-            for (int i=0;i<HOUSE_X.length;i++) addHouse(i);
+            if (!loadBlenderHouses()) {
+                Log.w(TAG, "Blender house asset unavailable; using original procedural houses");
+                for (int i=0;i<HOUSE_X.length;i++) addHouse(i);
+            }
             addVegetation();
             addStreetLamps();
             addRocks();
@@ -395,6 +411,148 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             }
             cubeMesh=uploadMesh(MAT_METAL,createCubeBuilder());
             sphereMesh=uploadMesh(MAT_STONE,createSphereBuilder());
+        }
+
+        private boolean loadBlenderHouses() {
+            try {
+                ByteArrayOutputStream encodedOut = new ByteArrayOutputStream();
+                try (InputStream in = context.getAssets().open("models/blender_houses_v3.gz.b64")) {
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while ((read = in.read(chunk)) != -1) encodedOut.write(chunk, 0, read);
+                }
+                byte[] compressed = Base64.decode(encodedOut.toByteArray(), Base64.DEFAULT);
+                ByteArrayOutputStream rawOut = new ByteArrayOutputStream();
+                try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while ((read = in.read(chunk)) != -1) rawOut.write(chunk, 0, read);
+                }
+                ByteBuffer data = ByteBuffer.wrap(rawOut.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
+                if (data.remaining() < 32 || data.getInt() != 0x33485a49) {
+                    throw new IllegalStateException("Invalid Blender house asset header");
+                }
+                int groups = data.getInt();
+                float minX = data.getFloat(), minY = data.getFloat(), minZ = data.getFloat();
+                float maxX = data.getFloat(), maxY = data.getFloat(), maxZ = data.getFloat();
+                if (groups <= 0 || groups > 32) throw new IllegalStateException("Invalid Blender house material count: " + groups);
+                float spanX = maxX - minX, spanY = maxY - minY, spanZ = maxZ - minZ;
+                for (int group = 0; group < groups; group++) {
+                    if (data.remaining() < 11) throw new IllegalStateException("Truncated Blender house material group");
+                    float red = (data.get() & 255) / 255f;
+                    float green = (data.get() & 255) / 255f;
+                    float blue = (data.get() & 255) / 255f;
+                    int vertexCount = data.getInt();
+                    int indexCount = data.getInt();
+                    long required = (long) vertexCount * 8L + (long) indexCount * 2L;
+                    if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
+                            required > data.remaining()) {
+                        throw new IllegalStateException("Invalid Blender house mesh size: vertices=" +
+                                vertexCount + " indices=" + indexCount);
+                    }
+                    float[] vertices = new float[vertexCount * 8];
+                    for (int i = 0; i < vertexCount; i++) {
+                        int qx = data.getShort() & 65535;
+                        int qy = data.getShort() & 65535;
+                        int qz = data.getShort() & 65535;
+                        float nx = data.get() / 127f;
+                        float ny = data.get() / 127f;
+                        float nz = 1f - Math.abs(nx) - Math.abs(ny);
+                        if (nz < 0f) {
+                            float oldX = nx;
+                            nx = (1f - Math.abs(ny)) * (oldX < 0f ? -1f : 1f);
+                            ny = (1f - Math.abs(oldX)) * (ny < 0f ? -1f : 1f);
+                        }
+                        float normalLength = (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
+                        if (normalLength > 0.000001f) {
+                            nx /= normalLength;
+                            ny /= normalLength;
+                            nz /= normalLength;
+                        }
+                        int out = i * 8;
+                        vertices[out] = minX + (qx / 65535f) * spanX;
+                        vertices[out + 1] = minY + (qy / 65535f) * spanY;
+                        vertices[out + 2] = minZ + (qz / 65535f) * spanZ;
+                        vertices[out + 3] = nx;
+                        vertices[out + 4] = ny;
+                        vertices[out + 5] = nz;
+                        vertices[out + 6] = 0f;
+                        vertices[out + 7] = 0f;
+                    }
+                    int[] indices = new int[indexCount];
+                    for (int i = 0; i < indexCount; i++) {
+                        indices[i] = data.getShort() & 65535;
+                        if (indices[i] >= vertexCount) {
+                            throw new IllegalStateException("Blender house index outside vertex range");
+                        }
+                    }
+                    blenderHouseMeshes.add(uploadBlenderHouseMesh(vertices, indices, red, green, blue));
+                }
+                if (data.hasRemaining()) throw new IllegalStateException("Unexpected trailing Blender house asset data");
+                Log.i(TAG, "Loaded Blender house models: materialGroups=" + blenderHouseMeshes.size());
+                return !blenderHouseMeshes.isEmpty();
+            } catch (Throwable error) {
+                blenderHouseMeshes.clear();
+                Log.e(TAG, "Could not load Blender house models", error);
+                return false;
+            }
+        }
+
+        private BlenderHouseMesh uploadBlenderHouseMesh(float[] vertices, int[] indices,
+                                                          float red, float green, float blue) {
+            int[] ids = new int[2];
+            GLES30.glGenBuffers(2, ids, 0);
+            FloatBuffer vb = ByteBuffer.allocateDirect(vertices.length * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            vb.put(vertices).position(0);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[0]);
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, vertices.length * 4, vb, GLES30.GL_STATIC_DRAW);
+            IntBuffer ib = ByteBuffer.allocateDirect(indices.length * 4)
+                    .order(ByteOrder.nativeOrder()).asIntBuffer();
+            ib.put(indices).position(0);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ids[1]);
+            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, indices.length * 4, ib, GLES30.GL_STATIC_DRAW);
+            return new BlenderHouseMesh(ids[0], ids[1], indices.length, red, green, blue);
+        }
+
+        private void createHouseWhiteTexture() {
+            int[] ids = new int[1];
+            GLES30.glGenTextures(1, ids, 0);
+            houseWhiteTexture = ids[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, houseWhiteTexture);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+            ByteBuffer pixel = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
+            pixel.put((byte)255).put((byte)255).put((byte)255).put((byte)255).position(0);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, 1, 1, 0,
+                    GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixel);
+        }
+
+        private void drawBlenderHouse(BlenderHouseMesh mesh) {
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(litProgram, "uModel"), 1, false, IDENTITY, 0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, houseWhiteTexture);
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram, "uTint"),
+                    mesh.red, mesh.green, mesh.blue);
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(litProgram, "uEmissive"), 0f, 0f, 0f);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer);
+            GLES30.glEnableVertexAttribArray(0);
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 32, 0);
+            GLES30.glEnableVertexAttribArray(1);
+            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 32, 12);
+            GLES30.glEnableVertexAttribArray(2);
+            GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, 32, 24);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0);
+        }
+
+        private void drawBlenderHouseShadow(BlenderHouseMesh mesh) {
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(shadowProgram, "uModel"), 1, false, IDENTITY, 0);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer);
+            GLES30.glEnableVertexAttribArray(0);
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 32, 0);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0);
         }
 
         private void addHouse(int index) {
@@ -765,7 +923,8 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 int r=clamp(base[material][0]+noise+pattern),g=clamp(base[material][1]+noise+pattern),b=clamp(base[material][2]+noise+pattern);
                 pixels[y*size+x]=Color.rgb(r,g,b);
             }
-            Bitmap bitmap=Bitmap.createBitmap(pixels,size,size,Bitmap.Config.ARGB_8888);
+            Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+            bitmap.setPixels(pixels,0,size,0,0,size,size);
             Canvas canvas=new Canvas(bitmap);
             Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
             if(material==MAT_ROOF) {
@@ -861,6 +1020,13 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private static final class Mesh {
             final int material,vertexBuffer,indexBuffer,indexCount;
             Mesh(int material,int vb,int ib,int count){this.material=material;vertexBuffer=vb;indexBuffer=ib;indexCount=count;}
+        }
+        private static final class BlenderHouseMesh {
+            final int vertexBuffer,indexBuffer,indexCount;
+            final float red,green,blue;
+            BlenderHouseMesh(int vb,int ib,int count,float r,float g,float b) {
+                vertexBuffer=vb;indexBuffer=ib;indexCount=count;red=r;green=g;blue=b;
+            }
         }
 
         private static final String LIT_VERTEX =

@@ -870,7 +870,10 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 int r=clamp(base[material][0]+noise+pattern),g=clamp(base[material][1]+noise+pattern),b=clamp(base[material][2]+noise+pattern);
                 pixels[y*size+x]=Color.rgb(r,g,b);
             }
-            Bitmap bitmap=Bitmap.createBitmap(pixels,size,size,Bitmap.Config.ARGB_8888);
+            // Bitmap.createBitmap(int[], ...) returns an immutable bitmap.
+            // Canvas requires a mutable target, so allocate one and copy the pixels.
+            Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+            bitmap.setPixels(pixels,0,size,0,0,size,size);
             Canvas canvas=new Canvas(bitmap);
             Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
             if(material==MAT_ROOF) {

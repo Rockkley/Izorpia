@@ -257,12 +257,12 @@ final class GlbAssetLoader {
         JSONObject doc=new JSONObject(new String(json,java.nio.charset.StandardCharsets.UTF_8).trim());
         int binLength=b.getInt(),binType=b.getInt();
         if(binType!=0x004e4942||binLength<0||binLength>b.remaining())throw new IllegalStateException("Invalid GLB BIN chunk");
-        byte[] bin=new byte[binLength];b.get(bin);doc.put("__binary",java.util.Base64.getEncoder().encodeToString(bin));
+        byte[] bin=new byte[binLength];b.get(bin);doc.put("__binary",bin);
         return doc;
     }
 
     private static byte[] binary(JSONObject doc) throws Exception {
-        return android.util.Base64.decode(doc.getString("__binary"),android.util.Base64.DEFAULT);
+        return (byte[])doc.get("__binary");
     }
 
     private static float[] readFloats(JSONObject doc,int accessor) throws Exception {
@@ -281,10 +281,10 @@ final class GlbAssetLoader {
     }
 
     private static final class Access {
-        final byte[] data;final int offset,stride,count,components,type;final boolean normalized;
-        Access(byte[] d,int o,int s,int c,int n,int t,boolean norm){data=d;offset=o;stride=s;count=c;components=n;type=t;normalized=norm;}
+        final byte[] data;final java.nio.ByteBuffer buffer;final int offset,stride,count,components,type;final boolean normalized;
+        Access(byte[] d,int o,int s,int c,int n,int t,boolean norm){data=d;buffer=java.nio.ByteBuffer.wrap(d).order(java.nio.ByteOrder.LITTLE_ENDIAN);offset=o;stride=s;count=c;components=n;type=t;normalized=norm;}
         float number(int i,int k) {
-            int p=offset+i*stride+k*bytes(type);java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int p=offset+i*stride+k*bytes(type);java.nio.ByteBuffer b=buffer;
             if(type==FLOAT)return b.getFloat(p);
             if(type==USHORT){int v=b.getShort(p)&65535;return normalized?v/65535f:v;}
             if(type==UBYTE){int v=data[p]&255;return normalized?v/255f:v;}

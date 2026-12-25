@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "project": "Izorpia",
+  "units": "metres",
+  "coordinate_system": {
+    "up_axis": "Z",
+    "forward_axis": "-Y",
+    "game_ground_mapping": "Game X/Z maps to Blender X/Y."
+  },
+  "exports": {
+    "environment.glb": "12 village houses, roads, sidewalks, curbs, 8 street lamps, 8 trees and rocks.",
+    "character.glb": "Rigged player with Idle, Walk, Run and Turn_180 NLA clips.",
+    "izorpia_scene.glb": "Combined reference scene.",
+    "Izorpia_Asset_Source.blend": "Editable Blender source scene."
+  },
+  "runtime_integration": {
+    "status": "not_connected",
+    "note": "This PR creates assets only. A later separately approved Android PR must add the GLB loader and renderer integration."
+  }
+}

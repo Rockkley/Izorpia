@@ -1,0 +1,52 @@
+name: Blender assets
+
+on:
+  push:
+    paths:
+      - 'blender/**'
+      - '.github/workflows/blender-assets.yml'
+  pull_request:
+    paths:
+      - 'blender/**'
+      - '.github/workflows/blender-assets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes blender
+          blender --background --version
+      - name: Generate Blender project and GLB assets
+        run: blender --background --python blender/build_project.py -- --output-dir build/blender
+      - name: Verify generated files and clips
+        run: |
+          test -s build/blender/Izorpia_Asset_Source.blend
+          test -s build/blender/environment.glb
+          test -s build/blender/character.glb
+          test -s build/blender/izorpia_scene.glb
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/blender/generated_manifest.json").read_text())
+          assert r["environment"]["house_count"] == 12
+          assert r["character"]["animations"] == ["Idle","Walk","Run","Turn_180"]
+          assert set(r["character"]["animations"]).issubset(set(r["character"]["glb"]["animation_names"]))
+          print("BLENDER_ASSETS_VALIDATION_OK")
+          PY
+      - name: Upload Blender assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: Izorpia-Blender-Assets
+          path: build/blender/*
+          if-no-files-found: error
+          retention-days: 30

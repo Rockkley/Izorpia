@@ -68,3 +68,37 @@ jobs:
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin HEAD:"refs/heads/${GITHUB_REF_NAME}"
           fi
+
+  build-android-apk:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch with generated runtime assets
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 'latest'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build debug APK with Blender assets
+        run: gradle --no-daemon :game:assembleDebug
+      - name: Upload APK containing Blender assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: Izorpia-0.10.0-debug-apk
+          path: game/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

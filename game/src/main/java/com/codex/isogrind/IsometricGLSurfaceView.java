@@ -388,7 +388,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
 
         private void drawPlayer(GameState s, boolean shadowPass) {
             if (glbModel != null) {
-                glbModel.updateCharacter(s.moving, s.running, elapsedSeconds);
+                glbModel.updateCharacter(s.moving, s.running, elapsedSeconds, s.headingStep);
                 Matrix.setIdentityM(model, 0);
                 Matrix.translateM(model, 0, s.playerX, 0f, s.playerZ);
                 Matrix.rotateM(model, 0, -((s.headingStep - 1f) * 45f), 0f, 1f, 0f);

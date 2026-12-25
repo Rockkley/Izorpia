@@ -55,6 +55,7 @@ jobs:
       - name: Publish compressed runtime assets to the current branch
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
+          mkdir -p game/src/main/assets/models
           gzip -n -9 -c build/blender/environment.glb > game/src/main/assets/models/environment.glb.gz
           gzip -n -9 -c build/blender/character.glb > game/src/main/assets/models/character.glb.gz
           git config user.name "github-actions[bot]"

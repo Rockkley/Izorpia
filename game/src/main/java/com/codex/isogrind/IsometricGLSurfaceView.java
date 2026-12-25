@@ -51,6 +51,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
     }
 
     boolean hasFailed() { return worldRenderer.hasFailed(); }
+    String getRuntimeDiagnostic() { return worldRenderer.getRuntimeDiagnostic(); }
 
     private static final class GameState {
         final float playerX, playerZ, cameraX, cameraZ, cameraStep, headingStep;
@@ -109,6 +110,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private float elapsedSeconds;
         private volatile boolean ready;
         private volatile boolean failed;
+        private volatile String failureMessage = "";
         private boolean shadowAvailable;
         private GlbAssetLoader.Model glbModel;
         private int whiteTexture;
@@ -116,6 +118,22 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         WorldRenderer(Context context) { this.context = context.getApplicationContext(); }
 
         boolean hasFailed() { return failed; }
+
+        String getRuntimeDiagnostic() {
+            if (!failureMessage.isEmpty()) return "3D ERROR: " + failureMessage;
+            if (ready && glbModel != null) return "3D OK: environment=" + glbModel.environment.size() +
+                    " character=" + glbModel.character.size();
+            return failed ? "3D ERROR: renderer initialization failed" : "3D: initializing";
+        }
+
+        private static String describeFailure(Throwable error) {
+            Throwable root = error;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            String detail = root.getMessage();
+            if (detail == null || detail.trim().isEmpty()) detail = root.getClass().getSimpleName();
+            detail = detail.replace('\n', ' ').replace('\r', ' ');
+            return detail.length() > 110 ? detail.substring(0, 107) + "..." : detail;
+        }
 
         void setState(float px, float pz, float cx, float cz, float cameraStep,
                       float headingStep, float aim, float hours, boolean flashlight,
@@ -127,6 +145,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         @Override public void onSurfaceCreated(GL10 ignored, EGLConfig config) {
             ready = false;
             failed = false;
+            failureMessage = "";
             try {
                 GLES30.glClearColor(0.19f, 0.25f, 0.20f, 1f);
                 GLES30.glEnable(GLES30.GL_DEPTH_TEST);
@@ -148,6 +167,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             } catch (Throwable error) {
                 failed = true;
                 ready = false;
+                failureMessage = describeFailure(error);
                 Log.e(TAG, "OpenGL initialization failed; Canvas fallback will be used", error);
             }
         }
@@ -159,7 +179,12 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         }
 
         @Override public void onDrawFrame(GL10 ignored) {
-            if (!ready || failed) return;
+            if (!ready || failed) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight);
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
+                return;
+            }
             try {
             long now = System.nanoTime();
             float dt = lastFrameNs == 0L ? 0.016f :
@@ -218,6 +243,7 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
             } catch (Throwable error) {
                 failed = true;
                 ready = false;
+                failureMessage = describeFailure(error);
                 Log.e(TAG, "OpenGL frame failed; Canvas fallback will be used", error);
             }
         }
@@ -440,13 +466,18 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private void buildWorld() {
             try {
                 glbModel = GlbAssetLoader.load(context);
+                if (glbModel == null || glbModel.environment.isEmpty() || glbModel.character.isEmpty()) {
+                    throw new IllegalStateException("Blender GLB assets are incomplete: environmentParts=" +
+                            (glbModel == null ? 0 : glbModel.environment.size()) +
+                            " characterParts=" + (glbModel == null ? 0 : glbModel.character.size()));
+                }
                 glbModel.upload();
                 Log.i(TAG, "Blender GLB assets loaded: environmentParts=" +
                         glbModel.environment.size() + " characterParts=" + glbModel.character.size());
             } catch (Throwable error) {
                 glbModel = null;
-                Log.e(TAG, "Blender GLB load failed; using procedural compatibility renderer", error);
-                buildProceduralWorld();
+                Log.e(TAG, "Blender GLB load failed; procedural fallback is disabled", error);
+                throw new IllegalStateException("Required Blender GLB assets could not be loaded", error);
             }
         }
 
@@ -839,7 +870,10 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
                 int r=clamp(base[material][0]+noise+pattern),g=clamp(base[material][1]+noise+pattern),b=clamp(base[material][2]+noise+pattern);
                 pixels[y*size+x]=Color.rgb(r,g,b);
             }
-            Bitmap bitmap=Bitmap.createBitmap(pixels,size,size,Bitmap.Config.ARGB_8888);
+            // Bitmap.createBitmap(int[], ...) returns an immutable bitmap.
+            // Canvas requires a mutable target, so allocate one and copy the pixels.
+            Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+            bitmap.setPixels(pixels,0,size,0,0,size,size);
             Canvas canvas=new Canvas(bitmap);
             Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
             if(material==MAT_ROOF) {

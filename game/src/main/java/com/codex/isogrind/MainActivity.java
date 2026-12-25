@@ -462,13 +462,13 @@ public class MainActivity extends Activity {
 
             playerScreenX = projectX(px, pz);
             playerScreenY = projectY(px, pz);
-            if (glWorld != null && !glWorld.hasFailed()) {
+            if (glWorld != null) {
                 boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
                 glWorld.setGameState(px, pz, cameraWorldX, cameraWorldZ, cameraStep,
                         headingStep + (facingBackward ? 4f : 0f), flashlightAimStep,
                         gameTimeHours, flashlightOn, moving, runHeld, animationFrame);
             } else {
-                // Keep a safe Canvas fallback if the GL surface cannot be attached.
+                // Canvas world rendering is reserved for the case where no GL view exists.
                 drawWorld(canvas);
                 drawDayNightLighting(canvas);
             }
@@ -2161,6 +2161,14 @@ public class MainActivity extends Activity {
                 cachedClockText = String.format(java.util.Locale.ROOT, "%02d:%02d", hour, minute);
             }
             String clock = cachedClockText;
+            if (glWorld != null) {
+                String diagnostic = glWorld.getRuntimeDiagnostic();
+                float left = 18f * d, right = w - 18f * d, top = 136f * d;
+                panel(c, left, top, right, top + 34f * d,
+                        glWorld.hasFailed() ? Color.argb(232, 83, 35, 29) : Color.argb(218, 23, 43, 34), 8f * d);
+                if (diagnostic.length() > 105) diagnostic = diagnostic.substring(0, 102) + "...";
+                drawText(c, diagnostic, w * 0.5f, top + 22f * d, 8f * d, CREAM, true, Paint.Align.CENTER);
+            }
             panel(c, 18f * d, 88f * d, 102f * d, 126f * d,
                     Color.argb(205, 23, 43, 34), 10f * d);
             drawText(c, clock, 60f * d, 113f * d, 16f * d, CREAM, true, Paint.Align.CENTER);

@@ -416,10 +416,18 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
         private boolean loadBlenderHouses() {
             try {
                 ByteArrayOutputStream encodedOut = new ByteArrayOutputStream();
-                try (InputStream in = context.getAssets().open("models/blender_houses_v3.gz.b64")) {
-                    byte[] chunk = new byte[8192];
-                    int read;
-                    while ((read = in.read(chunk)) != -1) encodedOut.write(chunk, 0, read);
+                String[] assetParts = {
+                        "models/blender_houses_v3_0.b64",
+                        "models/blender_houses_v3_1.b64",
+                        "models/blender_houses_v3_2.b64",
+                        "models/blender_houses_v3_3.b64"
+                };
+                for (String assetPart : assetParts) {
+                    try (InputStream in = context.getAssets().open(assetPart)) {
+                        byte[] chunk = new byte[8192];
+                        int read;
+                        while ((read = in.read(chunk)) != -1) encodedOut.write(chunk, 0, read);
+                    }
                 }
                 byte[] compressed = Base64.decode(encodedOut.toByteArray(), Base64.DEFAULT);
                 ByteArrayOutputStream rawOut = new ByteArrayOutputStream();

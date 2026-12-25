@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "baseline_source_commit": "56dede45fc83c2ccc73a7e318de1274ca7e2ced8",
+  "capture_commit": "247e26c7a280bffbd2fc3a68b8138bee31cf49b6",
+  "expected_artifacts": [
+    {
+      "name": "game-debug.apk",
+      "path": "game/build/outputs/apk/debug/game-debug.apk",
+      "status": "not produced",
+      "reason": "Gradle Java compilation failed"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 49189614623,
+      "run_number": 159,
+      "head_sha": "56dede45fc83c2ccc73a7e318de1274ca7e2ced8",
+      "conclusion": "failure",
+      "workflow": "Android build verification"
+    },
+    {
+      "id": 51831465298,
+      "run_number": 161,
+      "head_sha": "247e26c7a280bffbd2fc3a68b8138bee31cf49b6",
+      "conclusion": "failure",
+      "workflow": "Android build verification"
+    }
+  ],
+  "artifact_hashes": [],
+  "status": "No APK generated; no artifact hashes available.",
+  "limitation": "The GitHub connector exposes file content and Git blob SHA but not a local checkout or raw binary bytes for calculating SHA256 over every tracked file. Working-tree git status and a complete SHA256 manifest remain unverified. Git tag creation is not exposed by the connected GitHub actions."
+}

@@ -10,9 +10,7 @@ import android.opengl.GLSurfaceView;
 import android.opengl.GLUtils;
 import android.opengl.Matrix;
 import android.util.Log;
-import android.util.Base64;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -415,23 +413,9 @@ final class IsometricGLSurfaceView extends GLSurfaceView {
 
         private boolean loadBlenderHouses() {
             try {
-                ByteArrayOutputStream encodedOut = new ByteArrayOutputStream();
-                String[] assetParts = {
-                        "models/blender_houses_v3_0.b64",
-                        "models/blender_houses_v3_1.b64",
-                        "models/blender_houses_v3_2.b64",
-                        "models/blender_houses_v3_3.b64"
-                };
-                for (String assetPart : assetParts) {
-                    try (InputStream in = context.getAssets().open(assetPart)) {
-                        byte[] chunk = new byte[8192];
-                        int read;
-                        while ((read = in.read(chunk)) != -1) encodedOut.write(chunk, 0, read);
-                    }
-                }
-                byte[] compressed = Base64.decode(encodedOut.toByteArray(), Base64.DEFAULT);
                 ByteArrayOutputStream rawOut = new ByteArrayOutputStream();
-                try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+                try (InputStream asset = context.getAssets().open("models/blender_houses.bin.gz");
+                     GZIPInputStream in = new GZIPInputStream(asset)) {
                     byte[] chunk = new byte[8192];
                     int read;
                     while ((read = in.read(chunk)) != -1) rawOut.write(chunk, 0, read);

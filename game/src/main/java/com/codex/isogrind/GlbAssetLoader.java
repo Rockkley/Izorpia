@@ -124,8 +124,8 @@ final class GlbAssetLoader {
                     float nl=(float)Math.sqrt(onx*onx+ony*ony+onz*onz);
                     if(nl>0.00001f){onx/=nl;ony/=nl;onz/=nl;}
                     int o=v*8;
-                    out[o]=ox;out[o+1]=oy;out[o+2]=oz;
-                    out[o+3]=onx;out[o+4]=ony;out[o+5]=onz;
+                    out[o]=ox;out[o+1]=oy;out[o+2]=-oz;
+                    out[o+3]=onx;out[o+4]=ony;out[o+5]=-onz;
                     out[o+6]=p.sourceUv[v*2];out[o+7]=p.sourceUv[v*2+1];
                 }
                 p.vertices=out;
@@ -174,9 +174,10 @@ final class GlbAssetLoader {
                     for(int v=0;v<pos.length/3;v++) {
                         float[] p=transformPoint(transform,pos[v*3],pos[v*3+1],pos[v*3+2]);
                         float[] n=transformNormal(transform,nor[v*3],nor[v*3+1],nor[v*3+2]);
+                        p[2]=-p[2]; n[2]=-n[2];
                         b.vertex(p[0],p[1],p[2],n[0],n[1],n[2],uv[v*2],uv[v*2+1]);
                     }
-                    for(int x:idx)b.indices.add(base+x);
+                    for(int t=0;t+2<idx.length;t+=3){b.indices.add(base+idx[t]);b.indices.add(base+idx[t+2]);b.indices.add(base+idx[t+1]);}
                 }
             }
             for(Map.Entry<Integer,Builder> e:batches.entrySet()) {

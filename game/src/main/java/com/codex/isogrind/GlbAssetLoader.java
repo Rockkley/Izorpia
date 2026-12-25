@@ -12,7 +12,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.zip.GZIPInputStream;
 
 /**
  * Small, purpose-built glTF 2.0 binary loader for Izorpia's Blender exports.
@@ -239,15 +238,15 @@ final class GlbAssetLoader {
     }
 
     static Model load(Context context) throws Exception {
-        JSONObject env=readGlb(context,"models/environment.glb.gz");
-        JSONObject chr=readGlb(context,"models/character.glb.gz");
+        JSONObject env=readGlb(context,"models/environment.glb");
+        JSONObject chr=readGlb(context,"models/character.glb");
         Model model=new Model(env,chr);
         if(model.environment.isEmpty()||model.character.isEmpty())throw new IllegalStateException("GLB exports contain no drawable geometry");
         return model;
     }
 
     private static JSONObject readGlb(Context c,String path) throws Exception {
-        InputStream in=new GZIPInputStream(c.getAssets().open(path));
+        InputStream in=c.getAssets().open(path);
         ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] tmp=new byte[8192];int n;
         while((n=in.read(tmp))>0)out.write(tmp,0,n);in.close();
         java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(out.toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN);

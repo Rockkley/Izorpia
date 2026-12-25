@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -52,3 +52,17 @@ jobs:
           path: build/blender/*
           if-no-files-found: error
           retention-days: 30
+      - name: Publish compressed runtime assets to the current branch
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          gzip -n -9 -c build/blender/environment.glb > game/src/main/assets/models/environment.glb.gz
+          gzip -n -9 -c build/blender/character.glb > game/src/main/assets/models/character.glb.gz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add game/src/main/assets/models/environment.glb.gz game/src/main/assets/models/character.glb.gz
+          if git diff --cached --quiet; then
+            echo "Compressed assets are already up to date."
+          else
+            git commit -m "build(android): publish compressed Blender runtime assets"
+            git push origin HEAD:${GITHUB_REF_NAME}
+          fi

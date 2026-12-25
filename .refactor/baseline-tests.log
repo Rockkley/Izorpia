@@ -1,0 +1,34 @@
+Izorpia baseline test report
+Baseline source commit: 56dede45fc83c2ccc73a7e318de1274ca7e2ced8
+Baseline metadata commits: 19b9211893e54f7a47d1d43f5aec97d8999cc534, 247e26c7a280bffbd2fc3a68b8138bee31cf49b6
+Captured: 2026-12-25
+
+Environment from .github/workflows/verify-android.yml:
+- ubuntu-latest
+- Java: Temurin 17
+- Gradle: 8.7
+- Build command: gradle --no-daemon :game:assembleDebug
+
+CI run #159 (ID 49189614623), source HEAD 56dede45fc83c2ccc73a7e318de1274ca7e2ced8:
+- Setup job: success
+- Checkout: success
+- Set up Java 17: success
+- Set up Gradle 8.7: success
+- Build debug APK: failure
+- Upload APK: skipped
+- Failure: MainActivity.java:465 calls glWorld.hasFailed(), but IsometricGLSurfaceView has no hasFailed() method. The method exists on nested WorldRenderer, not on the outer GLSurfaceView class.
+- Gradle task: :game:compileDebugJavaWithJavac
+- Result: BUILD FAILED, 1 Java compilation error.
+
+CI run #161 (ID 51831465298), source HEAD 247e26c7a280bffbd2fc3a68b8138bee31cf49b6:
+- Same workflow and Java/Gradle setup completed.
+- Build debug APK failed; upload step skipped.
+- Confirms baseline metadata commits did not resolve or introduce the existing Java compile failure.
+
+Tests and linters:
+- The repository workflow defines an Android debug APK compile/package check only.
+- No separate unit-test, instrumentation-test, or lint step was run by the existing baseline workflow.
+- No passing APK artifact exists for this baseline.
+
+Baseline outcome: FAIL (pre-existing compilation failure).
+Frozen source files were not modified during baseline capture.

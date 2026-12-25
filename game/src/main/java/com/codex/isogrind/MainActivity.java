@@ -462,13 +462,13 @@ public class MainActivity extends Activity {
 
             playerScreenX = projectX(px, pz);
             playerScreenY = projectY(px, pz);
-            if (glWorld != null && !glWorld.hasFailed()) {
+            if (glWorld != null) {
                 boolean moving = (walkHeld || runHeld) && !(faceTurnActive && faceTurnChangesDirection);
                 glWorld.setGameState(px, pz, cameraWorldX, cameraWorldZ, cameraStep,
                         headingStep + (facingBackward ? 4f : 0f), flashlightAimStep,
                         gameTimeHours, flashlightOn, moving, runHeld, animationFrame);
             } else {
-                // Keep a safe Canvas fallback if the GL surface cannot be attached.
+                // Canvas world rendering is reserved for the case where no GL view exists.
                 drawWorld(canvas);
                 drawDayNightLighting(canvas);
             }

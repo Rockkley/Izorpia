@@ -65,5 +65,6 @@ jobs:
             echo "Compressed assets are already up to date."
           else
             git commit -m "build(android): publish compressed Blender runtime assets"
-            git push origin HEAD:${GITHUB_REF_NAME}
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin HEAD:"refs/heads/${GITHUB_REF_NAME}"
           fi

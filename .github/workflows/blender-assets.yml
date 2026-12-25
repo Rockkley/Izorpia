@@ -95,10 +95,29 @@ jobs:
           gradle-version: '8.7'
       - name: Build debug APK with Blender assets
         run: gradle --no-daemon :game:assembleDebug
+      - name: Verify Blender GLB runtime on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb logcat -c
+            adb install -r game/build/outputs/apk/debug/game-debug.apk
+            adb shell am start -n com.codex.isogrind/.MainActivity
+            sleep 20
+            adb logcat -d -v time | grep -E 'IzorpiaGLES|IzorpiaGLB' > glb-runtime.log || true
+            cat glb-runtime.log
+            grep -q 'Blender GLB assets loaded:' glb-runtime.log
+            if grep -Eq 'Blender GLB load failed|OpenGL initialization failed|OpenGL frame failed' glb-runtime.log; then
+              echo 'Blender GLB runtime smoke test failed.'
+              exit 1
+            fi
       - name: Upload APK containing Blender assets
         uses: actions/upload-artifact@v4
         with:
-          name: Izorpia-0.10.0-debug-apk
+          name: Izorpia-0.10.1-runtime-verified-debug-apk
           path: game/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

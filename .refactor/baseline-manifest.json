@@ -1,0 +1,381 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "56dede45fc83c2ccc73a7e318de1274ca7e2ced8",
+  "branch": "main",
+  "created_at": "2026-12-25",
+  "git_status": "not_observable_via_GitHub_connector; branch is a committed tree snapshot",
+  "dependency_versions": {
+    "gradle": "8.7 (CI configured)",
+    "android_gradle_plugin": "8.6.1",
+    "java": "17 (CI configured)",
+    "compile_sdk": 35
+  },
+  "lockfiles": [],
+  "tree_entries": [
+    {
+      "path": ".github",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": ".github/workflows",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": ".github/workflows/android-apk.yml",
+      "type": "blob",
+      "mode": "100644",
+      "size": 1179,
+      "git_blob_sha": "56d7bd0f824ac81b6eb472f120de87e096a61ef8",
+      "language": "yml"
+    },
+    {
+      "path": ".github/workflows/verify-android.yml",
+      "type": "blob",
+      "mode": "100644",
+      "size": 853,
+      "git_blob_sha": "f6afddb7acd62827671cf7e191530e99b532f197",
+      "language": "yml"
+    },
+    {
+      "path": "README.md",
+      "type": "blob",
+      "mode": "100644",
+      "size": 519,
+      "git_blob_sha": "ed53145ffb84a30ab31c0b7c1f03ab5c7196fbe5",
+      "language": "md"
+    },
+    {
+      "path": "build.gradle",
+      "type": "blob",
+      "mode": "100644",
+      "size": 73,
+      "git_blob_sha": "50699b6fb5dc3fdce34e41e3f3ff327ff4e22964",
+      "language": "gradle"
+    },
+    {
+      "path": "game",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/CHANGELOG.md",
+      "type": "blob",
+      "mode": "100644",
+      "size": 25357,
+      "git_blob_sha": "0512fc8aca70feaa319b6a344ba9493fc9667204",
+      "language": "md"
+    },
+    {
+      "path": "game/README_BUILD.md",
+      "type": "blob",
+      "mode": "100644",
+      "size": 814,
+      "git_blob_sha": "88c3ada477fe9fdc255aee94870d97fa07bdeb1f",
+      "language": "md"
+    },
+    {
+      "path": "game/build.gradle",
+      "type": "blob",
+      "mode": "100644",
+      "size": 405,
+      "git_blob_sha": "b9aeee843404278aa580ae66b9a1b6753440b558",
+      "language": "gradle"
+    },
+    {
+      "path": "game/src",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/AndroidManifest.xml",
+      "type": "blob",
+      "mode": "100644",
+      "size": 880,
+      "git_blob_sha": "13b58f88282a3b7c6d3041778cf4a02f4824a4d9",
+      "language": "xml"
+    },
+    {
+      "path": "game/src/main/assets",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/assets/characters",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/assets/characters/human_iso_walk_8dir.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 977160,
+      "git_blob_sha": "9963fd0afbc566f0c36fe2cd0870360ce1fd898b",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/run_away_24.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 1781892,
+      "git_blob_sha": "caecefaf2ba927772f2dd9619205dbeb597fc583",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/run_toward_24.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 1794020,
+      "git_blob_sha": "3ff56955e802cab86c23b70194945409ba72cf7b",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_180_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 666547,
+      "git_blob_sha": "6b3e5eeff2da83a491099e86554ed89556739503",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_back_run_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 846515,
+      "git_blob_sha": "ca5e3495d0dd4330e374a799a1be7f6ec8548bf3",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_back_walk_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 770236,
+      "git_blob_sha": "e0d9c38db6b1e78100380ce46dc5e89dbeb7a119",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_forward_run_12_alpha.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 796825,
+      "git_blob_sha": "2e894a9196a851d48fc6011d34a42f4407606470",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_forward_walk_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 787640,
+      "git_blob_sha": "0877f2d2095123b5968786da80bc9d476057d0fe",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_run_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 711769,
+      "git_blob_sha": "ecb3e17ca37ac56830a3d61b18d86910147fddcd",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_run_toward_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 872738,
+      "git_blob_sha": "15f2577e86bdee1a593c35dcc484d7c176389d9c",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_walk_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 675659,
+      "git_blob_sha": "292764c764dc99c9d29e283f8efc6b28daeee445",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/turn_walk_toward_12.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 754848,
+      "git_blob_sha": "ba46e55719914f10a78a8ad8802e0bc70d814d1e",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/walk_away_24.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 1701197,
+      "git_blob_sha": "18772af768fcdb4ca899c34aea171afbafba8835",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/assets/characters/walk_toward_24.png",
+      "type": "blob",
+      "mode": "100644",
+      "size": 1740699,
+      "git_blob_sha": "097bdba775ba27ca9fe47216c2b9bc3be722c1d1",
+      "language": "png"
+    },
+    {
+      "path": "game/src/main/java",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/java/com",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/java/com/codex",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/java/com/codex/isogrind",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/java/com/codex/isogrind/IsometricGLSurfaceView.java",
+      "type": "blob",
+      "mode": "100644",
+      "size": 51981,
+      "git_blob_sha": "f944dfb088a236f922a764f3dd1b067ca3406b09",
+      "language": "java"
+    },
+    {
+      "path": "game/src/main/java/com/codex/isogrind/MainActivity.java",
+      "type": "blob",
+      "mode": "100644",
+      "size": 134248,
+      "git_blob_sha": "8acf8e101db8cce19d97e5b2dc54338d79d3f743",
+      "language": "java"
+    },
+    {
+      "path": "game/src/main/res",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/res/drawable",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/res/drawable/ic_launcher.xml",
+      "type": "blob",
+      "mode": "100644",
+      "size": 831,
+      "git_blob_sha": "b3824c80d1e1d27a6071eb2ae4dd3f2918a805c4",
+      "language": "xml"
+    },
+    {
+      "path": "game/src/main/res/values",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "game/src/main/res/values/strings.xml",
+      "type": "blob",
+      "mode": "100644",
+      "size": 82,
+      "git_blob_sha": "20ed8750ca3330c3c35772b8b61043110c2feb2a",
+      "language": "xml"
+    },
+    {
+      "path": "godot",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "godot/tests",
+      "type": "tree",
+      "mode": "040000",
+      "size": null,
+      "git_blob_sha": null,
+      "language": null
+    },
+    {
+      "path": "godot/tests/mobile_performance_benchmark.gd",
+      "type": "blob",
+      "mode": "100644",
+      "size": 3104,
+      "git_blob_sha": "449dcd31864b5d095b6434759e3c1572466d64c8",
+      "language": "gd"
+    },
+    {
+      "path": "gradle.properties",
+      "type": "blob",
+      "mode": "100644",
+      "size": 98,
+      "git_blob_sha": "2b6e08790eb054d4a57d39a1322f49094dde0380",
+      "language": "properties"
+    },
+    {
+      "path": "settings.gradle",
+      "type": "blob",
+      "mode": "100644",
+      "size": 331,
+      "git_blob_sha": "285d14708b6e125298bda046b12886a26231036f",
+      "language": "gradle"
+    }
+  ],
+  "sha256_status": "not_generated: connector exposes Git blob SHA and decoded file content, not a raw-byte checkout for all binary files; do not substitute Git SHA-1 for SHA256",
+  "tests_status": "baseline CI failure on :game:compileDebugJavaWithJavac",
+  "tests_failure": "MainActivity.java:465 invokes IsometricGLSurfaceView.hasFailed(), but hasFailed() is package-private on nested WorldRenderer and not exposed by IsometricGLSurfaceView.",
+  "api_status": "not yet captured as machine-readable baseline; Android manifest and Java source inspected",
+  "artifacts_status": "no successful APK artifact in baseline CI run"
+}

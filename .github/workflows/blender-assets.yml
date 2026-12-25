@@ -27,6 +27,8 @@ jobs:
           sudo apt-get install --yes blender python3-numpy
           blender --background --version
       - name: Generate Blender project and GLB assets
+        env:
+          PYTHONPATH: /usr/lib/python3/dist-packages
         run: blender --background --python blender/build_project.py -- --output-dir build/blender
       - name: Verify generated files and clips
         run: |

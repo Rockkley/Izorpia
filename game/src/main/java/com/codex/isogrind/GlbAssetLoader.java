@@ -9,6 +9,8 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
+import java.util.zip.GZIPInputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -333,9 +335,20 @@ final class GlbAssetLoader {
     }
 
     private static JSONObject readGlb(Context c,String path) throws Exception {
-        InputStream in=c.getAssets().open(path);
-        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] tmp=new byte[8192];int n;
-        while((n=in.read(tmp))>0)out.write(tmp,0,n);in.close();
+        InputStream asset;
+        boolean compressed;
+        try {
+            asset=c.getAssets().open(path+".gz");
+            compressed=true;
+        } catch (IOException missingCompressedAsset) {
+            asset=c.getAssets().open(path);
+            compressed=false;
+        }
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (InputStream in=compressed?new GZIPInputStream(asset):asset) {
+            byte[] tmp=new byte[8192];int n;
+            while((n=in.read(tmp))!=-1)out.write(tmp,0,n);
+        }
         java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(out.toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         if(b.getInt()!=0x46546c67||b.getInt()!=2)throw new IllegalStateException("Invalid GLB header: "+path);
         int total=b.getInt(),jsonLength=b.getInt(),jsonType=b.getInt();

@@ -43,16 +43,18 @@ def main():
         min_y = min(point.y for point in world_corners)
         max_y = max(point.y for point in world_corners)
         min_z = min(point.z for point in world_corners)
-        offset = Vector(-((min_x + max_x) * 0.5), -((min_y + max_y) * 0.5), -min_z)
+        offset = Vector((-((min_x + max_x) * 0.5), -((min_y + max_y) * 0.5), -min_z))
 
         for obj in objects:
             obj.location += offset
+        bpy.context.view_layer.update()
 
         path = output_dir / ("House_%02d.glb" % house_index)
         info = export_glb(path, objects, False)
 
         for obj in objects:
             obj.location -= offset
+        bpy.context.view_layer.update()
 
         report.append({
             "name": path.name,

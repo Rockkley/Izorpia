@@ -204,9 +204,8 @@ func _build_blender_house_async(root: Node3D, width: float, depth: float, height
             source.material_override = glass_material
             source.add_to_group("world_window_glow_material")
         elif lower_name.contains("walls") and active_material is BaseMaterial3D:
-            var wall_material := active_material.duplicate() as BaseMaterial3D
-            wall_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-            source.material_override = wall_material
+            active_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            source.material_override = active_material
         else:
             source.material_override = active_material
 

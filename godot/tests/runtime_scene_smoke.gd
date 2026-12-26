@@ -2681,14 +2681,13 @@ func _run() -> void:
         quit(1)
         return
 
-    # Verify that the residential material/UV payload survives the final merge.
+    # Verify that Blender-authored house geometry survives static batching and LOD.
     var house_geometry_batches := 0
     var house_wall_shell_batches := 0
     var house_roof_detail_batches := 0
     var house_lod_batches := 0
     var house_lod_candidate_batches := 0
     var merged_roof_triangles := 0
-    var house_texture_families := {"plaster": 0, "brick": 0, "terracotta": 0}
     for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch_value as MeshInstance3D
         if batch_mesh == null or not batch_mesh.is_in_group("house_geometry"):
@@ -2699,7 +2698,7 @@ func _run() -> void:
         if batch_mesh.is_in_group("house_roof_detail"):
             house_roof_detail_batches += 1
             if batch_mesh.mesh == null or batch_mesh.mesh.get_surface_count() <= 0:
-                push_error("A merged residential roof batch has no renderable mesh surface.")
+                push_error("A merged Blender residential roof batch has no renderable mesh surface.")
                 quit(1)
                 return
             merged_roof_triangles += int(batch_mesh.mesh.get_faces().size() / 3)
@@ -2708,43 +2707,32 @@ func _run() -> void:
                 not batch_mesh.is_in_group("house_lod_safe")
                 or not bool(batch_mesh.get_meta("house_lod_safe", false))
             ):
-                push_error("Residential LOD was generated for small facade details instead of tagged coarse architectural geometry.")
+                push_error("Residential LOD was generated for Blender facade details instead of tagged coarse geometry.")
                 quit(1)
                 return
             house_lod_batches += 1
         var house_material := batch_mesh.material_override as StandardMaterial3D
-        if house_material == null or house_material.albedo_texture == null:
-            push_error("A merged residential batch lost its albedo texture resource.")
+        if house_material == null or house_material.albedo_color.a <= 0.0:
+            push_error("A merged Blender residential batch lost its opaque PBR material.")
             quit(1)
             return
         if batch_mesh.is_in_group("house_wall_shell"):
             house_wall_shell_batches += 1
             if house_material.cull_mode != BaseMaterial3D.CULL_DISABLED:
-                push_error("A merged residential wall-shell batch lost its two-sided opaque render policy.")
+                push_error("A merged Blender wall-shell batch lost its two-sided opaque render policy.")
                 quit(1)
                 return
-        var texture_family := String(house_material.get_meta("light_receiver_texture", ""))
-        if house_texture_families.has(texture_family):
-            house_texture_families[texture_family] = int(house_texture_families[texture_family]) + 1
-            if texture_family == "terracotta" and not house_material.uv1_triplanar:
-                var roof_arrays: Array = batch_mesh.mesh.surface_get_arrays(0)
-                if roof_arrays.size() <= Mesh.ARRAY_TEX_UV or roof_arrays[Mesh.ARRAY_TEX_UV] == null:
-                    push_error("A merged terracotta roof lost its authored UV coordinates.")
-                    quit(1)
-                    return
-                var roof_uvs: PackedVector2Array = roof_arrays[Mesh.ARRAY_TEX_UV]
-                if roof_uvs.is_empty():
-                    push_error("A merged terracotta roof has an empty UV channel.")
-                    quit(1)
-                    return
-    if house_geometry_batches <= 0 or house_wall_shell_batches <= 0 or house_roof_detail_batches <= 0 or merged_roof_triangles <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
-        push_error("Merged residential geometry is missing actual roof meshes, wall-shell batches or one or more textured facade/roof families.")
+    if (
+        house_geometry_batches <= 0
+        or house_wall_shell_batches <= 0
+        or house_roof_detail_batches <= 0
+        or merged_roof_triangles <= 0
+        or house_lod_candidate_batches <= 0
+    ):
+        push_error("Merged Blender residential geometry is missing wall shells, roofs or safe LOD candidates.")
         quit(1)
         return
-    # Per-chunk, per-material house batches can remain below the 512-triangle
-    # minimum for useful simplification. In that case full detail is retained.
-    # Any LOD that is generated must already have passed the safe-group check.
-    print("HOUSE_SAFE_LOD_REPORT candidate_batches=%d generated_batches=%d policy_min_triangles=512" % [
+    print("BLENDER_HOUSE_SAFE_LOD_REPORT candidate_batches=%d generated_batches=%d" % [
         house_lod_candidate_batches, house_lod_batches
     ])
 

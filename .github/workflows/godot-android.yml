@@ -62,11 +62,11 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-      - name: Download Blender 4.0.2
+      - name: Install Blender
         run: |
-          wget -q https://download.blender.org/release/Blender4.0/blender-4.0.2-linux-x64.tar.xz
-          tar -xf blender-4.0.2-linux-x64.tar.xz -C /tmp
-          sudo install /tmp/blender-4.0.2-linux-x64/blender /usr/local/bin/blender
+          sudo apt-get update
+          sudo apt-get install --yes blender python3-numpy
+          blender --background --version
 
       - name: Generate the 12 Blender-authored house models
         run: |

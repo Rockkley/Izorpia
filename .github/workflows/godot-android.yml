@@ -62,6 +62,18 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
+      - name: Download Blender 4.0.2
+        run: |
+          wget -q https://download.blender.org/release/Blender4.0/blender-4.0.2-linux-x64.tar.xz
+          tar -xf blender-4.0.2-linux-x64.tar.xz -C /tmp
+          sudo install /tmp/blender-4.0.2-linux-x64/blender /usr/local/bin/blender
+
+      - name: Generate the 12 Blender-authored house models
+        run: |
+          mkdir -p godot/assets/models/houses
+          blender --background --python blender/export_godot_houses.py -- --output-dir "$GITHUB_WORKSPACE/godot/assets/models/houses"
+          test "$(find godot/assets/models/houses -maxdepth 1 -name 'House_*.glb' | wc -l)" -eq 12
+
       - name: Validate Godot project and scripts
         run: |
           set -o pipefail

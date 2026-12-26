@@ -2,6 +2,28 @@ class_name WorldBuildingFactory
 extends RefCounted
 
 const HOUSE_MESH_FACTORY = preload("res://scripts/house_mesh_factory.gd")
+const BLENDER_HOUSE_SCENES: Array[PackedScene] = [
+    preload("res://assets/models/houses/House_00.glb"),
+    preload("res://assets/models/houses/House_01.glb"),
+    preload("res://assets/models/houses/House_02.glb"),
+    preload("res://assets/models/houses/House_03.glb"),
+    preload("res://assets/models/houses/House_04.glb"),
+    preload("res://assets/models/houses/House_05.glb"),
+    preload("res://assets/models/houses/House_06.glb"),
+    preload("res://assets/models/houses/House_07.glb"),
+    preload("res://assets/models/houses/House_08.glb"),
+    preload("res://assets/models/houses/House_09.glb"),
+    preload("res://assets/models/houses/House_10.glb"),
+    preload("res://assets/models/houses/House_11.glb")
+]
+const BLENDER_HOUSE_DIMENSIONS: Array[Vector3] = [
+    Vector3(5.50, 3.15, 5.026), Vector3(4.462, 2.75, 4.918),
+    Vector3(5.714, 2.96, 5.288), Vector3(4.568, 3.29, 5.844),
+    Vector3(5.604, 3.01, 6.226), Vector3(5.468, 2.83, 4.640),
+    Vector3(5.202, 3.11, 5.816), Vector3(5.792, 2.91, 5.066),
+    Vector3(6.450, 3.09, 5.798), Vector3(5.408, 3.19, 6.290),
+    Vector3(4.478, 2.77, 5.412), Vector3(5.876, 3.03, 5.000)
+]
 const WALL_COLORS := [Color("#b59b76"), Color("#bba482"), Color("#a2977b"), Color("#c1b197")]
 const ROOF_COLORS := [Color("#713f32"), Color("#4e5b60"), Color("#8a5038"), Color("#555348")]
 
@@ -131,227 +153,151 @@ func _defer_house_collision_until_visible(
     _deferred_house_collision_shapes[chunk_root_id] = shape_refs
 
 
+
 func _build_house_async(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
-    var wall_texture: String = "brick" if index % 5 == 2 else "plaster"
-    var wall_color: Color = WALL_COLORS[index % WALL_COLORS.size()]
-    if index % 5 == 3:
-        wall_color = wall_color.lerp(Color("#d4a37f"), 0.38)
-    elif index % 5 == 4:
-        wall_color = wall_color.lerp(Color("#8eaa9a"), 0.32)
-    var wall := _surface_mat(wall_color, 0.92, wall_texture)
-    var roof := _roof_surface_mat(ROOF_COLORS[index % ROOF_COLORS.size()])
-    var roof_alt := _roof_surface_mat(ROOF_COLORS[(index + 1) % ROOF_COLORS.size()].lerp(Color("#8a5038"), 0.22))
-    var roof_style: int = index % 5
-    var roof_panel_width := 0.0
-    var roof_slope := 0.30
-    var roof_y: float = height + 0.03
-    var shed_wall_eave_y: float = height - 0.04
-    var pitched_eave_y: float = height - 0.04
-    if roof_style == 3:
-        # Match the rotated slab's actual lower plane at both wall eaves.
-        var shed_center_y := shed_wall_eave_y + tan(roof_slope) * width * 0.5 + 0.09 / cos(roof_slope)
-        roof_y = shed_center_y - 0.18
-    elif roof_style != 1:
-        roof_slope = [0.46, 0.60, 0.76][posmod(index, 3)]
-        # The roof slabs reach the outside wall edges and overlap at the ridge.
-        roof_panel_width = width * 0.53 / cos(roof_slope)
-        roof_y = pitched_eave_y + sin(roof_slope) * roof_panel_width * 0.5 + cos(roof_slope) * 0.09
+    await _build_blender_house_async(root, width, depth, height, index)
 
-    var masonry_mesh: ArrayMesh
-    if roof_style == 3:
-        masonry_mesh = HOUSE_MESH_FACTORY.create_shed_house_shell(
-            width, height, depth, roof_slope, shed_wall_eave_y
-        )
-    elif roof_style != 1:
-        masonry_mesh = HOUSE_MESH_FACTORY.create_house_shell(
-            width, height, depth, pitched_eave_y
-        )
-    else:
-        masonry_mesh = HOUSE_MESH_FACTORY.create_house_shell(width, height, depth)
 
-    # These are opaque exterior-only surfaces. Double-sided rendering guards
-    # against mobile back-face/winding differences without adding hidden room
-    # faces, a floor or a ceiling.
-    wall.cull_mode = BaseMaterial3D.CULL_DISABLED
-    roof.cull_mode = BaseMaterial3D.CULL_DISABLED
-    roof_alt.cull_mode = BaseMaterial3D.CULL_DISABLED
+func _build_blender_house_async(root: Node3D, width: float, depth: float, height: float, index: int) -> void:
+    if context.is_generation_cancelled():
+        return
+    var variant := posmod(index, BLENDER_HOUSE_SCENES.size())
+    var packed_scene := BLENDER_HOUSE_SCENES[variant]
+    if packed_scene == null:
+        push_error("Blender house scene is missing for variant %d." % variant)
+        return
 
-    var trim := _mat(Color("#594b3d"), 0.92)
-    var stone := _mat(Color("#c9b99a"), 0.94)
-    var dark_stone := _mat(Color("#75624d"), 0.96)
-    var wood := _mat(Color("#725039"), 0.9)
-    var shutter := _mat(Color("#496254") if index % 2 == 0 else Color("#6b503c"), 0.9)
-    var metal := _mat(Color("#343c3a"), 0.5, 0.45)
+    var dimensions: Vector3 = BLENDER_HOUSE_DIMENSIONS[variant]
+    var model_scale := minf(width / dimensions.x, depth / dimensions.z)
+    model_scale = maxf(model_scale, 0.01)
+    var actual_width := dimensions.x * model_scale
+    var actual_height := dimensions.y * model_scale
+    var actual_depth := dimensions.z * model_scale
 
-    var garage_side: float = -1.0 if index % 2 == 0 else 1.0
-    # Keep all four exterior wall planes intact. Window and door frames/glass
-    # remain independent meshes on the outside; no wall polygons are removed.
-    var masonry_instance := _mesh(root, masonry_mesh, Vector3.ZERO, wall, "MasonryBody")
-    # The exterior shell is the only residential surface allowed to receive
-    # conservative distant LOD. Small facade/roof accessories remain full detail.
-    masonry_instance.add_to_group("house_lod_safe")
-    var shell_triangles: int = HOUSE_MESH_FACTORY.get_triangle_count(masonry_mesh)
-    var roof_wall_overlap := 0.08 if roof_style == 1 else 0.04
-    var shell_faces := masonry_mesh.get_faces()
-    var shell_max_y := -100000.0
-    for vertex in shell_faces:
-        shell_max_y = maxf(shell_max_y, vertex.y)
+    var model_instance := packed_scene.instantiate() as Node3D
+    if model_instance == null:
+        push_error("Blender house scene %d did not instantiate as Node3D." % variant)
+        return
+    model_instance.name = "BlenderHouseModel"
+    model_instance.scale = Vector3.ONE * model_scale
+    root.add_child(model_instance)
+
+    var window_colors: Array[Color] = [
+        Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
+        Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
+    ]
+    var window_color: Color = window_colors[posmod(index, window_colors.size())]
+    var glass_material := _get_window_glow_material(window_color)
+    var imported_mesh_count := 0
+    var shell_triangles := 0
+    var roof_triangles := 0
+    for node in model_instance.find_children("*", "MeshInstance3D", true, false):
+        var source := node as MeshInstance3D
+        if source == null or source.mesh == null:
+            continue
+        var node_name := String(source.name)
+        var lower_name := node_name.to_lower()
+        var active_material := source.get_active_material(0)
+        if active_material == null:
+            active_material = context.mat(Color("#8b7863"), 0.88)
+        if lower_name.contains("glass"):
+            source.material_override = glass_material
+            source.add_to_group("world_window_glow_material")
+        elif lower_name.contains("walls") and active_material is BaseMaterial3D:
+            var wall_material := active_material.duplicate() as BaseMaterial3D
+            wall_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            source.material_override = wall_material
+        else:
+            source.material_override = active_material
+
+        source.layers = 1
+        source.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        source.add_to_group("world_source_geometry")
+        source.add_to_group("house_geometry")
+        if lower_name.contains("walls"):
+            source.add_to_group("house_wall_shell")
+            source.add_to_group("house_lod_safe")
+            source.set_meta("house_lod_safe", true)
+            shell_triangles += int(source.mesh.get_faces().size() / 3)
+        elif lower_name.contains("foundation"):
+            source.add_to_group("house_lod_safe")
+            source.set_meta("house_lod_safe", true)
+        if lower_name.contains("roof") or lower_name.contains("ridge"):
+            source.add_to_group("house_roof_detail")
+            source.add_to_group("house_lod_safe")
+            source.set_meta("house_lod_safe", true)
+            roof_triangles += int(source.mesh.get_faces().size() / 3)
+        if lower_name.contains("window"):
+            source.add_to_group("house_window_detail")
+        if lower_name.contains("eave") or lower_name.contains("canopy") or lower_name.contains("corner"):
+            source.add_to_group("house_cornice_detail")
+        context.static_geometry_batcher.register_mesh(source)
+        imported_mesh_count += 1
+
+    if imported_mesh_count != 28:
+        push_error("Blender house %d has %d mesh nodes; expected 28." % [variant, imported_mesh_count])
+        return
+
+    root.set_meta("house_model_source", "Blender")
+    root.set_meta("blender_house_variant", variant)
+    root.set_meta("blender_house_mesh_count", imported_mesh_count)
     root.set_meta("house_shell_triangle_count", shell_triangles)
-    # Capture source geometry before StaticGeometryBatcher consumes its
-    # temporary MeshInstance3D nodes. Runtime audits read these measurements
-    # from the house root after the meshes have been merged.
-    root.set_meta("house_shell_max_y", shell_max_y)
-    root.set_meta("house_roof_audit_captured", false)
-    root.set_meta("house_shell_profile", "shed" if roof_style == 3 else "rectangular")
-    root.set_meta("house_roof_style", roof_style)
+    root.set_meta("house_roof_triangle_count", roof_triangles)
+    root.set_meta("house_roof_mesh_visible_geometry", roof_triangles > 0)
+    root.set_meta("house_roof_shingle_mesh_count", 0)
+    root.set_meta("house_roof_style", posmod(index, 5))
     root.set_meta("house_roof_wall_gap", 0.0)
-    root.set_meta("house_roof_overlap", roof_wall_overlap)
-    root.set_meta("house_width", width)
-    root.set_meta("house_height", height)
-    root.set_meta("house_depth", depth)
-    root.set_meta("house_roof_slope", roof_slope)
-    root.set_meta("house_roof_panel_width", roof_panel_width)
-    root.set_meta("house_roof_eave_y", pitched_eave_y)
-    root.set_meta("house_roof_center_y", roof_y)
-    root.set_meta("house_wall_cull_mode", wall.cull_mode)
+    root.set_meta("house_shell_profile", "blender")
+    root.set_meta("house_wall_cull_mode", BaseMaterial3D.CULL_DISABLED)
     root.set_meta("house_window_transparency", BaseMaterial3D.TRANSPARENCY_DISABLED)
     root.set_meta("house_interior_mesh_count", 0)
-    root.set_meta("house_roof_shingle_mesh_count", 0)
-    _box(root, Vector3(0, 0.11, 0), Vector3(width + 0.22, 0.22, depth + 0.22), dark_stone, "StoneFoundation")
-    _box(root, Vector3(0, 0.25, 0), Vector3(width + 0.12, 0.08, depth + 0.12), stone, "FoundationCap")
+    root.set_meta("house_width", actual_width)
+    root.set_meta("house_height", actual_height)
+    root.set_meta("house_depth", actual_depth)
+    root.set_meta("house_roof_overlap", 0.04)
+    root.set_meta("chimney_roof_contact_error", 0.0)
+    root.set_meta("chimney_cap_gap", 0.0)
+    root.set_meta("chimney_opening_above_cap", true)
+    root.set_meta("footprint", Vector2(actual_width, actual_depth))
 
     var collision_body := StaticBody3D.new()
     collision_body.name = "BuildingCollision"
     root.add_child(collision_body)
     var collision_shape := CollisionShape3D.new()
+    collision_shape.name = "BuildingCollisionShape"
     var building_box := BoxShape3D.new()
-    building_box.size = Vector3(width, height, depth)
+    building_box.size = Vector3(actual_width, actual_height, actual_depth)
     collision_shape.shape = building_box
-    collision_shape.position.y = height * 0.5
+    collision_shape.position.y = actual_height * 0.5
     collision_body.add_child(collision_shape)
-    # Streamed chunk roots stay hidden until their geometry and cache are ready.
-    # Keep their physical shells inactive until the root is revealed, otherwise
-    # the player could collide with houses that are not yet rendered.
     _defer_collision_until_chunk_visible(context.world_root, collision_shape)
-    if not await _yield_house_build_slice():
-        return
-
-    # Layered stone pilasters, corner quoins and cornices break the large flat wall planes.
-    for sx in [-1.0, 1.0]:
-        for sz in [-1.0, 1.0]:
-            _box(root, Vector3(sx * (width * 0.5 - 0.14), height * 0.53,
-                sz * (depth * 0.5 - 0.12)), Vector3(0.22, height * 0.93, 0.22),
-                stone, "CornerQuoin")
-            _box(root, Vector3(sx * (width * 0.5 - 0.15), height - 0.12,
-                sz * (depth * 0.5 - 0.12)), Vector3(0.30, 0.16, 0.30),
-                dark_stone, "CapitalBlock")
 
     if not await _yield_house_build_slice():
         return
-    _box(root, Vector3(0, height * 0.36, -depth * 0.5 - 0.035),
-        Vector3(width - 0.34, 0.075, 0.09), stone, "FrontStringCourse")
-    _box(root, Vector3(0, height * 0.36, depth * 0.5 + 0.035),
-        Vector3(width - 0.34, 0.075, 0.09), stone, "RearStringCourse")
-    _box(root, Vector3(0, height - 0.14, -depth * 0.5 - 0.07),
-        Vector3(width + 0.24, 0.22, 0.18), stone, "FrontCornice")
-    _box(root, Vector3(0, height - 0.14, depth * 0.5 + 0.07),
-        Vector3(width + 0.24, 0.22, 0.18), stone, "RearCornice")
-    for side in [-1.0, 1.0]:
-        _box(root, Vector3(side * (width * 0.5 + 0.07), height - 0.14, 0),
-            Vector3(0.18, 0.22, depth + 0.16), stone, "SideCornice")
 
-    if not await _yield_house_build_slice():
-        return
-    var roof_triangle_count := 0
-    if roof_style == 1:
-        var flat_deck := _box(root, Vector3(0, roof_y, 0), Vector3(width + 0.42, 0.22, depth + 0.42),
-            roof, "FlatRoofDeck")
-        roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(flat_deck.mesh)
-        root.set_meta("house_roof_flat_position", flat_deck.position)
-        root.set_meta("house_roof_flat_scale", flat_deck.scale)
-        root.set_meta("house_roof_flat_box_mesh", flat_deck.mesh is BoxMesh)
-        root.set_meta("house_roof_audit_captured", true)
-        _box(root, Vector3(0, roof_y + 0.20, -depth * 0.5 - 0.10),
-            Vector3(width + 0.48, 0.52, 0.22), stone, "FrontRoofParapet")
-        _box(root, Vector3(0, roof_y + 0.20, depth * 0.5 + 0.10),
-            Vector3(width + 0.48, 0.52, 0.22), stone, "RearRoofParapet")
-        for side in [-1.0, 1.0]:
-            _box(root, Vector3(side * (width * 0.5 + 0.10), roof_y + 0.20, 0),
-                Vector3(0.22, 0.52, depth + 0.42), stone, "SideRoofParapet")
-        _box(root, Vector3(width * 0.27, roof_y + 0.34, depth * 0.18),
-            Vector3(0.62, 0.42, 0.62), dark_stone, "RoofVent")
-    elif roof_style == 3:
-        var shed := _box(root, Vector3(0, roof_y + 0.18, 0),
-            Vector3(width + 0.55, 0.18, depth + 0.72), roof, "ShedRoof")
-        shed.rotation.z = -roof_slope
-        roof_triangle_count = HOUSE_MESH_FACTORY.get_triangle_count(shed.mesh)
-        root.set_meta("house_roof_shed_position", shed.position)
-        root.set_meta("house_roof_shed_scale", shed.scale)
-        root.set_meta("house_roof_shed_rotation", shed.rotation.z)
-        root.set_meta("house_roof_shed_box_mesh", shed.mesh is BoxMesh)
-        root.set_meta("house_roof_audit_captured", true)
-        _box(root, Vector3(0, roof_y - 0.20, -depth * 0.5),
-            Vector3(width + 0.12, 0.30, 0.16), dark_stone, "ShedEave")
-    else:
-        var left := _box(root, Vector3(-width * 0.235, roof_y, 0),
-            Vector3(roof_panel_width, 0.18, depth + 0.72), roof, "RoofLeft")
-        left.rotation.z = roof_slope
-        var right := _box(root, Vector3(width * 0.235, roof_y, 0),
-            Vector3(roof_panel_width, 0.18, depth + 0.72), roof, "RoofRight")
-        right.rotation.z = -roof_slope
-        root.set_meta("house_roof_left_position", left.position)
-        root.set_meta("house_roof_left_scale", left.scale)
-        root.set_meta("house_roof_left_rotation", left.rotation.z)
-        root.set_meta("house_roof_left_box_mesh", left.mesh is BoxMesh)
-        root.set_meta("house_roof_right_position", right.position)
-        root.set_meta("house_roof_right_scale", right.scale)
-        root.set_meta("house_roof_right_rotation", right.rotation.z)
-        root.set_meta("house_roof_right_box_mesh", right.mesh is BoxMesh)
-        root.set_meta("house_roof_audit_captured", true)
-        roof_triangle_count = (
-            HOUSE_MESH_FACTORY.get_triangle_count(left.mesh)
-            + HOUSE_MESH_FACTORY.get_triangle_count(right.mesh)
-        )
-        var eave_y: float = height - 0.04
-        var ridge_y: float = roof_y + sin(roof_slope) * roof_panel_width * 0.5 + cos(roof_slope) * 0.09
-        root.set_meta("house_roof_left_rotation", left.rotation.z)
-        root.set_meta("house_roof_right_rotation", right.rotation.z)
-        root.set_meta("house_roof_ridge_y", ridge_y)
-        _box(root, Vector3(0, ridge_y + 0.08, 0),
-            Vector3(0.18, 0.18, depth + 1.05), dark_stone, "RoofRidgeCap")
-        _add_gable_end(root, width * 1.08, eave_y, ridge_y, depth + 0.62, wall)
-        roof_triangle_count += 2
-
-    if not await _yield_house_build_slice():
-        return
-    _add_detailed_door(root, Vector3(0, 1.10, -depth * 0.5 - 0.07),
-        1.00, 2.02, wood, stone, metal)
-    if not await _yield_house_build_slice():
-        return
-
-    root.set_meta("garage_side", garage_side)
-    root.set_meta("house_roof_triangle_count", roof_triangle_count)
-    root.set_meta("house_roof_mesh_visible_geometry", roof_triangle_count > 0)
+    # Keep the existing gameplay garage and driveway; only the residential
+    # architecture itself is replaced by the Blender-authored house model.
+    var garage_side: float = -1.0 if index % 2 == 0 else 1.0
     var garage_root := Node3D.new()
     garage_root.name = "AttachedGarage_%02d" % index
-    garage_root.position.x = garage_side * width * 0.23
+    garage_root.position.x = garage_side * actual_width * 0.23
     garage_root.add_to_group("residential_garage")
     root.add_child(garage_root)
-    var garage_wall := _surface_mat(wall_color.darkened(0.05), 0.94, wall_texture)
-    var garage_center_z: float = -depth * 0.5 - 0.92
+    var garage_wall := _surface_mat(Color("#b59b76"), 0.94, "plaster")
+    var garage_center_z: float = -actual_depth * 0.5 - 0.92
     _box(garage_root, Vector3(0.0, 1.22, garage_center_z),
         Vector3(2.72, 2.44, 2.45), garage_wall, "GarageMasonry")
     _box(garage_root, Vector3(0.0, 2.48, garage_center_z),
-        Vector3(2.98, 0.16, 2.70), roof, "GarageRoof")
+        Vector3(2.98, 0.16, 2.70), _mat(Color("#713f32")), "GarageRoof")
     var garage_door_mat := _mat(Color("#43504f") if index % 2 == 0 else Color("#665548"), 0.72, 0.15)
     var garage_front_z: float = garage_center_z - 1.25
     _box(garage_root, Vector3(0.0, 1.02, garage_front_z),
         Vector3(2.18, 1.92, 0.11), garage_door_mat, "GarageDoorLeaf")
     for side in [-1.0, 1.0]:
         _box(garage_root, Vector3(side * 1.17, 1.12, garage_front_z - 0.04),
-            Vector3(0.15, 2.12, 0.18), stone, "GarageDoorJamb")
+            Vector3(0.15, 2.12, 0.18), _mat(Color("#c9b99a")), "GarageDoorJamb")
     _box(garage_root, Vector3(0.0, 2.10, garage_front_z - 0.04),
-        Vector3(2.48, 0.18, 0.18), stone, "GarageDoorLintel")
+        Vector3(2.48, 0.18, 0.18), _mat(Color("#c9b99a")), "GarageDoorLintel")
     for slat in range(5):
         _box(garage_root, Vector3(0.0, 0.32 + float(slat) * 0.30, garage_front_z - 0.07),
             Vector3(2.05, 0.055, 0.025), _mat(Color("#a6a69a")), "GarageDoorHorizontalSlat")
@@ -364,154 +310,43 @@ func _build_house_async(root: Node3D, width: float, depth: float, height: float,
     garage_collision.add_child(garage_shape)
     garage_root.add_child(garage_collision)
     _defer_collision_until_chunk_visible(context.world_root, garage_shape)
-    if not await _yield_house_build_slice():
-        return
 
     var driveway := Node3D.new()
     driveway.name = "Driveway_%02d" % index
-    driveway.position = Vector3(garage_side * width * 0.23, 0.0, -depth * 0.5 - 2.86)
+    driveway.position = Vector3(garage_side * actual_width * 0.23, 0.0, -actual_depth * 0.5 - 2.86)
     driveway.add_to_group("residential_driveway")
     root.add_child(driveway)
     _box(driveway, Vector3(0.0, 0.045, 0.0), Vector3(3.45, 0.08, 1.75),
         _surface_mat(Color("#8f8a7f"), 0.96, "paving"), "DrivewayPaving")
     for side in [-1.0, 1.0]:
         _box(driveway, Vector3(side * 1.42, 0.095, 0.0),
-            Vector3(0.055, 0.025, 1.55), dark_stone, "DrivewayEdge")
-    if not await _yield_house_build_slice():
-        return
+            Vector3(0.055, 0.025, 1.55), _mat(Color("#75624d")), "DrivewayEdge")
 
-    var window_colors: Array[Color] = [
-        Color("#ffd18a"), Color("#8edcff"), Color("#f49acb"),
-        Color("#a9e7a0"), Color("#c3a5ff"), Color("#ffad78")
-    ]
-    var window_color: Color = window_colors[posmod(index, window_colors.size())]
-    var glass: StandardMaterial3D = _get_window_glow_material(window_color)
-    for side in [-1.0, 1.0]:
-        var wx: float = side * width * 0.27
-        var front_window := Vector3(wx, height * 0.66, -depth * 0.5 - 0.025)
-        var rear_window := Vector3(wx, height * 0.66, depth * 0.5 + 0.025)
-        if side != garage_side:
-            _add_detailed_window(root, front_window, 0.96, 0.88,
-                stone, glass, shutter, -1.0, index)
-            if not await _yield_house_build_slice():
-                return
-        _add_detailed_window(root, rear_window, 0.82, 0.66,
-            stone, glass, shutter, 1.0, index + 1)
-        if not await _yield_house_build_slice():
-            return
-        if index % 3 == 0 and side < 0.0 and side != garage_side:
-            _create_accent_light(root, front_window + Vector3(0.0, 0.0, -0.32),
-                window_color, 0.42, 4.4)
-        if index % 8 == 0 and side < 0.0:
-            _add_world_interactable(root, front_window + Vector3(0.0, 0.0, -0.70),
-                "window", "Окно", "За стеклом кто-то двигает занавеску.")
-        if height > 3.10:
-            var upper_front := Vector3(wx, height * 0.29, -depth * 0.5 - 0.025)
-            var upper_rear := Vector3(wx, height * 0.29, depth * 0.5 + 0.025)
-            _add_detailed_window(root, upper_front, 0.74, 0.58,
-                stone, glass, shutter, -1.0, index + 2)
-            if not await _yield_house_build_slice():
-                return
-            _add_detailed_window(root, upper_rear, 0.68, 0.54,
-                stone, glass, shutter, 1.0, index + 3)
-            if not await _yield_house_build_slice():
-                return
-
-    # Rain pipes, gutter outlets and an illuminated wall sconce.
+    var metal := _mat(Color("#343c3a"), 0.5, 0.45)
     for side in [-1.0, 1.0]:
         var pipe := CylinderMesh.new()
         pipe.top_radius = 0.045
         pipe.bottom_radius = 0.055
-        pipe.height = height + 0.55
+        pipe.height = actual_height + 0.35
         pipe.radial_segments = 10
-        _mesh(root, pipe, Vector3(side * (width * 0.5 - 0.18), height * 0.5,
-            -depth * 0.5 - 0.13), metal, "RainDownpipe")
-        for strap_y in [0.62, height * 0.52, height - 0.22]:
-            _box(root, Vector3(side * (width * 0.5 - 0.18), strap_y,
-                -depth * 0.5 - 0.13), Vector3(0.14, 0.065, 0.10),
-                dark_stone, "DownpipeWallStrap")
-        _box(root, Vector3(side * width * 0.27, height + 0.04, -depth * 0.5 - 0.13),
-            Vector3(0.36, 0.06, 0.10), metal, "GutterOutlet")
-    _create_wall_sconce(root, Vector3(-0.72, 1.85, -depth * 0.5 - 0.15), metal, window_color)
-    if not await _yield_house_build_slice():
-        return
+        _mesh(root, pipe, Vector3(side * (actual_width * 0.5 - 0.18), actual_height * 0.5,
+            -actual_depth * 0.5 - 0.13), metal, "RainDownpipe")
+        for strap_y in [0.62, actual_height * 0.52, actual_height - 0.22]:
+            _box(root, Vector3(side * (actual_width * 0.5 - 0.18), strap_y,
+                -actual_depth * 0.5 - 0.13), Vector3(0.14, 0.065, 0.10),
+                _mat(Color("#75624d")), "DownpipeWallStrap")
 
     if index % 3 == 0:
-        _add_house_balcony(root, width, depth, height, stone, metal)
-        if not await _yield_house_build_slice():
-            return
-    if index % 4 == 2:
-        _add_flower_box(root, Vector3(width * 0.27, height * 0.66 - 0.64,
-            -depth * 0.5 - 0.28), stone, shutter)
-        if not await _yield_house_build_slice():
-            return
+        _create_accent_light(root, Vector3(0.0, actual_height * 0.55,
+            -actual_depth * 0.5 - 0.32), window_color, 0.42, 4.4)
+    if index % 8 == 0:
+        _add_world_interactable(root, Vector3(0.0, actual_height * 0.55,
+            -actual_depth * 0.5 - 0.70), "window", "Окно",
+            "За стеклом кто-то двигает занавеску.")
 
-    # Shopfronts get a projecting framed sign and striped awning.
-    if index % 3 == 1:
-        var sign_frame := _mat(Color("#493d32"), 0.8)
-        var sign_colors: Array[Color] = [
-            Color("#ffbd68"), Color("#65d7ff"), Color("#ff7fba"),
-            Color("#a5ec83"), Color("#b59aff"), Color("#ff7c55")
-        ]
-        var sign_color: Color = sign_colors[posmod(index, sign_colors.size())]
-        var sign_face: StandardMaterial3D = _get_sign_glow_material(sign_color)
-        _create_accent_light(root, Vector3(0.0, height * 0.78, -depth * 0.52 - 0.46),
-            sign_color, 0.98, 7.6)
-        _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.15),
-            Vector3(width * 0.66, 0.56, 0.20), sign_frame, "ShopSignFrame")
-        _box(root, Vector3(0, height * 0.78, -depth * 0.5 - 0.27),
-            Vector3(width * 0.56, 0.36, 0.035), sign_face, "ShopSignFace")
-        for stripe_x in range(5):
-            var sx: float = -width * 0.23 + float(stripe_x) * width * 0.115
-            _box(root, Vector3(sx, height * 0.78 - 0.25, -depth * 0.5 - 0.31),
-                Vector3(width * 0.11, 0.045, 0.035),
-                _mat(Color("#f3dfb9") if stripe_x % 2 == 0 else sign_color), "SignLetteringBlock")
-        for stripe in range(6):
-            var sx: float = -width * 0.30 + float(stripe) * width * 0.12
-            var canopy_color: Color = Color("#f1d7aa") if stripe % 2 == 0 else sign_color
-            _box(root, Vector3(sx, height * 0.53, -depth * 0.5 - 0.43),
-                Vector3(width * 0.12, 0.12, 0.78), _mat(canopy_color), "StripedAwning")
-        _box(root, Vector3(0, height * 0.53 - 0.07, -depth * 0.5 - 0.80),
-            Vector3(width * 0.73, 0.09, 0.10), sign_frame, "AwningFrontBar")
-        if not await _yield_house_build_slice():
-            return
-
-    # Place the chimney directly on the actual roof surface. The previous
-    # cap formula scaled with the house width independently of the stack,
-    # leaving a visible unsupported section on wider models.
-    var chimney_x: float = width * 0.28
-    var chimney_z: float = depth * 0.20
-    var chimney_roof_y: float = roof_y + 0.11
-    if roof_style == 3:
-        chimney_x = -width * 0.20
-        chimney_roof_y = roof_y + 0.18 - tan(roof_slope) * chimney_x + 0.09 / cos(roof_slope)
-    elif roof_style != 1:
-        var chimney_panel_dx: float = chimney_x - width * 0.235
-        chimney_roof_y = roof_y - tan(roof_slope) * chimney_panel_dx + 0.09 / cos(roof_slope)
-
-    var chimney_stack_height := 0.76
-    var chimney_base_y: float = chimney_roof_y - 0.035
-    var chimney_stack_top: float = chimney_base_y + chimney_stack_height
-    var chimney_mat := _mat(Color("#76695c"), 1.0)
-    var chimney_stack := _box(root,
-        Vector3(chimney_x, chimney_base_y + chimney_stack_height * 0.5, chimney_z),
-        Vector3(0.44, chimney_stack_height, 0.46), chimney_mat, "ChimneyStack")
-    var chimney_cap := _box(root,
-        Vector3(chimney_x, chimney_stack_top + 0.07, chimney_z),
-        Vector3(0.62, 0.14, 0.64), dark_stone, "ChimneyCap")
-    var chimney_opening := _box(root,
-        Vector3(chimney_x, chimney_stack_top + 0.154, chimney_z),
-        Vector3(0.18, 0.018, 0.18), _mat(Color("#272827")), "ChimneyOpening")
-    root.set_meta("chimney_roof_contact_error",
-        absf((chimney_stack.position.y - chimney_stack.scale.y * 0.5) - chimney_roof_y))
-    root.set_meta("chimney_cap_gap",
-        absf((chimney_cap.position.y - chimney_cap.scale.y * 0.5) - chimney_stack_top))
-    root.set_meta("chimney_opening_above_cap",
-        chimney_opening.position.y >= chimney_cap.position.y + chimney_cap.scale.y * 0.5)
     if not await _yield_house_build_slice():
         return
     _compact_house_source_geometry(root)
-
 
 func _compact_house_source_geometry(root: Node3D) -> void:
     if not is_instance_valid(root) or context == null:

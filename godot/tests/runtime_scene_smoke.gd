@@ -1083,6 +1083,1126 @@ func _run() -> void:
         city_houses.size(), total_house_shell_triangles, total_house_roof_triangles
     ])
 
+    var world_lamps: Array = world.get("lamps")
+    if world_lamps.size() != 224 or int(world.get("lamp_bulb_count")) != world_lamps.size():
+        push_error("Not all generated street lamps have a complete light source. lamps=%d bulbs=%d" % [world_lamps.size(), int(world.get("lamp_bulb_count"))])
+        quit(1)
+        return
+    var saved_lighting_time: float = float(world.get("world_time"))
+    var day_night_cycle := world.get("day_night_cycle") as WorldDayNightCycle
+    var test_camera := world.get("camera") as Camera3D
+    if day_night_cycle == null or test_camera == null:
+        push_error("Camera-aware local lighting lost its camera or day/night controller.")
+        quit(1)
+        return
+    day_night_cycle.set_camera(test_camera)
+    # A cached glow material may be shared by two resident streamed chunks.
+    # Removing one root must not unregister it while another root still uses it.
+    for registry_case in [
+        {"group": "world_window_glow_material", "registry": "_window_glow_materials"},
+        {"group": "world_sign_glow_material", "registry": "_sign_glow_materials"},
+        {"group": "world_lamp_glow_material", "registry": "_lamp_glow_materials"}
+    ]:
+        var registry_valid := await _verify_shared_glow_material_registry(
+            world,
+            day_night_cycle,
+            String(registry_case["group"]),
+            String(registry_case["registry"])
+        )
+        if not registry_valid:
+            push_error("A shared streamed glow material was removed while another live root still referenced it: " + String(registry_case["group"]))
+            quit(1)
+            return
+    var saved_lighting_player_position: Vector3 = world.get_node("Player").global_position
+    var registered_lamps_for_test: Array = day_night_cycle.get("_lamps")
+    if registered_lamps_for_test.is_empty():
+        push_error("No streetlamp sources are registered for the lighting test.")
+        quit(1)
+        return
+    var lamp_for_test := registered_lamps_for_test[0] as OmniLight3D
+    if lamp_for_test == null or not is_instance_valid(lamp_for_test):
+        push_error("The test streetlamp was freed before the proximity test.")
+        quit(1)
+        return
+    var test_player_position: Vector3 = world.get_node("Player").global_position
+    test_player_position.x = lamp_for_test.global_position.x
+    test_player_position.z = lamp_for_test.global_position.z
+    world.get_node("Player").global_position = test_player_position
+    world.set("world_time", 0.0)
+    world.call("_update_sun", 1.0)
+    day_night_cycle.update_visual_state(0.0)
+    if not _verify_camera_independent_character_fill(world, lamp_for_test):
+        push_error("Character fill position, color or intensity changed with camera yaw while standing under the same streetlamp.")
+        quit(1)
+        return
+
+    # A camera-selected lamp must remain selected while its local fade is
+    # below the visibility cutoff; otherwise its previous-mode state is lost.
+    var handoff_player := world.get_node("Player") as Node3D
+    var saved_active_lamp_ids: Dictionary = day_night_cycle.get("_active_lamp_ids").duplicate()
+    var forced_camera_lamp_ids: Dictionary = saved_active_lamp_ids.duplicate()
+    forced_camera_lamp_ids[lamp_for_test.get_instance_id()] = "camera"
+    day_night_cycle.set("_active_lamp_ids", forced_camera_lamp_ids)
+    var handoff_position := handoff_player.global_position
+    handoff_position.x = lamp_for_test.global_position.x
+    handoff_position.z = lamp_for_test.global_position.z + 11.8
+    handoff_player.global_position = handoff_position
+    day_night_cycle.update_visual_state(0.0)
+    var first_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    day_night_cycle.update_visual_state(0.0)
+    var retained_handoff_mode := String(
+        day_night_cycle.get("_active_lamp_ids").get(lamp_for_test.get_instance_id(), "")
+    )
+    handoff_player.global_position = test_player_position
+    day_night_cycle.set("_active_lamp_ids", saved_active_lamp_ids)
+    day_night_cycle.update_visual_state(0.0)
+    if first_handoff_mode != "player" or retained_handoff_mode != "player":
+        push_error("A previously camera-selected streetlamp lost hysteresis inside the 10–12 m handoff band.")
+        quit(1)
+        return
+
+    var active_lamp_points := day_night_cycle.get_active_lamp_count()
+    for lamp_value in day_night_cycle.get("_lamps"):
+        var lamp := lamp_value as OmniLight3D
+        if lamp == null or (lamp.light_cull_mask & 1) == 0 or absf(lamp.omni_range - 12.0) > 0.01:
+            push_error("A street lamp is missing its world light configuration.")
+            quit(1)
+            return
+        var distance_to_player := Vector2(
+            lamp.global_position.x - world.get_node("Player").global_position.x,
+            lamp.global_position.z - world.get_node("Player").global_position.z
+        ).length()
+        if lamp.light_energy > 0.01:
+            var activation_mode := String(day_night_cycle.get("_active_lamp_ids").get(lamp.get_instance_id(), ""))
+            if not lamp.visible:
+                push_error("An active streetlamp is hidden from the Mobile renderer.")
+                quit(1)
+                return
+            if activation_mode == "player":
+                if distance_to_player > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
+                    push_error("A player-zone streetlamp is active outside its deactivation radius.")
+                    quit(1)
+                    return
+            elif activation_mode == "camera":
+                var camera_distance := test_camera.global_position.distance_to(lamp.global_position)
+                var screen_score := float(day_night_cycle.call("_lamp_screen_score", lamp))
+                if camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + WorldDayNightCycle.STREET_LAMP_VIEW_HYSTERESIS_RADIUS) + 0.01 or not is_finite(screen_score):
+                    push_error("A camera-zone streetlamp is active outside the visible camera range.")
+                    quit(1)
+                    return
+            else:
+                push_error("An active streetlamp has no valid player or camera admission reason.")
+                quit(1)
+                return
+        elif lamp.visible:
+            push_error("A distant/inactive streetlamp remains visible and occupies a Mobile light slot.")
+            quit(1)
+            return
+    if active_lamp_points <= 0 or active_lamp_points > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("Streetlamps must be selected by player zone or camera visibility and remain within the six-light budget. active=%d" % active_lamp_points)
+        quit(1)
+        return
+    var nearby_bulb_glow := day_night_cycle.get_node_or_null("NearbyStreetLampBulbGlows") as MultiMeshInstance3D
+    if nearby_bulb_glow == null or nearby_bulb_glow.multimesh == null:
+        push_error("The bounded selected-lamp bulb MultiMesh is missing.")
+        quit(1)
+        return
+    if not nearby_bulb_glow.multimesh.use_custom_data or nearby_bulb_glow.multimesh.instance_count != WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("The lamp glow overlay must be one custom-data MultiMesh capped at the six-lamp budget.")
+        quit(1)
+        return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != active_lamp_points or not nearby_bulb_glow.visible:
+        push_error("The glowing bulb count must match exactly the selected active streetlights.")
+        quit(1)
+        return
+    var active_lamp_sources_for_glow: Array[OmniLight3D] = []
+    for lamp_value in day_night_cycle.get("_lamps"):
+        var source_lamp := lamp_value as OmniLight3D
+        if source_lamp != null and source_lamp.light_energy > 0.01:
+            active_lamp_sources_for_glow.append(source_lamp)
+    var active_lamp_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
+    for glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
+        var glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(glow_index)
+        var glow_origin := (nearby_bulb_glow.global_transform * nearby_bulb_glow.multimesh.get_instance_transform(glow_index)).origin
+        var glow_distance := Vector2(
+            glow_origin.x - world.get_node("Player").global_position.x,
+            glow_origin.z - world.get_node("Player").global_position.z
+        ).length()
+        var glow_source := active_lamp_sources_for_glow[glow_index] if glow_index < active_lamp_sources_for_glow.size() else null
+        var glow_mode := String(active_lamp_modes.get(glow_source.get_instance_id(), "")) if is_instance_valid(glow_source) else ""
+        var invalid_glow := glow_data.a <= 0.01 or glow_mode.is_empty()
+        if glow_mode == "player" and glow_distance > WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS + 0.01:
+            invalid_glow = true
+        elif glow_mode == "camera" and is_instance_valid(glow_source):
+            var glow_camera_distance := test_camera.global_position.distance_to(glow_source.global_position)
+            var glow_screen_score := float(day_night_cycle.call("_lamp_screen_score", glow_source))
+            if glow_camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + WorldDayNightCycle.STREET_LAMP_VIEW_HYSTERESIS_RADIUS) + 0.01 or not is_finite(glow_screen_score):
+                invalid_glow = true
+        if invalid_glow:
+            var source_position := glow_source.global_position if is_instance_valid(glow_source) else Vector3.INF
+            var local_instance_transform := nearby_bulb_glow.multimesh.get_instance_transform(glow_index)
+            push_error("A rendered lamp bulb glow is invalid: index=%d alpha=%.5f distance=%.4f mode=%s origin=%s source=%s player=%s node_transform=%s instance_transform=%s" % [
+                glow_index, glow_data.a, glow_distance, glow_mode, str(glow_origin),
+                str(source_position), str(world.get_node("Player").global_position),
+                str(nearby_bulb_glow.global_transform), str(local_instance_transform)
+            ])
+            quit(1)
+            return
+    if world.get_node_or_null("StreetLampGroundGlowPools") != null or int(world.get("streetlamp_pool_count")) != 0:
+        push_error("The all-city ground glow pool must be removed; only nearby physical lamps may illuminate the street.")
+        quit(1)
+        return
+
+    # A lamp at the outer edge of its player fade must not jump straight into
+    # the distant camera mode, even while the camera is aimed directly at it.
+    var edge_probe_camera_transform: Transform3D = test_camera.global_transform
+    test_camera.global_position = lamp_for_test.global_position + Vector3(0.0, 5.0, 8.0)
+    test_camera.look_at(lamp_for_test.global_position, Vector3.UP)
+    var edge_probe_player_position := test_player_position
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 11.8
+    edge_probe_player_position.y = lamp_for_test.global_position.y
+    edge_probe_player_position.z = lamp_for_test.global_position.z
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    var edge_probe_modes: Dictionary = day_night_cycle.get("_active_lamp_ids")
+    var edge_probe_mode := String(edge_probe_modes.get(lamp_for_test.get_instance_id(), ""))
+    if edge_probe_mode != "player" or lamp_for_test.light_energy > 0.01:
+        push_error("A previously active streetlamp must retain player mode through the outer fade without jumping to camera intensity.")
+        quit(1)
+        return
+
+    # Beyond the local zone, the same source must fade smoothly into camera mode.
+    edge_probe_player_position.x = lamp_for_test.global_position.x + 18.0
+    world.get_node("Player").global_position = edge_probe_player_position
+    day_night_cycle.update_visual_state(0.0)
+    edge_probe_modes = day_night_cycle.get("_active_lamp_ids")
+    var expected_camera_fade := float(day_night_cycle.call("_camera_lamp_fade", 18.0))
+    if String(edge_probe_modes.get(lamp_for_test.get_instance_id(), "")) != "camera" \
+            or lamp_for_test.light_energy <= 0.01 \
+            or absf(expected_camera_fade - 0.34) > 0.01:
+        push_error("A camera-visible streetlamp did not use the smooth 12–24 m admission fade.")
+        quit(1)
+        return
+
+    world.get_node("Player").global_position = test_player_position
+    test_camera.global_transform = edge_probe_camera_transform
+    day_night_cycle.update_visual_state(0.0)
+
+    # With the player outside the city but the camera aimed at a distant fixture,
+    # at least one visible streetlamp should illuminate its own local area.
+    var saved_player_position: Vector3 = world.get_node("Player").global_position
+    var saved_camera_transform: Transform3D = test_camera.global_transform
+    var far_lamp_probe: OmniLight3D = null
+    var far_lamp_probe_distance := INF
+    for lamp_value in registered_lamps_for_test:
+        var candidate_lamp := lamp_value as OmniLight3D
+        if not is_instance_valid(candidate_lamp):
+            continue
+        var candidate_distance := Vector2(
+            candidate_lamp.global_position.x - saved_lighting_player_position.x,
+            candidate_lamp.global_position.z - saved_lighting_player_position.z
+        ).length()
+        if candidate_distance > WorldDayNightCycle.STREET_LAMP_ACTIVATE_RADIUS + 5.0 \
+                and candidate_distance < WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS - 8.0 \
+                and candidate_distance < far_lamp_probe_distance:
+            far_lamp_probe = candidate_lamp
+            far_lamp_probe_distance = candidate_distance
+    if far_lamp_probe == null:
+        push_error("The runtime scene has no deterministic streetlamp candidate for the camera-visible activation test.")
+        quit(1)
+        return
+
+    # Keep the bulb inside the player-relative MultiMesh cull bounds, but
+    # place the player outside every registered lamp's local activation zone.
+    var camera_probe_player_position := Vector3.ZERO
+    var best_camera_probe_clearance := -INF
+    var probe_directions: Array[Vector2] = [
+        Vector2(1.0, 0.0), Vector2(-1.0, 0.0),
+        Vector2(0.0, 1.0), Vector2(0.0, -1.0),
+        Vector2(0.7071, 0.7071), Vector2(-0.7071, 0.7071),
+        Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)
+    ]
+    for direction in probe_directions:
+        var candidate_player_position := far_lamp_probe.global_position + Vector3(
+            direction.x * 18.0,
+            saved_player_position.y - far_lamp_probe.global_position.y,
+            direction.y * 18.0
+        )
+        var nearest_lamp_distance := INF
+        for lamp_value in registered_lamps_for_test:
+            var candidate_lamp := lamp_value as OmniLight3D
+            if not is_instance_valid(candidate_lamp):
+                continue
+            var distance_to_candidate := Vector2(
+                candidate_lamp.global_position.x - candidate_player_position.x,
+                candidate_lamp.global_position.z - candidate_player_position.z
+            ).length()
+            nearest_lamp_distance = minf(nearest_lamp_distance, distance_to_candidate)
+        if nearest_lamp_distance > best_camera_probe_clearance:
+            best_camera_probe_clearance = nearest_lamp_distance
+            camera_probe_player_position = candidate_player_position
+    if best_camera_probe_clearance <= WorldDayNightCycle.STREET_LAMP_DEACTIVATE_RADIUS:
+        push_error("The runtime scene has no player position outside all streetlamp local activation zones for the camera-only probe.")
+        quit(1)
+        return
+    world.get_node("Player").global_position = camera_probe_player_position
+    test_camera.global_position = far_lamp_probe.global_position + Vector3(0.0, 30.0, 40.0)
+    test_camera.look_at(far_lamp_probe.global_position, Vector3.UP)
+    day_night_cycle.update_visual_state(0.0)
+    var camera_visible_lamps := 0
+    for lamp_value in registered_lamps_for_test:
+        var lamp := lamp_value as OmniLight3D
+        if not is_instance_valid(lamp) or lamp.light_energy <= 0.01:
+            continue
+        var mode := String(day_night_cycle.get("_active_lamp_ids").get(lamp.get_instance_id(), ""))
+        var camera_distance := test_camera.global_position.distance_to(lamp.global_position)
+        if mode != "camera" or camera_distance > minf(test_camera.far, WorldDayNightCycle.STREET_LAMP_VIEW_RADIUS + 0.01) \
+                or not is_finite(float(day_night_cycle.call("_lamp_screen_score", lamp))):
+            push_error("A distant active streetlamp was not admitted strictly through the camera-visible selection path.")
+            quit(1)
+            return
+        camera_visible_lamps += 1
+    if camera_visible_lamps <= 0 or camera_visible_lamps > WorldDayNightCycle.LAMP_LOCAL_LIGHT_BUDGET:
+        push_error("Camera-visible streetlamps were not activated within the bounded light budget. active=%d" % camera_visible_lamps)
+        quit(1)
+        return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != camera_visible_lamps or not nearby_bulb_glow.visible:
+        push_error("The camera-visible lamp bulbs do not match the selected distant light sources.")
+        quit(1)
+        return
+    var glow_bounds: AABB = nearby_bulb_glow.multimesh.custom_aabb
+    for far_glow_index in range(day_night_cycle.get_active_lamp_bulb_glow_count()):
+        var far_glow_transform := nearby_bulb_glow.multimesh.get_instance_transform(far_glow_index)
+        if not glow_bounds.has_point(far_glow_transform.origin):
+            push_error("A camera-visible bulb glow lies outside the player-relative MultiMesh cull bounds.")
+            quit(1)
+            return
+        var far_glow_data := nearby_bulb_glow.multimesh.get_instance_custom_data(far_glow_index)
+        if far_glow_data.a <= 0.01:
+            push_error("A selected camera-visible streetlamp has no visible bulb emission.")
+            quit(1)
+            return
+
+    # The same distant city must go dark when it is no longer in the camera's
+    # view and the player is outside every local activation zone.
+    day_night_cycle.set_camera(null)
+    day_night_cycle.update_visual_state(0.0)
+    if day_night_cycle.get_active_lamp_count() != 0 or day_night_cycle.get_active_lamp_bulb_glow_count() != 0 or nearby_bulb_glow.visible:
+        push_error("Streetlamps or bulb glows remain active when neither the player nor camera can see them.")
+        quit(1)
+        return
+
+    world.get_node("Player").global_position = saved_player_position
+    test_camera.global_transform = saved_camera_transform
+    day_night_cycle.set_camera(test_camera)
+    day_night_cycle.update_visual_state(0.0)
+
+    # A fixture that was selected in the previous view must be switched off
+    # when it moves behind the camera; it must not retain stale energy.
+    var saved_accent_camera_transform: Transform3D = test_camera.global_transform
+    var offscreen_accent_probe: OmniLight3D = null
+    for accent_value in world.get("accent_lights"):
+        var candidate_accent := accent_value as OmniLight3D
+        if not is_instance_valid(candidate_accent):
+            continue
+        test_camera.global_position = candidate_accent.global_position + Vector3(0.0, 5.0, 8.0)
+        test_camera.look_at(candidate_accent.global_position, Vector3.UP)
+        day_night_cycle.update_visual_state(0.0)
+        if candidate_accent.light_energy > 0.01 and candidate_accent.visible:
+            offscreen_accent_probe = candidate_accent
+            break
+    if offscreen_accent_probe == null:
+        push_error("The runtime scene has no selectable accent fixture for the off-screen release regression test.")
+        quit(1)
+        return
+    var away_direction := offscreen_accent_probe.global_position - test_camera.global_position
+    test_camera.look_at(test_camera.global_position - away_direction, Vector3.UP)
+    var offscreen_accent_score := float(
+        day_night_cycle.call("_lamp_screen_score", offscreen_accent_probe)
+    )
+    if is_finite(offscreen_accent_score):
+        push_error("The accent release regression probe did not move behind the camera.")
+        quit(1)
+        return
+    day_night_cycle.update_visual_state(0.0)
+    if offscreen_accent_probe.light_energy > 0.01 or offscreen_accent_probe.visible:
+        push_error("An accent light retained energy after moving behind the camera.")
+        quit(1)
+        return
+    test_camera.global_transform = saved_accent_camera_transform
+    day_night_cycle.set_camera(test_camera)
+    day_night_cycle.update_visual_state(0.0)
+
+    var active_accent_points := 0
+    for accent_value in world.get("accent_lights"):
+        var accent := accent_value as OmniLight3D
+        if accent != null and accent.light_energy > 0.01:
+            active_accent_points += 1
+            if not accent.visible:
+                push_error("An active accent light is hidden from the Mobile renderer.")
+                quit(1)
+                return
+        elif accent != null and accent.visible:
+            push_error("An inactive accent light remains visible in the Mobile light candidate list.")
+            quit(1)
+            return
+    var active_signal_points := 0
+    for signal_group in world.get("traffic_signal_groups"):
+        var signal_light := signal_group.get("point_light") as OmniLight3D
+        if signal_light != null and signal_light.light_energy > 0.01:
+            active_signal_points += 1
+            if not signal_light.visible:
+                push_error("An active traffic-signal light is hidden from the Mobile renderer.")
+                quit(1)
+                return
+        elif signal_light != null and signal_light.visible:
+            push_error("An inactive traffic-signal light remains visible in the Mobile light candidate list.")
+            quit(1)
+            return
+    if active_accent_points > WorldDayNightCycle.ACCENT_LOCAL_LIGHT_BUDGET or active_signal_points > WorldDayNightCycle.TRAFFIC_SIGNAL_LOCAL_LIGHT_BUDGET:
+        push_error("Accent or traffic-signal lights exceed their explicit mobile budgets. accents=%d signals=%d" % [
+            active_accent_points, active_signal_points
+        ])
+        quit(1)
+        return
+    if active_lamp_points + active_accent_points + active_signal_points > WorldDayNightCycle.MOBILE_MAX_OMNI_LIGHTS_PER_MESH:
+        push_error("Active world OmniLights exceed Godot Mobile's per-mesh Omni budget. lamps=%d accents=%d signals=%d" % [
+            active_lamp_points, active_accent_points, active_signal_points
+        ])
+        quit(1)
+        return
+
+    # Night lighting must retain one coherent directional shadow source.
+    # Artificial local shadow maps stay disabled to protect mobile frame time.
+    day_night_cycle.set_time_hours(0.0)
+    day_night_cycle.update_visual_state(0.0)
+    var moon_shadow_light := world.get("sun") as DirectionalLight3D
+    if (
+        WorldDayNightCycle.MOBILE_LOCAL_OMNI_SHADOW_BUDGET != 0
+        or day_night_cycle.get_active_shadowed_local_light_count() != 0
+        or moon_shadow_light == null
+        or not moon_shadow_light.shadow_enabled
+        or moon_shadow_light.light_energy < 0.05
+        or moon_shadow_light.light_energy > 0.25
+        or moon_shadow_light.rotation_degrees.x >= 0.0
+    ):
+        push_error("Night must use one low-energy above-horizon directional shadow source, with no local shadow maps.")
+        quit(1)
+        return
+    for lamp_value in day_night_cycle.get("_lamps"):
+        var no_shadow_lamp := lamp_value as OmniLight3D
+        if no_shadow_lamp != null and no_shadow_lamp.shadow_enabled:
+            push_error("A streetlamp has a dynamic shadow map enabled.")
+            quit(1)
+            return
+    for accent_value in day_night_cycle.get("_accent_lights"):
+        var no_shadow_accent := accent_value as OmniLight3D
+        if no_shadow_accent != null and no_shadow_accent.shadow_enabled:
+            push_error("A facade/sign accent light has a dynamic shadow map enabled.")
+            quit(1)
+            return
+    for signal_group in world.get("traffic_signal_groups"):
+        var no_shadow_signal := signal_group.get("point_light") as OmniLight3D
+        if no_shadow_signal != null and no_shadow_signal.shadow_enabled:
+            push_error("A traffic-signal local light has a dynamic shadow map enabled.")
+            quit(1)
+            return
+    for lamp_value in world_lamps:
+        var lamp := lamp_value as OmniLight3D
+        if absf(lamp.omni_range - 12.0) > 0.01:
+            push_error("Streetlamp illumination radius must remain local (12 m), not bridge gaps across the street grid.")
+            quit(1)
+            return
+    var panorama_material := world.get("distant_city_material") as ShaderMaterial
+    if panorama_material == null:
+        push_error("Distant city panorama material is unavailable for daylight verification.")
+        quit(1)
+        return
+    world.set("world_time", 12.0)
+    world.call("_update_sun", 1.0)
+    var daylight_shadow_light := world.get("sun") as DirectionalLight3D
+    if (
+        day_night_cycle.get_active_shadowed_local_light_count() != 0
+        or daylight_shadow_light == null
+        or not daylight_shadow_light.shadow_enabled
+        or daylight_shadow_light.light_energy < 1.20
+    ):
+        push_error("Daylight must retain directional shadows while all artificial local shadow maps remain disabled.")
+        quit(1)
+        return
+    if float(panorama_material.get_shader_parameter("night_amount")) > 0.02:
+        push_error("Distant panorama remains dark during full daylight.")
+        quit(1)
+        return
+    for lamp_value in world_lamps:
+        var daylight_lamp := lamp_value as OmniLight3D
+        if daylight_lamp.visible or daylight_lamp.light_energy > 0.01:
+            push_error("Streetlamp OmniLights must be fully hidden during daylight.")
+            quit(1)
+            return
+    if day_night_cycle.get_active_lamp_bulb_glow_count() != 0 or nearby_bulb_glow.visible:
+        push_error("Lamp bulb glow overlays must be fully hidden during daylight.")
+        quit(1)
+        return
+    world.set("world_time", saved_lighting_time)
+    world.call("_update_sun", 1.0)
+    world.get_node("Player").global_position = saved_lighting_player_position
+    day_night_cycle.update_visual_state(0.0)
+
+    var player_sprite := world.get_node("Player/OriginalPlayerSprite") as Sprite3D
+    if player_sprite == null or player_sprite.layers != 3 or not player_sprite.shaded:
+        push_error("Player sprite must receive world lighting on layer 1 and isolated character fill on layer 2.")
+        quit(1)
+        return
+    if player_sprite.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+        push_error("The actual alpha-cut sprite must cast the directional daylight shadow; no capsule proxy is used.")
+        quit(1)
+        return
+    var shadow_anchor_player := world.get_node("Player") as PlayerController
+    if shadow_anchor_player == null or not _verify_player_shadow_ground_anchor(shadow_anchor_player):
+        push_error("Every forward-walk/run sprite frame must keep its lowest opaque pixel on the player's ground plane.")
+        quit(1)
+        return
+    var character_light := player_sprite.get_node_or_null("CharacterColoredLight") as OmniLight3D
+    if character_light == null or character_light.light_cull_mask != 2 or (character_light.light_cull_mask & 1) != 0 or character_light.shadow_enabled:
+        push_error("Character colored fill must remain isolated on layer 2, illuminate no world geometry and allocate no shadow map.")
+        quit(1)
+        return
+    var player_sun := world.get("sun") as DirectionalLight3D
+    if player_sun == null or (player_sun.light_cull_mask & player_sprite.layers) == 0:
+        push_error("The player sprite cannot receive directional sunlight/shadows because its render layer misses the sun mask.")
+        quit(1)
+        return
+    if world.get_node("Player").get_node_or_null("PlayerShadowCaster") != null:
+        push_error("The fake capsule player shadow proxy must not be present.")
+        quit(1)
+        return
+    if player_sprite.modulate != Color.WHITE:
+        push_error("The character sprite must not be darkened by a night albedo tint.")
+        quit(1)
+        return
+    world.get_node("Player").call("set_local_light", Color("#ffb52f"), 1.25)
+    if character_light.light_color != Color("#ffb52f") or character_light.light_energy < 1.0:
+        push_error("Colored source light is not forwarded to the player.")
+        quit(1)
+        return
+
+    var flashlight := world.get_node("Player").get_node_or_null("PlayerFlashlight") as SpotLight3D
+    var flashlight_fill := world.get_node("Player").get_node_or_null("PlayerFlashlightSoftFill") as SpotLight3D
+    var ground := world.get_node_or_null("Ground") as MeshInstance3D
+    var road: MeshInstance3D
+    for road_candidate_value in world.get_tree().get_nodes_in_group("surface_road"):
+        var road_candidate := road_candidate_value as MeshInstance3D
+        if not is_instance_valid(road_candidate):
+            continue
+        var road_candidate_material := road_candidate.material_override as StandardMaterial3D
+        if road_candidate_material != null and String(road_candidate_material.get_meta("light_receiver_texture", "")) == "asphalt":
+            road = road_candidate
+            break
+    if flashlight == null or (flashlight.light_cull_mask & 1) == 0:
+        push_error("Flashlight does not illuminate world render layer 1.")
+        quit(1)
+        return
+    var shadow_test_player := world.get_node("Player") as PlayerController
+    if shadow_test_player == null:
+        push_error("Player controller is unavailable for local-light shadow validation.")
+        quit(1)
+        return
+    shadow_test_player.set_world_illumination(0.0)
+    shadow_test_player.set_local_light(Color.WHITE, 0.0)
+    shadow_test_player.set_flashlight(true)
+    if flashlight.shadow_enabled or flashlight_fill.shadow_enabled or not flashlight.visible:
+        push_error("The player's flashlight and soft-fill beam must illuminate without enabling local shadow maps.")
+        quit(1)
+        return
+    if not character_light.visible or character_light.light_energy < PlayerController.FLASHLIGHT_CHARACTER_FILL_ENERGY - 0.001 or character_light.light_cull_mask != 2:
+        push_error("The flashlight must also illuminate the character sprite through its isolated fill without lighting world geometry.")
+        quit(1)
+        return
+    shadow_test_player.set_flashlight(false)
+    if flashlight.shadow_enabled or flashlight.visible:
+        push_error("Disabling the flashlight must turn off its unshadowed spot source.")
+        quit(1)
+        return
+    if character_light.visible or character_light.light_energy > 0.015:
+        push_error("The character-only flashlight fill must switch off when the flashlight is disabled and no street light reaches the player.")
+        quit(1)
+        return
+    day_night_cycle.update_visual_state(1.0)
+    if flashlight_fill == null or (flashlight_fill.light_cull_mask & 1) == 0 or flashlight_fill.spot_angle <= flashlight.spot_angle:
+        push_error("Soft flashlight penumbra is missing or narrower than the core beam.")
+        quit(1)
+        return
+    var player_spotlight_count := 0
+    for child in world.get_node("Player").get_children():
+        if child is SpotLight3D and (child.light_cull_mask & 1) != 0:
+            player_spotlight_count += 1
+    if player_spotlight_count > WorldDayNightCycle.MOBILE_MAX_SPOT_LIGHTS_PER_MESH:
+        push_error("Player/world SpotLights exceed Godot Mobile's separate per-mesh spot budget.")
+        quit(1)
+        return
+    if ground == null or road == null or (ground.layers & flashlight.light_cull_mask) == 0 or (road.layers & flashlight.light_cull_mask) == 0:
+        push_error("Grass ground and asphalt road are outside the flashlight light mask.")
+        quit(1)
+        return
+    var grass_material := ground.material_override as StandardMaterial3D
+    var asphalt_material := road.material_override as StandardMaterial3D
+    if grass_material == null or asphalt_material == null or grass_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT or asphalt_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT:
+        push_error("Ground and asphalt must retain a diffuse lighting response.")
+        quit(1)
+        return
+    if grass_material.albedo_color.get_luminance() < 0.20:
+        push_error("City grass albedo is too dark for the flashlight diffuse response.")
+        quit(1)
+        return
+    if asphalt_material.roughness < 0.60 or asphalt_material.get_specular() > 0.55 or asphalt_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
+        push_error("Road asphalt must keep a diffuse receiver response without an exaggerated specular boost.")
+        quit(1)
+        return
+
+    var surface_lighting_report: Dictionary = world.call("get_surface_lighting_report")
+    var receiver_mesh_count := int(surface_lighting_report.get("receiver_mesh_count", 0))
+    var receiver_profile_errors := int(surface_lighting_report.get("receiver_profile_errors", -1))
+    var receiver_texture_counts: Dictionary = surface_lighting_report.get("receiver_texture_counts", {})
+    if receiver_mesh_count < 500 or receiver_profile_errors != 0:
+        push_error("The complete level does not use one coherent light-receiver profile. meshes=%d errors=%d" % [
+            receiver_mesh_count, receiver_profile_errors
+        ])
+        quit(1)
+        return
+    for required_texture in ["asphalt", "paving", "grass", "plaster", "terracotta"]:
+        if int(receiver_texture_counts.get(required_texture, 0)) <= 0:
+            push_error("A major textured surface family is missing from the receiver audit: " + required_texture)
+            quit(1)
+            return
+    var real_mesh_counts: Dictionary = surface_lighting_report.get("mesh_counts", {})
+    if int(real_mesh_counts.get("road", 0)) <= 0 or int(real_mesh_counts.get("sidewalk", 0)) <= 0:
+        push_error("Merged road and sidewalk geometry batches are not registered for lighting checks.")
+        quit(1)
+        return
+    for surface_name in ["road", "sidewalk", "curb", "marking", "crosswalk"]:
+        var surface_profile: Dictionary = surface_lighting_report.get(surface_name, {})
+        if surface_profile.is_empty():
+            push_error("Light-receiver profile is not registered for surface: " + surface_name)
+            quit(1)
+            return
+        if int(surface_profile.get("diffuse_mode", -1)) != BaseMaterial3D.DIFFUSE_LAMBERT or int(surface_profile.get("shading_mode", -1)) != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+            push_error("Surface does not use per-pixel Lambert direct lighting: " + surface_name)
+            quit(1)
+            return
+        if int(surface_profile.get("specular_mode", -1)) == BaseMaterial3D.SPECULAR_DISABLED or float(surface_profile.get("specular", 0.0)) < 0.10 or float(surface_profile.get("specular", 0.0)) > 0.55:
+            push_error("Surface has no specular response or an excessive specular boost: " + surface_name)
+            quit(1)
+            return
+    var road_profile: Dictionary = surface_lighting_report.get("road", {})
+    var sidewalk_profile: Dictionary = surface_lighting_report.get("sidewalk", {})
+    if bool(road_profile.get("normal_enabled", true)) or bool(sidewalk_profile.get("normal_enabled", true)):
+        push_error("Road and sidewalk must keep flat receiver normals for stable flashlight response.")
+        quit(1)
+        return
+    for surface_group in ["surface_road", "surface_sidewalk", "surface_curb", "surface_road_marking", "surface_crosswalk"]:
+        for surface_node in world.get_tree().get_nodes_in_group(surface_group):
+            var surface_mesh := surface_node as MeshInstance3D
+            if surface_mesh == null or surface_mesh.layers != 1:
+                push_error("A road/sidewalk mesh is outside the flashlight render layer.")
+                quit(1)
+                return
+    if absf(flashlight.light_energy - 3.6) > 0.001 or absf(flashlight.spot_range - 12.0) > 0.001 or absf(flashlight.spot_angle - 38.0) > 0.001 or absf(flashlight.light_specular - 0.48) > 0.001:
+        push_error("Player flashlight does not match the updated 3.6 / 12 m / 38 degree floor-coverage profile.")
+        quit(1)
+        return
+    if absf(flashlight_fill.light_energy - 0.82) > 0.001 or absf(flashlight_fill.spot_range - 12.5) > 0.001 or absf(flashlight_fill.spot_angle - 56.0) > 0.001 or absf(flashlight_fill.light_specular - 0.24) > 0.001:
+        push_error("Player flashlight soft fill does not match the updated 0.82 / 12.5 m / 56 degree profile.")
+        quit(1)
+        return
+    var surface_library := world.get("surface_library") as WorldSurfaceLibrary
+    if surface_library == null:
+        push_error("The surface texture library is missing after level generation.")
+        quit(1)
+        return
+    var surface_textures: Dictionary = surface_library.surface_textures
+    if surface_library.pixel_art_texture == null:
+        push_error("The shared pixel-art texture for architectural details was not regenerated.")
+        quit(1)
+        return
+    var pixel_art_image := surface_library.pixel_art_texture.get_image()
+    if pixel_art_image == null or not pixel_art_image.has_mipmaps():
+        push_error("The shared pixel-art dither texture must contain a mipmap chain.")
+        quit(1)
+        return
+    var generic_detail_material := surface_library.make_material(Color("#c9b99a"), 0.94)
+    if (
+        generic_detail_material.albedo_texture != surface_library.pixel_art_texture
+        or generic_detail_material.texture_filter != BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+    ):
+        push_error("Generic house trim/details must preserve nearest pixel-art filtering with mipmaps.")
+        quit(1)
+        return
+    for required_texture in ["paving", "terracotta", "plaster", "grass", "brick", "asphalt"]:
+        if not surface_textures.has(required_texture) or surface_textures[required_texture] == null:
+            push_error("A required atlas-backed surface texture is missing: " + required_texture)
+            quit(1)
+            return
+        var required_image := (surface_textures[required_texture] as Texture2D).get_image()
+        if required_image == null or not required_image.has_mipmaps():
+            push_error("A world surface texture is missing its mipmap chain: " + required_texture)
+            quit(1)
+            return
+    if surface_textures["paving"] == surface_textures["terracotta"]:
+        push_error("Paving and roof atlas entries resolve to the same texture resource.")
+        quit(1)
+        return
+    var texture_sources: Dictionary = surface_library.surface_texture_sources
+    if String(texture_sources.get("paving", "")) != "procedural":
+        push_error("Sidewalk paving must come from the dedicated generated paver texture, not an unverified atlas quadrant.")
+        quit(1)
+        return
+    var paving_image := (surface_textures["paving"] as Texture2D).get_image()
+    var roof_image := (surface_textures["terracotta"] as Texture2D).get_image()
+    if paving_image == null or roof_image == null:
+        push_error("Surface texture images could not be read for texel-level material validation.")
+        quit(1)
+        return
+    var paving_joint := paving_image.get_pixel(0, 0)
+    var paving_slab := paving_image.get_pixel(4, 4)
+    if paving_slab.r < 0.50 or absf(paving_slab.r - paving_slab.g) > 0.07 or absf(paving_slab.g - paving_slab.b) > 0.12:
+        push_error("Paving texels are not neutral concrete-grey.")
+        quit(1)
+        return
+    if paving_slab.r - paving_joint.r < 0.18:
+        push_error("Generated paving is missing its visible slab/joint pattern.")
+        quit(1)
+        return
+    if String(texture_sources.get("terracotta", "")) != "atlas":
+        push_error("Roof material must retain its dedicated source atlas tile.")
+        quit(1)
+        return
+
+    var asphalt_texture_image_data := (surface_textures["asphalt"] as Texture2D).get_image().get_data()
+    var paving_texture_image_data := (surface_textures["paving"] as Texture2D).get_image().get_data()
+    var merged_road_texture_verified := false
+    var merged_sidewalk_texture_verified := false
+    var merged_marking_verified := false
+    var merged_crosswalk_verified := false
+    var merged_house_detail_families := {
+        "house_roof_detail": false,
+        "house_window_detail": false,
+        "house_cornice_detail": false,
+        "house_gutter_detail": false,
+        "house_garage_detail": false
+    }
+    for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_mesh := batch as MeshInstance3D
+        for detail_group in merged_house_detail_families.keys():
+            if batch_mesh.is_in_group(String(detail_group)):
+                merged_house_detail_families[detail_group] = true
+        var batch_material := batch_mesh.material_override as StandardMaterial3D
+        if batch_material == null:
+            continue
+        if batch_mesh.is_in_group("surface_road"):
+            var road_batch_texture := batch_material.albedo_texture as Texture2D
+            var road_batch_image := road_batch_texture.get_image() if road_batch_texture != null else null
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "asphalt" or road_batch_image == null or road_batch_image.get_data() != asphalt_texture_image_data:
+                push_error("A merged road batch does not preserve the asphalt texture pixels.")
+                quit(1)
+                return
+            merged_road_texture_verified = true
+        if batch_mesh.is_in_group("surface_sidewalk"):
+            var sidewalk_batch_texture := batch_material.albedo_texture as Texture2D
+            var sidewalk_batch_image := sidewalk_batch_texture.get_image() if sidewalk_batch_texture != null else null
+            if String(batch_material.get_meta("light_receiver_texture", "")) != "paving" or sidewalk_batch_image == null or sidewalk_batch_image.get_data() != paving_texture_image_data:
+                push_error("A merged sidewalk batch does not preserve the paving texture pixels.")
+                quit(1)
+                return
+            merged_sidewalk_texture_verified = true
+        if batch_mesh.is_in_group("surface_road_marking"):
+            if (
+                batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT
+                or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                or batch_mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            ):
+                push_error("Merged road markings must keep per-pixel lighting and must not cast duplicate asphalt shadows.")
+                quit(1)
+                return
+            merged_marking_verified = true
+        if batch_mesh.is_in_group("surface_crosswalk"):
+            if (
+                batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT
+                or batch_material.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                or batch_mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            ):
+                push_error("Merged crosswalks must keep per-pixel lighting and must not cast duplicate asphalt shadows.")
+                quit(1)
+                return
+            merged_crosswalk_verified = true
+    if not merged_road_texture_verified or not merged_sidewalk_texture_verified or not merged_marking_verified or not merged_crosswalk_verified:
+        push_error("Post-merge road, sidewalk, lane-marking and crosswalk material provenance could not be verified.")
+        quit(1)
+        return
+    var highest_road_top := -100000.0
+    var found_road_bounds := false
+    for road_value in world.get_tree().get_nodes_in_group("surface_road"):
+        var road_mesh := road_value as MeshInstance3D
+        if road_mesh == null or road_mesh.mesh == null:
+            continue
+        var road_bounds := _mesh_world_aabb(road_mesh)
+        highest_road_top = maxf(highest_road_top, road_bounds.position.y + road_bounds.size.y)
+        found_road_bounds = true
+    var lowest_marking_bottom := 100000.0
+    var found_marking_bounds := false
+    for marking_value in world.get_tree().get_nodes_in_group("surface_road_marking"):
+        var marking_mesh := marking_value as MeshInstance3D
+        if marking_mesh == null or marking_mesh.mesh == null:
+            continue
+        var marking_bounds := _mesh_world_aabb(marking_mesh)
+        lowest_marking_bottom = minf(lowest_marking_bottom, marking_bounds.position.y)
+        found_marking_bounds = true
+    if (
+        not found_road_bounds
+        or not found_marking_bounds
+        or lowest_marking_bottom - highest_road_top < 0.005
+    ):
+        push_error("Merged road markings must keep at least 5 mm of clearance above asphalt to avoid z-fighting.")
+        quit(1)
+        return
+    for detail_group in merged_house_detail_families.keys():
+        if not bool(merged_house_detail_families[detail_group]):
+            push_error("A house-detail family disappeared during static batching: " + String(detail_group))
+            quit(1)
+            return
+
+    var grass_texture_image_data := (grass_material.albedo_texture as Texture2D).get_image().get_data()
+    var grass_batches := 0
+    for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_mesh := batch as MeshInstance3D
+        var batch_material := batch_mesh.material_override as StandardMaterial3D
+        if batch_material == null or String(batch_material.get_meta("light_receiver_texture", "")) != "grass":
+            continue
+        var grass_batch_texture := batch_material.albedo_texture as Texture2D
+        var grass_batch_image := grass_batch_texture.get_image() if grass_batch_texture != null else null
+        if grass_batch_image != null and grass_batch_image.get_data() == grass_texture_image_data:
+            if batch_mesh.layers != 1 or batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT:
+                push_error("Merged grass geometry lost the flashlight receiving layer or diffuse response.")
+                quit(1)
+                return
+            grass_batches += 1
+    var receiver_batches := 0
+    for batch in world.get_tree().get_nodes_in_group("static_merged_batch"):
+        var batch_node := batch as MeshInstance3D
+        var batch_material := batch_node.material_override as StandardMaterial3D
+        if batch_material != null and batch_material.has_meta("light_receiver_surface"):
+            if batch_node.layers != 1 or batch_material.diffuse_mode != BaseMaterial3D.DIFFUSE_LAMBERT                     or batch_material.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
+                push_error("A merged textured receiver batch lost its standardized lighting profile.")
+                quit(1)
+                return
+            receiver_batches += 1
+    if grass_batches <= 0 or receiver_batches < 4:
+        push_error("Merged city/park/road receiver batches are incomplete. grass=%d receivers=%d" % [
+            grass_batches, receiver_batches
+        ])
+        quit(1)
+        return
+    if int(world.get("ground_tile_count")) != 36:
+        push_error("City grass must be split into 36 spatial light-receiver tiles.")
+        quit(1)
+        return
+    if ground.scale.x > 54.1 or ground.scale.z > 54.1:
+        push_error("The retained diagnostic ground mesh still has an oversized world AABB.")
+        quit(1)
+        return
+
+    var camera := world.get("camera") as Camera3D
+    if camera == null or absf(camera.far - 160.0) > 0.01:
+        push_error("Default mobile camera far plane must match the 160 m visibility setting.")
+        quit(1)
+        return
+    if absf(float(world.get("camera_pitch_degrees")) - 25.0) > 0.001:
+        push_error("The original 25-degree default camera pitch was not restored.")
+        quit(1)
+        return
+
+    var boundary_walls: Array = world.get_tree().get_nodes_in_group("world_boundary_wall")
+    if boundary_walls.size() != 4:
+        push_error("The world perimeter must have four invisible collision walls.")
+        quit(1)
+        return
+    for boundary in boundary_walls:
+        var boundary_body := boundary as StaticBody3D
+        var boundary_shape := boundary_body.get_node_or_null("BoundaryCollision") as CollisionShape3D
+        if boundary_body == null or boundary_shape == null or not (boundary_shape.shape is BoxShape3D):
+            push_error("An invisible world boundary wall has no box collision.")
+            quit(1)
+            return
+        var boundary_box := boundary_shape.shape as BoxShape3D
+        if boundary_box.size.y < 9.5 or boundary_body.collision_layer != 1:
+            push_error("The invisible world boundary wall is too low or on the wrong collision layer.")
+            quit(1)
+            return
+        if boundary_body.find_children("*", "MeshInstance3D", true, false).size() > 0:
+            push_error("The world boundary must stay visually invisible.")
+            quit(1)
+            return
+    var edge_ray := PhysicsRayQueryParameters3D.create(
+        Vector3(146.4, 2.0, 0.0),
+        Vector3(149.0, 2.0, 0.0)
+    )
+    var edge_hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(edge_ray)
+    var edge_collider := edge_hit.get("collider") as StaticBody3D
+    if edge_collider == null or not edge_collider.is_in_group("world_boundary_wall"):
+        push_error("The outer edge of the map is not physically blocked.")
+        quit(1)
+        return
+
+    var sun := world.get("sun") as DirectionalLight3D
+    if sun == null:
+        push_error("Sun was not created; environment initialization aborted.")
+        quit(1)
+        return
+    var previous_sun_rotation: Vector3 = sun.rotation_degrees
+    world.set("world_time", float(world.get("world_time")) + 0.25)
+    world.call("_update_sun_shadow_transform")
+    if sun.rotation_degrees == previous_sun_rotation:
+        push_error("Directional sun shadow transform is not refreshed with time.")
+        quit(1)
+        return
+    var environment := world.get("world_environment") as Environment
+    if environment == null or environment.fog_enabled:
+        push_error("World environment is missing or distance fog is enabled.")
+        quit(1)
+        return
+
+    var visibility_camera := world.get("camera") as Camera3D
+    if visibility_camera == null or absf(visibility_camera.far - 160.0) > 0.01:
+        push_error("Default camera visibility distance must be 160 m.")
+        quit(1)
+        return
+    var settings_hud := world.get_node_or_null("HUD")
+    var hud_sliders: Dictionary = settings_hud.get("camera_sliders") if settings_hud != null else {}
+    var visibility_slider := hud_sliders.get("visibility") as HSlider
+    if visibility_slider == null or absf(visibility_slider.min_value - 80.0) > 0.01 or absf(visibility_slider.max_value - 240.0) > 0.01 or absf(visibility_slider.step - 10.0) > 0.01 or absf(visibility_slider.value - 160.0) > 0.01:
+        push_error("The settings visibility slider must expose 80–240 m in 10 m steps and default to 160 m.")
+        quit(1)
+        return
+    var visibility_skyline_root := world.get("distant_skyline_root") as DistantCityPanorama
+    var initial_skyline_radius := float(world.get("distant_skyline_radius"))
+    visibility_slider.value = 240.0
+    if absf(visibility_camera.far - 240.0) > 0.01 or absf(float(world.get("visibility_distance")) - 240.0) > 0.01:
+        push_error("Moving the visibility slider to 240 m did not update the live camera.")
+        quit(1)
+        return
+    if float(world.get("distant_skyline_radius")) < initial_skyline_radius + 60.0:
+        push_error("The distant city panorama did not move outward when view distance increased.")
+        quit(1)
+        return
+    if visibility_skyline_root == null or absf(visibility_skyline_root.horizon_radius - 228.0) > 0.1:
+        push_error("The distant skyline ring is not synchronized with the 240 m visibility limit.")
+        quit(1)
+        return
+    for skyline_child in visibility_skyline_root.get_children():
+        var skyline_multi := skyline_child as MultiMeshInstance3D
+        if skyline_multi == null or skyline_multi.multimesh == null:
+            continue
+        for instance_index in range(skyline_multi.multimesh.instance_count):
+            var instance_position: Vector3 = skyline_multi.multimesh.get_instance_transform(instance_index).origin
+            if not skyline_multi.multimesh.custom_aabb.has_point(instance_position):
+                push_error("The moved skyline instance is outside its updated culling bounds.")
+                quit(1)
+                return
+    var visibility_post := world.get("post_effect_material") as ShaderMaterial
+    if absf(float(visibility_post.get_shader_parameter("depth_blur_end")) - 182.4) > 0.05 or absf(float(visibility_post.get_shader_parameter("haze_end_distance")) - 225.6) > 0.05:
+        push_error("Depth blur and horizon haze must scale with the selected visibility distance.")
+        quit(1)
+        return
+    world.call("set_visibility_distance", 80.0)
+    if absf(visibility_camera.far - 80.0) > 0.01 or float(world.get("distant_skyline_radius")) >= initial_skyline_radius:
+        push_error("Visibility distance cannot reduce both camera and distant skyline to the 80 m minimum.")
+        quit(1)
+        return
+    world.call("set_visibility_distance", 300.0)
+    if absf(visibility_camera.far - 240.0) > 0.01:
+        push_error("Visibility distance must clamp at its 240 m maximum.")
+        quit(1)
+        return
+    world.call("set_visibility_distance", 160.0)
+    visibility_slider.set_value_no_signal(160.0)
+
+    var post_material := world.get("post_effect_material") as ShaderMaterial
+    if post_material == null:
+        push_error("Post-processing shader material was not created.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("depth_blur_start")) - 88.0) > 0.01:
+        push_error("Progressive distance blur must begin at the configured near depth.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("depth_blur_end")) - 121.6) > 0.01:
+        push_error("Progressive distance blur ends before the culling edge.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("haze_start_distance")) - 131.2) > 0.05 or absf(float(post_material.get_shader_parameter("haze_end_distance")) - 150.4) > 0.05:
+        push_error("Horizon haze must follow the selected camera visibility distance.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("boundary_haze_strength")) < 0.045 or float(post_material.get_shader_parameter("boundary_haze_strength")) > 0.065:
+        push_error("Far-boundary haze is missing or too strong.")
+        quit(1)
+        return
+    var shader_code: String = post_material.shader.code
+    if not shader_code.contains("INV_PROJECTION_MATRIX"):
+        push_error("Depth blur does not reconstruct view-space distance from the actual depth buffer.")
+        quit(1)
+        return
+    if not shader_code.contains("progressive_depth_blur") or not shader_code.contains("distance_blur_mix") or not shader_code.contains("filter_linear_mipmap") or not shader_code.contains("textureLod(screen_texture, SCREEN_UV, blur_lod)") or not shader_code.contains("progressive_depth_blur * 1.15") or not shader_code.contains("length(view_position_xyz)"):
+        push_error("Distance blur must use a stable, low-mip screen sample rather than multiple displaced taps.")
+        quit(1)
+        return
+    if shader_code.contains("SCREEN_UV + vec2(px") or shader_code.contains("blur_radius"):
+        push_error("The old multi-tap blur that caused strobing is still active.")
+        quit(1)
+        return
+    if shader_code.contains("day_vignette"):
+        push_error("Daytime white vignette should be completely removed.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("glasses_blur_scale")) < 0.95 or float(post_material.get_shader_parameter("glasses_blur_scale")) > 1.05:
+        push_error("Glasses OFF defocus strength must be strong enough to be clearly visible.")
+        quit(1)
+        return
+    if float(post_material.get_shader_parameter("glasses_blur")) > 0.05:
+        push_error("Glasses should start ON.")
+        quit(1)
+        return
+    if not shader_code.contains("INV_VIEW_MATRIX") or not shader_code.contains("distance(world_position, player_world_position)"):
+        push_error("Glasses OFF blur must use reconstructed world position and measure distance from the player, not from the camera.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_start_distance")) - 7.0) > 0.01:
+        push_error("Glasses OFF blur must leave the immediate 7 m player area in focus.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_full_blur_distance")) - 34.0) > 0.01:
+        push_error("Glasses OFF blur must ramp progressively to its far-field level by 34 m from the player.")
+        quit(1)
+        return
+    if absf(float(post_material.get_shader_parameter("glasses_max_mix")) - 0.62) > 0.01:
+        push_error("Glasses OFF blur strength is not bounded; the whole screen could be softened excessively.")
+        quit(1)
+        return
+    if shader_code.contains("smoothstep(3.0, 14.0, view_distance)"):
+        push_error("The old camera-distance full-screen glasses blur is still active.")
+        quit(1)
+        return
+
+    var skyline_material := world.get("sky_material") as ShaderMaterial
+    var skyline_code: String = skyline_material.shader.code if skyline_material != null and skyline_material.shader != null else ""
+    if skyline_material == null or not skyline_code.contains("shader_type sky") or not skyline_code.contains("skyline_night"):
+        push_error("The replacement sky gradient was not initialized.")
+        quit(1)
+        return
+    if skyline_code.contains("building_top") or skyline_code.contains("window_halo_mask") or skyline_code.contains("distant_ridge"):
+        push_error("The previous shader-drawn skyline has not been removed.")
+        quit(1)
+        return
+    var skyline_root := world.get_node_or_null("DistantSkyline360") as Node3D
+    if skyline_root == null or not skyline_root.is_in_group("distant_skyline") or int(world.get("distant_city_building_count")) != 144:
+        push_error("The actual 3D 360-degree low-rise skyline was not instantiated.")
+        quit(1)
+        return
+    if absf(float(world.get("distant_skyline_radius")) - 152.0) > 0.01 or absf(float(skyline_root.get_meta("horizon_radius")) - 152.0) > 0.01:
+        push_error("The 3D city panorama does not follow the default visibility distance.")
+        quit(1)
+        return
+    var skyline_bodies := skyline_root.get_node_or_null("BuildingBodies") as MultiMeshInstance3D
+    var skyline_roofs := skyline_root.get_node_or_null("BuildingRoofs") as MultiMeshInstance3D
+    var skyline_windows := skyline_root.get_node_or_null("BuildingWindows") as MultiMeshInstance3D
+    var skyline_doors := skyline_root.get_node_or_null("BuildingDoors") as MultiMeshInstance3D
+    var skyline_balconies := skyline_root.get_node_or_null("BuildingBalconies") as MultiMeshInstance3D
+    var skyline_cornices := skyline_root.get_node_or_null("BuildingCornices") as MultiMeshInstance3D
+    var skyline_chimneys := skyline_root.get_node_or_null("BuildingChimneys") as MultiMeshInstance3D
+    var skyline_crowns := skyline_root.get_node_or_null("TreeCrowns") as MultiMeshInstance3D
+    var skyline_trunks := skyline_root.get_node_or_null("TreeTrunks") as MultiMeshInstance3D
+    if skyline_bodies == null or skyline_roofs == null or skyline_windows == null or skyline_doors == null or skyline_balconies == null or skyline_cornices == null or skyline_chimneys == null or skyline_crowns == null or skyline_trunks == null:
+        push_error("One or more new low-rise skyline geometry batches are missing.")
+        quit(1)
+        return
+    if float(skyline_root.get_meta("low_rise_max_height", 99.0)) > 6.36 or float(skyline_root.get_meta("low_rise_min_height", 0.0)) < 3.6:
+        push_error("Distant neighbourhood buildings are not within the intended low-rise height range.")
+        quit(1)
+        return
+    if skyline_bodies.multimesh.instance_count != 144 or skyline_roofs.multimesh.instance_count != 144 or skyline_windows.multimesh.instance_count != 576:
+        push_error("Distant skyline batch counts do not contain all facade/roof/window geometry.")
+        quit(1)
+        return
+    if skyline_doors.multimesh.instance_count != 144 or skyline_balconies.multimesh.instance_count != 72 or skyline_cornices.multimesh.instance_count != 144 or skyline_chimneys.multimesh.instance_count != 48:
+        push_error("The redesigned low-rise skyline is missing facade details and architectural variety.")
+        quit(1)
+        return
+    if skyline_crowns.multimesh.instance_count != 36 or skyline_trunks.multimesh.instance_count != 36:
+        push_error("The distant skyline has no complete line of trees.")
+        quit(1)
+        return
+    var skyline_body_material := world.get("distant_city_material") as ShaderMaterial
+    var skyline_body_shader := skyline_body_material.shader.code if skyline_body_material != null and skyline_body_material.shader != null else ""
+    if skyline_body_material == null or not skyline_body_shader.contains("twilight_amount") or not skyline_body_shader.contains("night_amount") or not skyline_body_shader.contains("ALBEDO"):
+        push_error("Distant skyline facade materials do not respond to the day/night cycle.")
+        quit(1)
+        return
+    var skyline_hills := skyline_root.get_node_or_null("RollingHills") as MultiMeshInstance3D
+    var skyline_window_material := skyline_windows.material_override as ShaderMaterial
+    if skyline_hills == null or skyline_hills.multimesh == null or skyline_hills.multimesh.instance_count != 40:
+        push_error("The panorama is missing its rolling landscape layer.")
+        quit(1)
+        return
+    if skyline_window_material == null or skyline_window_material.shader == null or not skyline_window_material.shader.code.contains("EMISSION") or not skyline_window_material.shader.code.contains("night_amount"):
+        push_error("Distant city windows do not illuminate gradually after dusk.")
+        quit(1)
+        return
+    var park_roots: Array = world.get_tree().get_nodes_in_group("city_park")
+    if park_roots.size() != 1:
+        push_error("The city must contain exactly one large public park.")
+        quit(1)
+        return
+    var park := park_roots[0] as Node3D
+    if park.name != "LargeTownPark" or park.get_meta("park_size") != Vector2(60.0, 60.0):
+        push_error("The new park does not occupy its intended four-block, 60-by-60 footprint.")
+        quit(1)
+        return
+    if park.find_children("LowPolyTree_*", "Node3D", true, false).size() < 24 or park.find_children("ParkPlayground", "Node3D", true, false).size() != 1:
+        push_error("The park is missing its tree groves or playground.")
+        quit(1)
+        return
+    var expected_tree_detail_meshes := world.get_tree().get_nodes_in_group("world_tree").size() * 45
+    if int(world.get("tree_detail_mesh_count")) != expected_tree_detail_meshes:
+        push_error("Tree branch/foliage component count is not exactly 3x the original budget. actual=%d expected=%d" % [
+            int(world.get("tree_detail_mesh_count")), expected_tree_detail_meshes
+        ])
+        quit(1)
+        return
+    var playground := park.get_node_or_null("ParkPlayground") as Node3D
+    if playground == null or playground.position.distance_to(Vector3(-21.0, 0.0, -21.0)) > 0.01:
+        push_error("The park playground is not in its corrected, path-clear location.")
+        quit(1)
+        return
+    var hospitals: Array = world.get_tree().get_nodes_in_group("city_hospital")
+    var public_parking: Array = world.get_tree().get_nodes_in_group("city_public_parking")
+    if hospitals.size() != 1 or public_parking.size() != 1:
+        push_error("The hospital or public parking facility is missing from the city plan.")
+        quit(1)
+        return
+    if (hospitals[0] as Node3D).find_children("*", "StaticBody3D", true, false).is_empty():
+        push_error("The hospital does not have collision for its building volume.")
+        quit(1)
+        return
+    if world.get_tree().get_nodes_in_group("city_parking_space").size() < 15 or world.get_tree().get_nodes_in_group("parked_vehicle").size() < 8:
+        push_error("Marked parking bays or parked vehicle models are missing.")
+        quit(1)
+        return
+    if world.get_tree().get_nodes_in_group("residential_garage").size() < city_houses.size() or world.get_tree().get_nodes_in_group("residential_driveway").size() < city_houses.size():
+        push_error("Not every generated home has a garage and driveway.")
+        quit(1)
+        return
     var test_roof := world.call("_roof_surface_mat", Color("#785345")) as StandardMaterial3D
     var test_wall := world.call("_surface_mat", Color("#a98d73"), 0.9, "plaster") as StandardMaterial3D
     if test_roof == null or test_wall == null or test_roof.albedo_texture != surface_textures.get("terracotta") or test_wall.albedo_texture != surface_textures.get("plaster"):
@@ -1561,13 +2681,14 @@ func _run() -> void:
         quit(1)
         return
 
-    # Verify that Blender-authored house geometry survives static batching and LOD.
+    # Verify that the residential material/UV payload survives the final merge.
     var house_geometry_batches := 0
     var house_wall_shell_batches := 0
     var house_roof_detail_batches := 0
     var house_lod_batches := 0
     var house_lod_candidate_batches := 0
     var merged_roof_triangles := 0
+    var house_texture_families := {"plaster": 0, "brick": 0, "terracotta": 0}
     for batch_value in world.get_tree().get_nodes_in_group("static_merged_batch"):
         var batch_mesh := batch_value as MeshInstance3D
         if batch_mesh == null or not batch_mesh.is_in_group("house_geometry"):
@@ -1578,7 +2699,7 @@ func _run() -> void:
         if batch_mesh.is_in_group("house_roof_detail"):
             house_roof_detail_batches += 1
             if batch_mesh.mesh == null or batch_mesh.mesh.get_surface_count() <= 0:
-                push_error("A merged Blender residential roof batch has no renderable mesh surface.")
+                push_error("A merged residential roof batch has no renderable mesh surface.")
                 quit(1)
                 return
             merged_roof_triangles += int(batch_mesh.mesh.get_faces().size() / 3)
@@ -1587,32 +2708,43 @@ func _run() -> void:
                 not batch_mesh.is_in_group("house_lod_safe")
                 or not bool(batch_mesh.get_meta("house_lod_safe", false))
             ):
-                push_error("Residential LOD was generated for Blender facade details instead of tagged coarse geometry.")
+                push_error("Residential LOD was generated for small facade details instead of tagged coarse architectural geometry.")
                 quit(1)
                 return
             house_lod_batches += 1
         var house_material := batch_mesh.material_override as StandardMaterial3D
-        if house_material == null or house_material.albedo_color.a <= 0.0:
-            push_error("A merged Blender residential batch lost its opaque PBR material.")
+        if house_material == null or house_material.albedo_texture == null:
+            push_error("A merged residential batch lost its albedo texture resource.")
             quit(1)
             return
         if batch_mesh.is_in_group("house_wall_shell"):
             house_wall_shell_batches += 1
             if house_material.cull_mode != BaseMaterial3D.CULL_DISABLED:
-                push_error("A merged Blender wall-shell batch lost its two-sided opaque render policy.")
+                push_error("A merged residential wall-shell batch lost its two-sided opaque render policy.")
                 quit(1)
                 return
-    if (
-        house_geometry_batches <= 0
-        or house_wall_shell_batches <= 0
-        or house_roof_detail_batches <= 0
-        or merged_roof_triangles <= 0
-        or house_lod_candidate_batches <= 0
-    ):
-        push_error("Merged Blender residential geometry is missing wall shells, roofs or safe LOD candidates.")
+        var texture_family := String(house_material.get_meta("light_receiver_texture", ""))
+        if house_texture_families.has(texture_family):
+            house_texture_families[texture_family] = int(house_texture_families[texture_family]) + 1
+            if texture_family == "terracotta" and not house_material.uv1_triplanar:
+                var roof_arrays: Array = batch_mesh.mesh.surface_get_arrays(0)
+                if roof_arrays.size() <= Mesh.ARRAY_TEX_UV or roof_arrays[Mesh.ARRAY_TEX_UV] == null:
+                    push_error("A merged terracotta roof lost its authored UV coordinates.")
+                    quit(1)
+                    return
+                var roof_uvs: PackedVector2Array = roof_arrays[Mesh.ARRAY_TEX_UV]
+                if roof_uvs.is_empty():
+                    push_error("A merged terracotta roof has an empty UV channel.")
+                    quit(1)
+                    return
+    if house_geometry_batches <= 0 or house_wall_shell_batches <= 0 or house_roof_detail_batches <= 0 or merged_roof_triangles <= 0 or int(house_texture_families["plaster"]) <= 0 or int(house_texture_families["brick"]) <= 0 or int(house_texture_families["terracotta"]) <= 0:
+        push_error("Merged residential geometry is missing actual roof meshes, wall-shell batches or one or more textured facade/roof families.")
         quit(1)
         return
-    print("BLENDER_HOUSE_SAFE_LOD_REPORT candidate_batches=%d generated_batches=%d" % [
+    # Per-chunk, per-material house batches can remain below the 512-triangle
+    # minimum for useful simplification. In that case full detail is retained.
+    # Any LOD that is generated must already have passed the safe-group check.
+    print("HOUSE_SAFE_LOD_REPORT candidate_batches=%d generated_batches=%d policy_min_triangles=512" % [
         house_lod_candidate_batches, house_lod_batches
     ])
 
